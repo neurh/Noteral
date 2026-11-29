@@ -104,7 +104,9 @@ export function statsOfDoc(doc: DocNode, titleOf: TitleOf, withText = false): Ed
           wordCount += words;
           if (withText && text) chunks.push(text);
           if (part.type.name === "heading" && text) {
-            outline.push({ id: String(child.attrs.id ?? ""), text, level: Number(part.attrs.level ?? 1) });
+            const item: OutlineItem = { id: String(child.attrs.id ?? ""), text, level: Number(part.attrs.level ?? 1) };
+            if (part.attrs.isToggleable === true) item.toggle = true;
+            outline.push(item);
           }
         }
       } else if (name === "blockGroup" || name === "column" || name === "columnList") {
@@ -120,7 +122,7 @@ export function sameOutline(a: OutlineItem[], b: OutlineItem[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
-    if (a[i].id !== b[i].id || a[i].text !== b[i].text || a[i].level !== b[i].level) return false;
+    if (a[i].id !== b[i].id || a[i].text !== b[i].text || a[i].level !== b[i].level || !!a[i].toggle !== !!b[i].toggle) return false;
   }
   return true;
 }

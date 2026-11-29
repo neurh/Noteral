@@ -2,6 +2,8 @@ export interface OutlineItem {
   id: string;
   text: string;
   level: number;
+  /** A toggle heading (its children fold away). */
+  toggle?: boolean;
 }
 
 export interface EditorStats {

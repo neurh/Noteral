@@ -12,6 +12,7 @@ import "./styles/extensions.css";
 import "./styles/assistant.css";
 import "./styles/browser.css";
 import "./styles/editor-toolbars.css";
+import "./styles/blocks.css";
 import App from "./App";
 
 const root = document.getElementById("root");

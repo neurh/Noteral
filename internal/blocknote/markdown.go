@@ -122,6 +122,18 @@ func renderBlock(block map[string]any, depth int, opts RenderOptions) string {
 		body = "[" + escapeInline(firstString(props, "name", "Video")) + "](" + escapeURL(normalizeAssetURL(props["url"], opts)) + ")"
 	case "table":
 		body = renderTable(content, opts)
+	case "bookmark":
+		url, _ := props["url"].(string)
+		if url == "" {
+			break
+		}
+		title := firstString(props, "title", url)
+		body = "[" + escapeInline(title) + "](" + escapeURL(url) + ")"
+		if desc, _ := props["description"].(string); strings.TrimSpace(desc) != "" {
+			body += "\n" + escapeInline(strings.TrimSpace(desc))
+		}
+	case "toc", "subpages":
+		// Live blocks: they list headings and child pages, which the export already has.
 	case "divider", "pageBreak":
 		body = "---"
 	case "database":

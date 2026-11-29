@@ -48,7 +48,7 @@ export const SLASH_GROUPS: { name: string; keys: string[] }[] = [
     name: "Basic blocks",
     keys: ["paragraph", "heading", "heading_2", "heading_3", "bullet_list", "numbered_list", "check_list", "toggle_list", "quote", "callout", "divider"],
   },
-  { name: "Insert", keys: ["page_link", "database", "table", "code_block", "emoji"] },
+  { name: "Insert", keys: ["page_link", "database", "table", "code_block", "bookmark", "toc", "subpages", "emoji"] },
   { name: "Media", keys: ["image", "video", "audio", "file"] },
   { name: "More headings", keys: ["toggle_heading", "toggle_heading_2", "toggle_heading_3", "heading_4", "heading_5", "heading_6"] },
 ];

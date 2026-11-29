@@ -1,0 +1,64 @@
+import { useCallback, useMemo } from "react";
+import { useAppStore } from "../../store";
+import type { DatabaseRow, DatabaseSchema, RowValues } from "../../lib/database";
+import { withFormulas } from "../../lib/databaseFormulas";
+import { pagePropertySchema, pagePropertyValues, withPageSchema, withPageValues } from "../../lib/pageProperties";
+import type { DatabaseApi } from "./useDatabase";
+
+function latestData(pageId: string): string | undefined {
+  return useAppStore.getState().pages.find((page) => page.id === pageId)?.data;
+}
+
+/**
+ * A plain page's own properties, behind the same API a database gives its
+ * views, so the property editors (cells, property menu, type list) work on it
+ * unchanged. The page is the one and only row.
+ */
+export function usePageProperties(pageId: string): DatabaseApi {
+  const meta = useAppStore((state) => state.pages.find((page) => page.id === pageId));
+  const setPageData = useAppStore((state) => state.setPageData);
+  const renamePage = useAppStore((state) => state.renamePage);
+  const selectPage = useAppStore((state) => state.selectPage);
+
+  const computed = useMemo(() => {
+    const schema = pagePropertySchema(meta?.data);
+    const rows: DatabaseRow[] = meta ? [{ id: meta.id, meta, values: pagePropertyValues(meta.data) }] : [];
+    return withFormulas(rows, schema);
+  }, [meta]);
+
+  const updateSchema = useCallback(
+    (change: (schema: DatabaseSchema) => DatabaseSchema | void) => {
+      const raw = latestData(pageId);
+      const draft = structuredClone(pagePropertySchema(raw));
+      const next = change(draft) ?? draft;
+      void setPageData(pageId, withPageSchema(raw, next));
+    },
+    [pageId, setPageData],
+  );
+
+  const setValues = useCallback(
+    (_rowId: string, change: (values: RowValues) => RowValues) => {
+      const raw = latestData(pageId);
+      void setPageData(pageId, withPageValues(raw, change({ ...pagePropertyValues(raw) })));
+    },
+    [pageId, setPageData],
+  );
+
+  return {
+    meta,
+    schema: computed.schema,
+    rows: computed.rows,
+    formulaIssues: computed.issues,
+    rowErrors: computed.rowErrors,
+    locked: !!computed.schema.locked,
+    updateSchema,
+    setValue: (rowId, propertyId, value) => setValues(rowId, (values) => ({ ...values, [propertyId]: value })),
+    setValues,
+    renameRow: (_rowId, title) => void renamePage(pageId, title),
+    addRow: async () => null,
+    deleteRows: async () => {},
+    duplicateRow: async () => {},
+    moveRow: async () => {},
+    openRow: () => void selectPage(pageId),
+  };
+}

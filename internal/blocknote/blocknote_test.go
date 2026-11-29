@@ -86,3 +86,18 @@ func TestRenderMarkdownCallout(t *testing.T) {
 		t.Fatalf("callout not rendered as a quote: %q", md)
 	}
 }
+
+func TestRenderMarkdownBookmarkAndLiveBlocks(t *testing.T) {
+	doc := `[{"type":"bookmark","props":{"url":"https://example.com/a","title":"Example","description":"A page"},"children":[]},` +
+		`{"type":"toc","props":{},"children":[]},{"type":"subpages","props":{},"children":[]},` +
+		`{"type":"bookmark","props":{"url":"","title":"","description":""},"children":[]},` +
+		`{"type":"paragraph","content":[{"type":"text","text":"After"}],"children":[]}]`
+	md, err := RenderMarkdown(doc, RenderOptions{})
+	if err != nil {
+		t.Fatalf("RenderMarkdown: %v", err)
+	}
+	want := "[Example](https://example.com/a)\nA page\n\nAfter\n"
+	if md != want {
+		t.Fatalf("got %q, want %q", md, want)
+	}
+}

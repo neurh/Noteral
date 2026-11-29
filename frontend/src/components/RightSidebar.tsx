@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, ReactNode } from "react";
-import { ArrowUpRight, ExternalLink, Info, Link2, List, MessagesSquare, PanelBottom, PanelTop, RefreshCw, SquareSplitVertical } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Copy, ExternalLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Link2, List, MessagesSquare, PanelBottom, PanelTop, RefreshCw, SlidersHorizontal, SquareSplitVertical } from "lucide-react";
 import { AssistantPanel } from "../assistant/AssistantPanel";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { formatDate } from "../lib/format";
-import { useAppStore } from "../store";
+import { kindOf, useAppStore } from "../store";
+import { PagePropertiesSection, RowPropertiesSection } from "./PropertiesPanel";
 import { pluginRuntime } from "../plugins/runtime";
 import { Markdown } from "../lib/markdownView";
 import { openMarkdownLink } from "../lib/links";
@@ -18,7 +19,7 @@ import { Popover } from "./database/Popover";
 import { PageIcon } from "./PageIcon";
 import { ViewFrame } from "./ViewFrame";
 
-const BUILTIN_ICONS: Record<string, typeof List> = { outline: List, backlinks: Link2, info: Info, assistant: MessagesSquare };
+const BUILTIN_ICONS: Record<string, typeof List> = { outline: List, backlinks: Link2, info: SlidersHorizontal, assistant: MessagesSquare };
 const TAB_MIME = "application/x-noteral-sidebar-tab";
 const ASSISTANT_WIDTH_KEY = "noteral.assistantWidth";
 
@@ -375,6 +376,20 @@ function TabBody({ tabKey, contribution }: { tabKey: string; contribution?: Side
   );
 }
 
+const HEADING_ICONS = [Heading1, Heading2, Heading3, Heading4, Heading5, Heading6];
+
+function OutlineIcon({ level, toggle }: { level: number; toggle?: boolean }) {
+  const Icon = HEADING_ICONS[Math.min(Math.max(level, 1), 6) - 1];
+  return (
+    <span className={`outline-icon ${toggle ? "is-toggle" : ""}`} aria-hidden="true">
+      <Icon size={14} strokeWidth={2} />
+      {toggle ? <ChevronRight className="outline-toggle" size={9} strokeWidth={3} /> : null}
+    </span>
+  );
+}
+
+const KIND_LABELS: Record<string, string> = { page: "Page", database: "Database", folder: "Folder", custom: "Custom page" };
+
 function BuiltinPanel({ tab }: { tab: string }) {
   const outline = useAppStore((state) => state.outline);
   const backlinks = useAppStore((state) => state.backlinks);
@@ -385,6 +400,20 @@ function BuiltinPanel({ tab }: { tab: string }) {
   const liveBlocks = useAppStore((state) => state.liveBlockCount);
   const selectPage = useAppStore((state) => state.selectPage);
   const notify = useAppStore((state) => state.notify);
+  const kindOfPage = page?.kind || "page";
+  const parentIsDatabase = useAppStore((state) => kindOf(state.pages.find((item) => item.id === page?.parentId)) === "database");
+  // Indent from the outline's shallowest heading, so a page of H2s starts flush.
+  const topLevel = outline.reduce((min, item) => Math.min(min, Math.min(item.level, 4)), 4);
+  const readMinutes = Math.max(1, Math.round(liveWords / 230));
+
+  async function copyId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      notify("Page ID copied.", "success");
+    } catch (error) {
+      notify(errorMessage(error), "error");
+    }
+  }
 
   async function exportPage(kind: "json" | "markdown") {
     if (!workspace || !activeId) return;
@@ -411,12 +440,13 @@ function BuiltinPanel({ tab }: { tab: string }) {
                   key={item.id}
                   type="button"
                   className="outline-item"
-                  style={{ paddingLeft: 10 + Math.max(0, item.level - 1) * 13 }}
+                  style={{ paddingLeft: 6 + (Math.min(item.level, 4) - topLevel) * 14 }}
+                  data-level={item.level}
                   onClick={() => editorBridge.get(page.id)?.scrollToBlock(item.id)}
-                  title={item.text}
+                  title={`${item.toggle ? "Toggle heading" : "Heading"} ${item.level}: ${item.text}`}
                 >
-                  <span className="outline-level" aria-hidden="true">{item.level}</span>
-                  <span>{item.text}</span>
+                  <OutlineIcon level={item.level} toggle={item.toggle} />
+                  <span className="outline-text">{item.text}</span>
                 </button>
               ))}
             </nav>
@@ -442,20 +472,37 @@ function BuiltinPanel({ tab }: { tab: string }) {
       ) : null}
       {page && tab === "info" ? (
         <div className="info-panel">
-          <div className="sidebar-section-heading"><span>Page info</span></div>
+          {kindOfPage === "page" ? (
+            <>
+              <div className="sidebar-section-heading"><span>Properties</span></div>
+              {parentIsDatabase ? <RowPropertiesSection databaseId={page.parentId} rowId={page.id} /> : <PagePropertiesSection pageId={page.id} />}
+            </>
+          ) : null}
+          <div className="sidebar-section-heading"><span>Info</span></div>
+          <div className="info-stats">
+            <div className="info-stat"><strong>{liveWords.toLocaleString()}</strong><span>{liveWords === 1 ? "word" : "words"}</span></div>
+            <div className="info-stat"><strong>{liveBlocks.toLocaleString()}</strong><span>{liveBlocks === 1 ? "block" : "blocks"}</span></div>
+            <div className="info-stat"><strong>{readMinutes}</strong><span>min read</span></div>
+          </div>
           <dl className="info-list">
-            <div><dt>Title</dt><dd>{page.title}</dd></div>
-            <div><dt>Page ID</dt><dd className="mono" title={page.id}>{page.id}</dd></div>
+            <div><dt>Created</dt><dd title={page.createdAt}>{formatDate(page.createdAt)}</dd></div>
+            <div><dt>Updated</dt><dd title={page.updatedAt}>{formatDate(page.updatedAt)}</dd></div>
+            <div><dt>Type</dt><dd>{KIND_LABELS[kindOfPage] ?? kindOfPage}</dd></div>
             <div><dt>Workspace</dt><dd>{workspace?.name ?? "—"}</dd></div>
-            <div><dt>Words</dt><dd>{liveWords}</dd></div>
-            <div><dt>Blocks</dt><dd>{liveBlocks}</dd></div>
-            <div><dt>Created</dt><dd>{formatDate(page.createdAt)}</dd></div>
-            <div><dt>Updated</dt><dd>{formatDate(page.updatedAt)}</dd></div>
+            <div>
+              <dt>Page ID</dt>
+              <dd className="info-id">
+                <span className="mono" title={page.id}>{page.id}</span>
+                <button type="button" className="info-copy" onClick={() => void copyId(page.id)} title="Copy page ID" aria-label="Copy page ID">
+                  <Copy size={12} />
+                </button>
+              </dd>
+            </div>
           </dl>
           <div className="info-actions">
             <button type="button" className="secondary-button" onClick={() => void exportPage("markdown")}><ExternalLink size={14} /> Markdown</button>
             <button type="button" className="secondary-button" onClick={() => void exportPage("json")}><ExternalLink size={14} /> JSON</button>
-            <button type="button" className="secondary-button" onClick={() => void useAppStore.getState().reloadPage(page.id)}><RefreshCw size={14} /> Reload</button>
+            <button type="button" className="secondary-button" onClick={() => void useAppStore.getState().reloadPage(page.id)} title="Reload from disk"><RefreshCw size={14} /> Reload</button>
           </div>
         </div>
       ) : null}

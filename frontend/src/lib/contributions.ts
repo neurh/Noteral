@@ -770,6 +770,6 @@ export const BUILTIN_STATUS_WIDGETS: readonly { id: "save" | "stats" | "plugins"
 export const BUILTIN_SIDEBAR_TAB_INFO: Record<string, { title: string; icon: string }> = {
   outline: { title: "Outline", icon: "list" },
   backlinks: { title: "Backlinks", icon: "link-2" },
-  info: { title: "Page info", icon: "info" },
+  info: { title: "Properties", icon: "sliders-horizontal" },
   assistant: { title: "Assistant", icon: "messages-square" },
 };

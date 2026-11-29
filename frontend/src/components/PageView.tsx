@@ -11,7 +11,7 @@ import {
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
 import "@blocknote/mantine/style.css";
-import { Blocks, FileSymlink, ImagePlus, Lightbulb, Move, Puzzle, RefreshCw, SmilePlus, Table2, X } from "lucide-react";
+import { Bookmark, Blocks, FileSymlink, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, RefreshCw, SmilePlus, Table2, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fileToBase64 } from "../lib/base64";
 import { coverPositionOf, coverStyle, isPositionableCover, withCoverPosition, type CoverPosition } from "../lib/covers";
@@ -38,6 +38,11 @@ import { PagePickerDialog } from "./PagePickerDialog";
 import { FindBar, type FindRequest } from "./FindBar";
 import { arrangeSlashItems, rankSlashItems } from "../lib/slashMenu";
 import { calloutBlockSpec } from "./CalloutBlock";
+import { tocBlockSpec } from "./TocBlock";
+import { bookmarkBlockSpec } from "./BookmarkBlock";
+import { subpagesBlockSpec } from "./SubpagesBlock";
+import { setEditorPage } from "../lib/editorPage";
+import { codeBlockSpec } from "../lib/codeLanguages";
 import { blockSelectionExtension } from "../lib/blockActions";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
@@ -51,7 +56,16 @@ const preloadIconPicker = () => { void import("./IconPickerDialog"); };
 const preloadCoverPicker = () => { void import("./CoverPickerDialog"); };
 
 const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: calloutBlockSpec(), database: databaseBlockSpec(), custom: customBlockSpec() },
+  blockSpecs: {
+    ...defaultBlockSpecs,
+    codeBlock: codeBlockSpec(),
+    callout: calloutBlockSpec(),
+    toc: tocBlockSpec(),
+    bookmark: bookmarkBlockSpec(),
+    subpages: subpagesBlockSpec(),
+    database: databaseBlockSpec(),
+    custom: customBlockSpec(),
+  },
   inlineContentSpecs: { ...defaultInlineContentSpecs, pageLink: pageLinkSpec },
 });
 
@@ -234,6 +248,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     },
     [page.id, page.loadVersion],
   );
+  // Blocks like Sub-pages need to know which page they sit on.
+  setEditorPage(editor, page.id);
 
   useBlockMarquee({
     scrollRef,
@@ -756,6 +772,39 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         },
       },
       {
+        key: "toc",
+        title: "Table of contents",
+        subtext: "Jump to any heading on this page",
+        group: "Noteral",
+        aliases: ["toc", "contents", "outline", "headings", "index", "navigation"],
+        icon: <ListTree size={18} />,
+        onItemClick: () => {
+          insertOrUpdateBlockForSlashMenu(editor, { type: "toc" } as never);
+        },
+      },
+      {
+        key: "bookmark",
+        title: "Web bookmark",
+        subtext: "A link shown as a card with its title",
+        group: "Noteral",
+        aliases: ["bookmark", "link", "url", "web", "embed", "preview", "card"],
+        icon: <Bookmark size={18} />,
+        onItemClick: () => {
+          insertOrUpdateBlockForSlashMenu(editor, { type: "bookmark" } as never);
+        },
+      },
+      {
+        key: "subpages",
+        title: "Sub-pages",
+        subtext: "List the pages nested under this one",
+        group: "Noteral",
+        aliases: ["subpages", "children", "child", "pages", "nested", "directory", "index"],
+        icon: <Layers size={18} />,
+        onItemClick: () => {
+          insertOrUpdateBlockForSlashMenu(editor, { type: "subpages" } as never);
+        },
+      },
+      {
         key: "page_link",
         title: "Link to page",
         subtext: "Add a stable internal link",
@@ -834,57 +883,55 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       ) : null}
       <div className="page-scroll" ref={scrollRef}>
         <div className="page-document">
-          <div className={`page-editor kind-${kind} ${cover ? "has-cover" : ""} ${icon ? "has-icon" : ""}`}>
-            <div className="page-head">
-              {cover ? (
-                <div className="page-cover-wrap">
-                <div
-                  className={`page-cover ${coverEditing ? "editing" : ""} ${coverDragging ? "dragging" : ""}`}
-                  style={cover}
-                  role="img"
-                  aria-label={coverEditing ? "Page cover. Drag to reposition." : "Page cover"}
-                  onPointerDown={handleCoverPointerDown}
-                  onPointerMove={handleCoverPointerMove}
-                  onPointerUp={handleCoverPointerUp}
-                  onPointerCancel={handleCoverPointerUp}
-                >
-                  <div className="page-cover-actions">
-                    {canRepositionCover ? (
-                      <button
-                        type="button"
-                        className={`page-cover-action ${coverEditing ? "active" : ""}`}
-                        onClick={() => setCoverEditing((value) => !value)}
-                        title={coverEditing ? "Finish repositioning" : "Reposition cover"}
-                        aria-label={coverEditing ? "Finish repositioning cover" : "Reposition cover"}
-                        aria-pressed={coverEditing}
-                      >
-                        <Move size={15} />
-                      </button>
-                    ) : null}
-                    <button type="button" className="page-cover-action" onClick={() => setCoverPickerOpen(true)} onPointerEnter={preloadCoverPicker} title="Change cover" aria-label="Change cover">
-                      <ImagePlus size={15} />
-                    </button>
-                    <button type="button" className="page-cover-action" onClick={() => { setCoverEditing(false); void setPageAppearance(page.id, icon, ""); }} title="Remove cover" aria-label="Remove cover">
-                      <X size={15} />
-                    </button>
-                  </div>
-                  {coverEditing && canRepositionCover ? (
-                    <div className="page-cover-hint"><Move size={12} /> Drag to reposition</div>
-                  ) : null}
-                </div>
-                {icon ? (
+          {cover ? (
+            <div
+              className={`page-cover page-cover-band ${coverEditing ? "editing" : ""} ${coverDragging ? "dragging" : ""}`}
+              style={cover}
+              role="img"
+              aria-label={coverEditing ? "Page cover. Drag to reposition." : "Page cover"}
+              onPointerDown={handleCoverPointerDown}
+              onPointerMove={handleCoverPointerMove}
+              onPointerUp={handleCoverPointerUp}
+              onPointerCancel={handleCoverPointerUp}
+            >
+              <div className="page-cover-actions">
+                {canRepositionCover ? (
                   <button
                     type="button"
-                    className="page-cover-badge"
-                    onClick={() => setIconPickerOpen(true)}
-                    onPointerEnter={preloadIconPicker}
-                    title="Change page icon"
-                    aria-label="Change page icon"
+                    className={`page-cover-action ${coverEditing ? "active" : ""}`}
+                    onClick={() => setCoverEditing((value) => !value)}
+                    title={coverEditing ? "Finish repositioning" : "Reposition cover"}
+                    aria-label={coverEditing ? "Finish repositioning cover" : "Reposition cover"}
+                    aria-pressed={coverEditing}
                   >
-                    <PageIcon value={icon} size={52} />
+                    <Move size={15} />
                   </button>
                 ) : null}
-                </div>
+                <button type="button" className="page-cover-action" onClick={() => setCoverPickerOpen(true)} onPointerEnter={preloadCoverPicker} title="Change cover" aria-label="Change cover">
+                  <ImagePlus size={15} />
+                </button>
+                <button type="button" className="page-cover-action" onClick={() => { setCoverEditing(false); void setPageAppearance(page.id, icon, ""); }} title="Remove cover" aria-label="Remove cover">
+                  <X size={15} />
+                </button>
+              </div>
+              {coverEditing && canRepositionCover ? (
+                <div className="page-cover-hint"><Move size={12} /> Drag to reposition</div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className={`page-editor kind-${kind} ${cover ? "has-cover" : ""} ${icon ? "has-icon" : ""}`}>
+            <div className="page-head">
+              {cover && icon ? (
+                <button
+                  type="button"
+                  className="page-cover-badge"
+                  onClick={() => setIconPickerOpen(true)}
+                  onPointerEnter={preloadIconPicker}
+                  title="Change page icon"
+                  aria-label="Change page icon"
+                >
+                  <PageIcon value={icon} size={64} />
+                </button>
               ) : null}
               {!icon || !cover ? (
                 <div className={`page-appearance ${!cover && icon ? "with-icon" : ""}`}>

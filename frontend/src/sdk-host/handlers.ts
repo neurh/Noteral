@@ -901,7 +901,8 @@ export const HANDLERS: Record<string, Handler> = {
     const handle = id ? editorBridge.get(id) : undefined;
     if (!handle) return null;
     const stats = handle.getStats();
-    return { pageId: id, title: displayTitle(id), ...stats };
+    // The outline keeps the SDK's shape: the sidebar's extra fields stay inside the app.
+    return { pageId: id, title: displayTitle(id), ...stats, outline: stats.outline.map(({ id: blockId, text, level }) => ({ id: blockId, text, level })) };
   },
   "editor.insertMarkdown": async (p) => {
     const { handle } = editorFor(p.pageId);

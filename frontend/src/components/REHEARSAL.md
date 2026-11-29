@@ -536,3 +536,18 @@ Stills via scripted Playwright against the server build (`/tmp/nrh/lt.mjs`), lig
 - **Placement**: `offset 8, flip, shift(8), size` middleware — both toolbars stay inside the pane; at 390 the selection toolbar wraps to two rows and the link toolbar ellipsises the path.
 - Checks per run: one link toolbar, one tab per click, Ctrl+click opens in background and stays on the page, toolbar target opens a browser tab, 8 AI items, 4 align items, edit form, no console errors.
 - Known: while the caret sits inside a link, hovering that same link doesn't re-show the toolbar (BlockNote rule) until you click elsewhere.
+
+# Rehearsal: editor blocks, full-width cover, Properties tab, outline icons
+
+Scope: every built-in block except the database restyled on the app tokens (`styles/blocks.css`), new blocks (table of contents, web bookmark, sub-pages; code blocks now carry a language label from `lib/codeLanguages.ts`), the cover running edge to edge across the pane with the icon kept on the block column, the inspector's "Page info" tab turned into **Properties** (page properties on top, Info underneath), and type icons in the outline.
+
+Captured: `/tmp/noteral-blocks/` — `t-00…03.png` (block tour, 1366×800 light), `d-00…03.png` (same, dark), `m-00…03.png` + `m-strip.png` (390×844), `c-cover.png` (cover + emoji icon), `q-status-editor.png`, `r-filled.png` / `rd-filled.png` (Properties tab with Status, Date, Multi-select, URL, Checkbox; light/dark), `s-subpages.png` (three children, hover). Harness: server-mode build (`go build -tags server,production,gtk3 -buildvcs=false -o bin/noteral-server .`, `WAILS_SERVER_PORT=8123 --data-dir /tmp/noteral-rehearsal-data`, fresh data dir), scripts `/tmp/pwb/seed.mjs` (builds the "Blocks tour" page through the real slash menu and a Markdown paste), `tour.mjs W H tag [dark]`, `cover.mjs`, `props2.mjs`, `subs.mjs`.
+
+Gate: real app screen, so the stageshow `film --gate` loop does not apply. Rehearsed with exact-width stills plus scripted checks:
+- Cover geometry at 1366: scroll area x 343–1057, cover 343–1057 (full pane width); icon and title stay on the 395–1005 block column.
+- No horizontal page overflow at 1366 or 390; at 390 the bookmark drops its letter tile (container query ≤420px) and wide tables scroll inside their block.
+- The bookmark input takes focus only when the block is inserted while you're typing. A page that just opens with a bookmark leaves the focus where it was. Before this fix, a seeded URL landed as text under an empty form.
+- TOC, bookmark and sub-pages blocks hide BlockNote's blue node-selection wash and draw their own accent ring, only while the editor has focus.
+- Console: only the existing 404 on load, no page errors.
+
+Found and fixed during rehearsal: TOC links were underlined at rest (now only on hover); the code header was empty (BlockNote only renders the language select when `supportedLanguages` has more than one entry); the empty-state text in the sub-pages block was picking up the editor's paragraph size (now scoped to `.noteral-editor`); the Info tiles touched the inspector edge (now `.info-panel` has a 4px inset and its headings are outdented).
