@@ -56,6 +56,9 @@ type PageVersionDocument struct {
 	PageVersion
 	DocJSON  string `json:"docJson"`
 	Markdown string `json:"markdown"`
+	// CurrentMarkdown is the page as it is now, rendered the same way, so the
+	// history view can show what changed since this version.
+	CurrentMarkdown string `json:"currentMarkdown"`
 }
 
 func ensureVersionTables(db *sql.DB) error {
@@ -197,16 +200,22 @@ func (s *Store) GetPageVersion(workspaceID, pageID string, versionID int64) (Pag
 	if err != nil {
 		return PageVersionDocument{}, err
 	}
-	md, err := blocknote.RenderMarkdown(v.DocJSON, blocknote.RenderOptions{
+	opts := blocknote.RenderOptions{
 		ResolvePageTitle: func(id string) string {
 			if t, ok := titles[id]; ok {
 				return t
 			}
 			return "Missing page"
 		},
-	})
-	if err == nil {
+	}
+	if md, err := blocknote.RenderMarkdown(v.DocJSON, opts); err == nil {
 		v.Markdown = md
+	}
+	var current string
+	if err := ws.DB.QueryRow(`SELECT doc_json FROM pages WHERE id=?`, pageID).Scan(&current); err == nil {
+		if md, err := blocknote.RenderMarkdown(current, opts); err == nil {
+			v.CurrentMarkdown = md
+		}
 	}
 	v.DocJSON = hydrateAssetURLs(v.DocJSON, workspaceID)
 	return v, nil

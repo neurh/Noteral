@@ -90,6 +90,10 @@ func TestSaveSnapshotsPreviousBodyAfterPause(t *testing.T) {
 	if !strings.Contains(got.Markdown, "fourth draft") || !strings.Contains(got.DocJSON, "fourth draft") {
 		t.Fatalf("newest snapshot should hold the fourth draft, got %q", got.Markdown)
 	}
+	// The current body comes along, rendered the same way, for the changes view.
+	if !strings.Contains(got.CurrentMarkdown, "fifth draft") || strings.Contains(got.CurrentMarkdown, "fourth draft") {
+		t.Fatalf("current markdown should be the fifth draft, got %q", got.CurrentMarkdown)
+	}
 }
 
 func TestBigDeletionIsSnapshottedInsideInterval(t *testing.T) {

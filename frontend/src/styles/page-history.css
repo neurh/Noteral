@@ -36,6 +36,28 @@
 .page-history-empty p { margin: 6px 0 0; }
 .page-history-empty .page-history-empty-title { margin-top: 10px; font-size: 15px; font-weight: 560; color: var(--text); }
 
+/* Changes view: the selected version against the page now. */
+.page-history-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 14px; }
+.page-history-diff-summary { font-size: 12px; color: var(--text-muted); }
+.page-history-diff { font-size: 13.5px; line-height: 1.5; color: var(--text); }
+.page-history-diff-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 10px; font-size: 11.5px; color: var(--text-muted); }
+.page-history-diff-legend .is-removed { color: var(--danger); }
+.page-history-diff-legend .is-added { color: var(--success); }
+.page-history-diff-lines { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.page-history-diff-lines li { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 3px 10px 3px 0; }
+.page-history-diff-lines li + li { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.page-history-diff-lines li.is-same { color: var(--text-muted); }
+.page-history-diff-lines li.is-removed { background: var(--danger-soft); }
+.page-history-diff-lines li.is-added { background: var(--success-soft); }
+.page-history-diff-mark { text-align: center; font-weight: 600; user-select: none; }
+.is-removed .page-history-diff-mark { color: var(--danger); }
+.is-added .page-history-diff-mark { color: var(--success); }
+.page-history-diff-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-history-diff-text mark { border-radius: 3px; color: inherit; padding: 0 1px; }
+.is-removed .page-history-diff-text mark { background: color-mix(in srgb, var(--danger) 24%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.is-added .page-history-diff-text mark { background: color-mix(in srgb, var(--success) 26%, transparent); }
+.page-history-diff-skip { margin: 6px 0; padding-left: 22px; font-size: 11.5px; color: var(--text-faint); }
+
 @media (max-width: 620px) {
   .modal.page-history-modal { height: min(90vh, 720px); }
   .page-history-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, 34%) minmax(0, 1fr); }

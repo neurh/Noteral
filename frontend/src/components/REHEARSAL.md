@@ -612,3 +612,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: copy names the risk ("so a lost or broken disk doesn't take your notes with it"); result card says what was saved (workspaces · pages · attachments · size) and where, with Show. Path truncates at the start (`direction: rtl` + `<bdi dir="ltr">`, so the slash stays put).
 - Checked on the server build at 1280×820 and 390×844 (`/tmp/shots/ext-*.png`, script `/tmp/shots/ext.mjs`, folder picker stubbed by intercepting the runtime call). At 390 the button wraps under the copy and the card keeps Show on the right; the global toast overlaps the card's corner briefly (app-wide toast placement).
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Page history: changes view (`PageHistoryDialog.tsx`)
+
+- Gold: the existing history dialog (list left, preview right). The new mode toggle reuses the app's `.segmented` control; diff rows use `--danger-soft` / `--success-soft` fills, `--text-muted` for unchanged context, UI font at 13.5px (the Markdown preview keeps the reading font). Tokens only.
+- Hierarchy: date → toggle + one-line summary → legend → rows. "−" means only in this version (what restoring brings back), "+" means added since; edited lines show the changed words highlighted, so a one-word edit is one glance. Unchanged stretches fold to "N unchanged lines".
+- Checked on the server build with a page seeded with three drafts, at 1280×820 and 390×844 (`/tmp/shots/hdiff-*.png`, scripts `/tmp/shots/hdiff.mjs`, `hdiff2.mjs`). At 390 the list sits above the preview, the summary wraps under the toggle, long lines wrap inside the rows; no horizontal scroll.
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

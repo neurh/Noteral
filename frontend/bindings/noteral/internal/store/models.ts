@@ -248,6 +248,12 @@ export interface PageVersionDocument {
     "reason": string;
     "docJson": string;
     "markdown": string;
+
+    /**
+     * CurrentMarkdown is the page as it is now, rendered the same way, so the
+     * history view can show what changed since this version.
+     */
+    "currentMarkdown": string;
 }
 
 /**
