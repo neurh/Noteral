@@ -52,6 +52,7 @@ import { tagAt, tagHighlightExtension } from "../lib/tagDecorations";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
 import { MentionMenu } from "./MentionMenu";
+import { TagMenu } from "./TagMenu";
 import { BlockDropZone } from "./BlockDropZone";
 import { useBlockMarquee } from "./useBlockMarquee";
 import { EditorFormattingToolbar, EditorLinkToolbar, formattingToolbarFloating, linkToolbarFloating } from "./EditorToolbars";
@@ -1158,6 +1159,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                 }}
               />
               <MentionMenu editor={editor} pageId={page.id} />
+              <TagMenu editor={editor} pageId={page.id} />
               <PluginSuggesters editor={editor} pageId={page.id} />
             </BlockNoteView>
             <BlockDropZone containerRef={pageBodyRef} pageId={page.id} />

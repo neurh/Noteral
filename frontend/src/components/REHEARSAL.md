@@ -673,3 +673,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - At 390 the tree turns into one scrolling row of pill chips with full names (`#project/lisbon`), and the pages fill the rest. No horizontal page scroll (scrollWidth 390).
 - Stills checked: /tmp/shots/tags-1280-{a,b,c,d}.png, tags-390-{a,b}.png. Real data, real states (empty state copy: "No tags yet. Type # and a word anywhere in a page…").
 
+
+## `#` tag suggestions (TagMenu)
+
+- Framing: reuses BlockNote's suggestion menu (same popover as `/` and `@`) with one "Tags" group. Each row: the `#` glyph in the menu's icon tile, the tag in full (`#project/lisbon`), page count as subtext. No new visual language.
+- Hierarchy: the most-used tag is first and highlighted; typing narrows to exact → prefix → sub-tag part → substring.
+- While the menu is open, BlockNote wraps the `#` in `.bn-suggestion-decorator`; CSS joins it with the chip so the tag doesn't render as two pills (`#` | `lis`).
+- At 390 the popover fits inside the editor column (no horizontal scroll); it covers the text to the right of the cursor, same as `@`.
+- Stills checked: /tmp/shots/tagmenu-1280-{a,b,c}.png, tagmenu-390-{a,b,c}.png.

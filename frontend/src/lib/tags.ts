@@ -46,6 +46,20 @@ function isBoundary(ch: string): boolean {
  * a tag never starts in or runs into them. Same rules as findTags in
  * internal/store/tags.go, which builds the Tags view.
  */
+/** Whether a # typed right after `before` (the text before the cursor) starts a tag. */
+export function canStartTag(before: string): boolean {
+  const prev = Array.from(before).pop();
+  return prev === undefined || isBoundary(prev);
+}
+
+/** Whether `query` (what follows a typed #) can still become a tag: only tag characters, not too long. */
+export function isTagQuery(query: string): boolean {
+  const chars = Array.from(query);
+  if (chars.length > TAG_MAX_LENGTH) return false;
+  if (chars.length && !isTagStart(chars[0])) return false;
+  return chars.every(isTagChar);
+}
+
 export function findTags(text: string, taggable: (index: number) => boolean = () => true): TagMatch[] {
   const chars = Array.from(text);
   const offsets: number[] = [];

@@ -6,6 +6,9 @@
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
 .bn-inline-content .inline-tag:hover { background: var(--accent-soft); }
+/* While the # menu is open, BlockNote wraps the typed # in its own span: join the two halves into one chip. */
+.bn-inline-content .inline-tag.bn-suggestion-decorator { padding-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.bn-inline-content .inline-tag.bn-suggestion-decorator + .inline-tag { padding-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 
 .tags-search { margin-bottom: 10px; }
 .tags-empty { margin-top: 6px; }
