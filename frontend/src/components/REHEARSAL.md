@@ -690,3 +690,9 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Escape closes the form, not the dialog. After a rename the list re-selects the new tag and a toast confirms.
 - At 390 the field, Merge and Cancel fit on one row under the tag chip strip; the hint wraps to three lines.
 - Stills checked: /tmp/shots/tagren-1280-{a,b,c,d,e}.png, tagren-390-{a..e}.png.
+
+## Tasks view: due dates
+
+- Framing: in the Open view, dated tasks lift out of their pages into Overdue / Today / Upcoming; undated ones follow under a ruled "No date" heading, grouped by page as before. The page moves into a quiet meta line under each dated task, beside the chip.
+- Hierarchy: Overdue title and chip in `--danger`, Today chip in `--accent`, other chips `--text-muted`; section counts in `--text-faint`. The task text stays the reading face; meta is UI face 11.5px.
+- States checked: ticking a dated task keeps it in place, struck through (undo by unticking); All view keeps page groups and shows chips; tip line only when no open task has a date. 1280 and 390 (no horizontal scroll), en-US locale.

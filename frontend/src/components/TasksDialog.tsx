@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleCheckBig, LoaderCircle, Search } from "lucide-react";
+import { CalendarDays, CircleCheckBig, LoaderCircle, Search } from "lucide-react";
 import { api, errorMessage, list, type PageTasks, type TaskItem } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { openPageAtBlock } from "../lib/mentions";
+import { dueDescription, dueLabel, overdueCount, splitByDue, taskDueDate, daysUntil } from "../lib/taskDates";
 import { taskKey, taskSummary, visibleTaskGroups, withTaskChecked, type TaskFilter } from "../lib/tasks";
 import { useAppStore } from "../store";
 import { KindIcon } from "./KindIcon";
@@ -11,9 +12,10 @@ import { PageIcon } from "./PageIcon";
 import "../styles/tasks.css";
 
 /**
- * Every checklist item in the workspace, grouped by page (most recently edited
- * first). Ticking one here ticks it on its page; clicking its text opens the
- * page at that line.
+ * Every checklist item in the workspace. Open tasks with a date written in
+ * them come first, under Overdue / Today / Upcoming; the rest are grouped by
+ * page (most recently edited first). Ticking one here ticks it on its page;
+ * clicking its text opens the page at that line.
  */
 export function TasksDialog() {
   const open = useAppStore((state) => state.overlay === "tasks");
@@ -56,7 +58,11 @@ export function TasksDialog() {
 
   const parents = useMemo(() => new Map(allPages.map((page) => [page.id, page.title || "Untitled"])), [allPages]);
   const groups = useMemo(() => visibleTaskGroups(pages, filter, query, kept), [pages, filter, query, kept]);
-  const summary = taskSummary(pages);
+  // Recomputed when the list changes; a dialog left open past midnight is rare enough.
+  const today = useMemo(() => new Date(), [pages]);
+  const split = useMemo(() => (filter === "open" ? splitByDue(groups, today) : { sections: [], rest: groups }), [groups, filter, today]);
+  const overdue = useMemo(() => overdueCount(pages, today), [pages, today]);
+  const summary = taskSummary(pages) + (overdue ? ` · ${overdue} overdue` : "");
 
   async function toggle(pageId: string, task: TaskItem) {
     const key = taskKey(pageId, task.blockId);
@@ -121,7 +127,33 @@ export function TasksDialog() {
             </p>
           </div>
         ) : null}
-        {groups.map((group) => {
+        {split.sections.map((section) => (
+          <section key={section.bucket} className={`tasks-group tasks-due-section is-${section.bucket}`} aria-label={section.title}>
+            <h3 className="tasks-section-title">
+              {section.title}
+              <span className="tasks-section-count">{section.tasks.length}</span>
+            </h3>
+            <ul className="tasks-items">
+              {section.tasks.map((item) => (
+                <TaskRow
+                  key={taskKey(item.page.id, item.task.blockId)}
+                  task={item.task}
+                  due={item.due}
+                  today={today}
+                  page={item.page}
+                  busy={busy === taskKey(item.page.id, item.task.blockId)}
+                  onToggle={() => void toggle(item.page.id, item.task)}
+                  onOpen={() => openAt(item.page.id, item.task.blockId)}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {filter === "open" && !split.sections.length && split.rest.length && !query.trim() ? (
+          <p className="tasks-date-tip">Add a date to a task with @ — @tomorrow, @fri — and it moves up under Today or Upcoming.</p>
+        ) : null}
+        {split.sections.length && split.rest.length ? <h3 className="tasks-section-title tasks-undated-title">No date</h3> : null}
+        {split.rest.map((group) => {
           const parent = group.page.parentId ? parents.get(group.page.parentId) : "";
           return (
             <section key={group.page.id} className="tasks-group" aria-label={group.page.title || "Untitled"}>
@@ -139,18 +171,15 @@ export function TasksDialog() {
                 {group.tasks.map((task) => {
                   const key = taskKey(group.page.id, task.blockId);
                   return (
-                    <li key={key} className={`tasks-item ${task.checked ? "is-done" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={task.checked}
-                        disabled={busy === key}
-                        aria-label={task.checked ? `Mark “${task.text || "Untitled task"}” as not done` : `Mark “${task.text || "Untitled task"}” as done`}
-                        onChange={() => void toggle(group.page.id, task)}
-                      />
-                      <button type="button" className="tasks-item-text" onClick={() => openAt(group.page.id, task.blockId)} title="Open at this task">
-                        {task.text || <span className="muted">Empty task</span>}
-                      </button>
-                    </li>
+                    <TaskRow
+                      key={key}
+                      task={task}
+                      due={taskDueDate(task.text)}
+                      today={today}
+                      busy={busy === key}
+                      onToggle={() => void toggle(group.page.id, task)}
+                      onOpen={() => openAt(group.page.id, task.blockId)}
+                    />
                   );
                 })}
               </ul>
@@ -159,5 +188,46 @@ export function TasksDialog() {
         })}
       </div>
     </Modal>
+  );
+}
+
+interface TaskRowProps {
+  task: TaskItem;
+  /** YYYY-MM-DD, or "" when the task has no date. */
+  due: string;
+  today: Date;
+  /** Shown on rows lifted out of their page (the date sections). */
+  page?: PageTasks["page"];
+  busy: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}
+
+function TaskRow({ task, due, today, page, busy, onToggle, onOpen }: TaskRowProps) {
+  const name = task.text || "Untitled task";
+  const late = due && !task.checked && daysUntil(due, today) < 0;
+  return (
+    <li className={`tasks-item ${task.checked ? "is-done" : ""}`}>
+      <input type="checkbox" checked={task.checked} disabled={busy} aria-label={task.checked ? `Mark “${name}” as not done` : `Mark “${name}” as done`} onChange={onToggle} />
+      <button type="button" className="tasks-item-text" onClick={onOpen} title="Open at this task">
+        {task.text || <span className="muted">Empty task</span>}
+        {page || due ? (
+          <span className="tasks-item-meta">
+            {due ? (
+              <span className={`task-due ${late ? "is-overdue" : ""} ${daysUntil(due, today) === 0 ? "is-today" : ""}`} aria-label={dueDescription(due, today)}>
+                <CalendarDays size={11} aria-hidden="true" />
+                {dueLabel(due, today)}
+              </span>
+            ) : null}
+            {page ? (
+              <span className="tasks-item-page">
+                <PageIcon value={page.icon ?? ""} size={11} fallback={<KindIcon page={page} size={11} />} />
+                {page.title || "Untitled"}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
+      </button>
+    </li>
   );
 }

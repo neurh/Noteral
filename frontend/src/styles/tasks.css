@@ -42,3 +42,21 @@
 @media (prefers-reduced-motion: reduce) {
   .tasks-item input[type="checkbox"] { transition: none; }
 }
+
+/* Due dates: Overdue / Today / Upcoming sections and the date chip. */
+.tasks-section-title {
+  display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 8px;
+  color: var(--text-soft); font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
+}
+.tasks-due-section.is-overdue .tasks-section-title { color: var(--danger); }
+.tasks-section-count { color: var(--text-faint); font-weight: 450; font-variant-numeric: tabular-nums; }
+.tasks-undated-title { margin-top: 14px; border-top: 1px solid var(--border-soft, var(--border)); padding-top: 12px; }
+.tasks-item-meta { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 1px; font-family: var(--font-ui); font-size: 11.5px; line-height: 1.5; }
+.task-due {
+  display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-weight: 520;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.task-due.is-today { color: var(--accent); }
+.task-due.is-overdue { color: var(--danger); }
+.tasks-item-page { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tasks-date-tip { margin: 14px 8px 4px; color: var(--text-faint); font-size: 12px; }
