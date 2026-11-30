@@ -1,0 +1,50 @@
+import type { BackupInfo } from "./api";
+
+/** 1536 → "1.5 KB". Uses decimal-ish steps people expect in a file manager. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${Math.max(0.1, Math.round((value / 1024) * 10) / 10)} KB`;
+  return `${value >= 100 || unit === 1 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** When a backup was taken, phrased for a list row: "Today, 10:15", "Yesterday", "Sun, Nov 29". */
+export function backupWhen(backup: Pick<BackupInfo, "createdAt" | "manual">, now = new Date()): string {
+  const date = new Date(backup.createdAt);
+  if (Number.isNaN(date.getTime())) return "Unknown date";
+  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, now)) return `Today, ${time}`;
+  if (sameDay(date, yesterday)) return backup.manual ? `Yesterday, ${time}` : "Yesterday";
+  const day = date.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+  return backup.manual ? `${day}, ${time}` : day;
+}
+
+/** "Daily backup · 2 workspaces · 1.4 MB" */
+export function backupSummary(backup: Pick<BackupInfo, "manual" | "sizeBytes" | "workspaces">): string {
+  const kind = backup.manual ? "Manual backup" : "Daily backup";
+  const count = backup.workspaces?.length ?? 0;
+  return `${kind} · ${count} workspace${count === 1 ? "" : "s"} · ${formatBytes(backup.sizeBytes)}`;
+}
+
+/** "12 pages", "1 page", or "" when the count is unknown (-1). */
+export function pageCountLabel(count: number): string {
+  if (count < 0) return "";
+  return `${count} page${count === 1 ? "" : "s"}`;
+}

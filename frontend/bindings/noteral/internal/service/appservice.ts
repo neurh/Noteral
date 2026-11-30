@@ -39,6 +39,13 @@ import * as time$0 from "../../../time/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * BackupNow writes a manual backup of every workspace immediately.
+ */
+export function BackupNow(): $CancellablePromise<store$0.BackupInfo> {
+    return $Call.ByID(609838680);
+}
+
 export function Bootstrap(): $CancellablePromise<$models.Bootstrap> {
     return $Call.ByID(1042870756);
 }
@@ -310,6 +317,13 @@ export function ListAIProviders(): $CancellablePromise<ai$0.ProviderView[] | nul
 }
 
 /**
+ * ListBackups returns the backup snapshots on disk, newest first.
+ */
+export function ListBackups(): $CancellablePromise<store$0.BackupInfo[] | null> {
+    return $Call.ByID(3055856789);
+}
+
+/**
  * ListPageVersions returns a page's history snapshots, newest first.
  */
 export function ListPageVersions(workspaceID: string, pageID: string): $CancellablePromise<store$0.PageVersion[] | null> {
@@ -392,6 +406,14 @@ export function RestorePage(workspaceID: string, pageID: string): $CancellablePr
  */
 export function RestorePageVersion(workspaceID: string, pageID: string, versionID: number): $CancellablePromise<store$0.PageDocument> {
     return $Call.ByID(3320347073, workspaceID, pageID, versionID);
+}
+
+/**
+ * RestoreWorkspaceBackup imports a workspace from a backup as a new workspace;
+ * the live workspaces are never overwritten.
+ */
+export function RestoreWorkspaceBackup(backupID: string, workspaceID: string): $CancellablePromise<store$0.Workspace> {
+    return $Call.ByID(3568192659, backupID, workspaceID);
 }
 
 export function RevealDataDir(): $CancellablePromise<void> {

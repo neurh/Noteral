@@ -17,6 +17,8 @@ import type { ChatSummary, Model as AIModel, ProviderInput, ProviderView } from 
 import type { BrowsePage, Page as WebPage, Request as WebRequest, Response as WebResponse, SearchResponse, SearchResult } from "../../bindings/noteral/internal/web/models";
 import type {
   AppSettings,
+  BackupInfo,
+  BackupWorkspace,
   PageDocument,
   PageMeta,
   PageVersion,
@@ -46,7 +48,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, Bootstrap, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -76,6 +78,9 @@ export const api = {
   listPageVersions: (workspaceId: string, pageId: string) => AppService.ListPageVersions(workspaceId, pageId),
   getPageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.GetPageVersion(workspaceId, pageId, versionId),
   restorePageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.RestorePageVersion(workspaceId, pageId, versionId),
+  listBackups: () => AppService.ListBackups(),
+  backupNow: () => AppService.BackupNow(),
+  restoreWorkspaceBackup: (backupId: string, workspaceId: string) => AppService.RestoreWorkspaceBackup(backupId, workspaceId),
   saveTabs: (workspaceId: string, tabs: string[], activeTab: string, homeTabs: Record<string, HomeTabSettings>, layout: string, homeViews: HomeCustomView[], homePrefs: HomePrefs) =>
     AppService.SaveUITabs(workspaceId, tabs, activeTab, homeTabs, layout, homeViews, homePrefs),
   toggleFavorite: (workspaceId: string, pageId: string) => AppService.ToggleFavorite(workspaceId, pageId),

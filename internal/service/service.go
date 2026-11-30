@@ -37,10 +37,10 @@ type AppService struct {
 	// localWeb may dial loopback and private addresses; only for plugins holding "network.local".
 	localWeb     *web.Client
 	localWebOnce sync.Once
-	info    datadir.Info
-	app     *application.App
-	flush   chan struct{}
-	once    sync.Once
+	info         datadir.Info
+	app          *application.App
+	flush        chan struct{}
+	once         sync.Once
 }
 
 func New(st *store.Store, am *assets.Manager, pm *plugins.Manager, info datadir.Info) *AppService {
@@ -400,6 +400,22 @@ func (s *AppService) SaveSettings(settings store.AppSettings) (store.AppSettings
 		return store.AppSettings{}, err
 	}
 	return s.store.GetAppSettings(), nil
+}
+
+// ListBackups returns the backup snapshots on disk, newest first.
+func (s *AppService) ListBackups() ([]store.BackupInfo, error) {
+	return s.store.ListBackups()
+}
+
+// BackupNow writes a manual backup of every workspace immediately.
+func (s *AppService) BackupNow() (store.BackupInfo, error) {
+	return s.store.BackupNow()
+}
+
+// RestoreWorkspaceBackup imports a workspace from a backup as a new workspace;
+// the live workspaces are never overwritten.
+func (s *AppService) RestoreWorkspaceBackup(backupID, workspaceID string) (store.Workspace, error) {
+	return s.store.RestoreWorkspaceBackup(backupID, workspaceID)
 }
 
 func (s *AppService) GetDataDir() string { return s.info.Root }

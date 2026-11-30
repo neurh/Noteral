@@ -578,3 +578,10 @@ Captured: 1280×820 and 390×844 in `/tmp/shots/`: `hist-wide.png`, `hist-wide-2
 Gate: real app screen, so the stageshow `film --gate` loop does not apply; rehearsed with exact-size stills.
 
 Frames → findings → fixes: none needed after the first pass; the list column (236px) fits "Before restoring an older version · 79 words" by wrapping to two lines, which reads fine.
+
+## Backups (Settings → Data)
+
+- Real data only: a fresh library writes its daily snapshot a few seconds after launch; "Back up now" adds a manual one. Filmed at 1280×820 and 390×844 against the server build.
+- Hierarchy: group label + one-paragraph promise ("nothing you have now is overwritten") → one action row → the list. Rows collapse to date + summary; only the expanded snapshot shows per-workspace restore buttons, so seven days × N workspaces never becomes a wall of buttons.
+- States checked: loading, empty ("first one is written a few seconds after Noteral starts"), read error, backing up (spinner), restoring (spinner, other buttons disabled), restored (button becomes "Open copy", toast names the new workspace), workspace deleted since the backup ("deleted since").
+- At 390 the summary wraps under the date and restore buttons wrap under the workspace name; no horizontal scroll.

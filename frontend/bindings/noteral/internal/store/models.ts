@@ -54,6 +54,32 @@ export interface AppSettings {
 }
 
 /**
+ * BackupInfo describes one snapshot directory in BackupsDir.
+ */
+export interface BackupInfo {
+    "id": string;
+    "createdAt": string;
+    "manual": boolean;
+    "sizeBytes": number;
+    "workspaces": BackupWorkspace[] | null;
+}
+
+/**
+ * BackupWorkspace describes one workspace database inside a backup.
+ */
+export interface BackupWorkspace {
+    "id": string;
+    "name": string;
+    "pageCount": number;
+    "sizeBytes": number;
+
+    /**
+     * Exists reports whether the workspace is still in the live library.
+     */
+    "exists": boolean;
+}
+
+/**
  * HomeASCII tunes animated ASCII backgrounds.
  */
 export interface HomeASCII {

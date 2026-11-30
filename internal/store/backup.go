@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -15,6 +16,15 @@ import (
 // keepBackups is how many daily snapshots are retained.
 const keepBackups = 7
 
+// keepManualBackups is how many "Back up now" snapshots are retained, counted
+// separately so manual backups never push out the daily history.
+const keepManualBackups = 5
+
+const (
+	dailyBackupLayout  = "2006-01-02"
+	manualBackupLayout = "2006-01-02_150405"
+)
+
 // staleBackupAge is how old an unfinished ".backup-*" temp directory must be
 // before it is treated as left over from a crash and removed.
 const staleBackupAge = time.Hour
@@ -24,6 +34,37 @@ const staleBackupAge = time.Hour
 // prevents startup; failures are logged and the live databases stay authoritative.
 // Close cancels an in-flight backup and waits for it to clean up.
 func (s *Store) BackupIfNeeded() {
+	day := time.Now().Format(dailyBackupLayout)
+	if _, err := os.Stat(filepath.Join(s.info.BackupsDir, day, "noteral.db")); err == nil {
+		return
+	}
+	final, err := s.writeBackupDir(day)
+	if err != nil {
+		if !errors.Is(err, errBackupCancelled) {
+			log.Printf("noteral: backup failed: %v", err)
+		}
+		return
+	}
+	log.Printf("noteral: daily backup written to %s", final)
+}
+
+// BackupNow writes a manual snapshot immediately, independent of the daily one,
+// so a user can capture the current state before a risky change.
+func (s *Store) BackupNow() (BackupInfo, error) {
+	name := time.Now().Format(manualBackupLayout)
+	final, err := s.writeBackupDir(name)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	return s.readBackupInfo(filepath.Base(final))
+}
+
+var errBackupCancelled = errors.New("backup cancelled at shutdown")
+
+// writeBackupDir snapshots every database into BackupsDir/name, writing into a
+// temp directory first so a half-written backup is never mistaken for a
+// complete one. It prunes old snapshots afterwards.
+func (s *Store) writeBackupDir(name string) (string, error) {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
 	ctx := s.backupCtx
@@ -31,42 +72,33 @@ func (s *Store) BackupIfNeeded() {
 		ctx = context.Background()
 	}
 	if ctx.Err() != nil {
-		return
+		return "", errBackupCancelled
 	}
 	if err := os.MkdirAll(s.info.BackupsDir, 0o755); err != nil {
-		log.Printf("noteral: backup skipped: %v", err)
-		return
+		return "", err
 	}
 	s.removeStaleBackupTemps(time.Now())
-	day := time.Now().Format("2006-01-02")
-	final := filepath.Join(s.info.BackupsDir, day)
-	if _, err := os.Stat(filepath.Join(final, "noteral.db")); err == nil {
-		return
-	}
+	final := filepath.Join(s.info.BackupsDir, name)
 	tmp, err := os.MkdirTemp(s.info.BackupsDir, ".backup-*")
 	if err != nil {
-		log.Printf("noteral: backup skipped: %v", err)
-		return
+		return "", err
 	}
 	defer os.RemoveAll(tmp)
 	if err := s.writeBackup(ctx, tmp); err != nil {
 		if ctx.Err() != nil {
 			log.Printf("noteral: backup cancelled at shutdown")
-			return
+			return "", errBackupCancelled
 		}
-		log.Printf("noteral: backup failed: %v", err)
-		return
+		return "", err
 	}
 	if err := os.RemoveAll(final); err != nil {
-		log.Printf("noteral: backup cleanup: %v", err)
-		return
+		return "", fmt.Errorf("backup cleanup: %w", err)
 	}
 	if err := os.Rename(tmp, final); err != nil {
-		log.Printf("noteral: backup finalize: %v", err)
-		return
+		return "", fmt.Errorf("backup finalize: %w", err)
 	}
 	s.pruneBackups()
-	log.Printf("noteral: daily backup written to %s", final)
+	return final, nil
 }
 
 func (s *Store) writeBackup(ctx context.Context, dir string) error {
@@ -97,6 +129,7 @@ func (s *Store) writeBackup(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("list workspaces for backup: %w", err)
 	}
+	counts := map[string]int{}
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -108,12 +141,17 @@ func (s *Store) writeBackup(ctx context.Context, dir string) error {
 		if _, err := ws.DB.ExecContext(ctx, `VACUUM INTO ?`, filepath.Join(wsDir, id+".db")); err != nil {
 			return fmt.Errorf("snapshot workspace %s: %w", id, err)
 		}
+		var n int
+		if ws.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pages WHERE deleted_at IS NULL`).Scan(&n) == nil {
+			counts[id] = n
+		}
 	}
 	manifest := map[string]any{
 		"createdAt":  nowString(),
 		"schema":     schemaVersion,
 		"workspaces": names,
-		"note":       "Portable Noteral backup. Restore by copying noteral.db and workspaces/ into a Data directory.",
+		"pageCounts": counts,
+		"note":       "Portable Noteral backup. Restore a workspace from Settings → Data → Backups, or copy noteral.db and workspaces/ into a Data directory.",
 	}
 	b, _ := json.MarshalIndent(manifest, "", "  ")
 	return os.WriteFile(filepath.Join(dir, "manifest.json"), b, 0o644)
@@ -124,16 +162,28 @@ func (s *Store) pruneBackups() {
 	if err != nil {
 		return
 	}
-	var dirs []string
+	var daily, manual []string
 	for _, e := range entries {
-		if _, err := time.Parse("2006-01-02", e.Name()); e.IsDir() && err == nil {
-			dirs = append(dirs, e.Name())
+		if !e.IsDir() {
+			continue
+		}
+		if _, isManual, ok := parseBackupName(e.Name()); ok {
+			if isManual {
+				manual = append(manual, e.Name())
+			} else {
+				daily = append(daily, e.Name())
+			}
 		}
 	}
-	sort.Strings(dirs)
-	for len(dirs) > keepBackups {
-		_ = os.RemoveAll(filepath.Join(s.info.BackupsDir, dirs[0]))
-		dirs = dirs[1:]
+	for _, group := range []struct {
+		dirs []string
+		keep int
+	}{{daily, keepBackups}, {manual, keepManualBackups}} {
+		sort.Strings(group.dirs)
+		for len(group.dirs) > group.keep {
+			_ = os.RemoveAll(filepath.Join(s.info.BackupsDir, group.dirs[0]))
+			group.dirs = group.dirs[1:]
+		}
 	}
 }
 

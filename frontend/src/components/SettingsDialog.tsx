@@ -18,6 +18,8 @@ import { defaultSettings, useAppStore } from "../store";
 import { BrowserSettings } from "../browser/BrowserSettings";
 import { Modal } from "./Modal";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { BackupSettings } from "./BackupSettings";
+import "../styles/backups.css";
 import { customizations } from "../lib/customizations";
 
 const sections = [
@@ -236,10 +238,12 @@ export function SettingsDialog() {
                   <LockKeyhole size={16} />
                   <div>
                     <strong>No account. No sync. No telemetry.</strong>
-                    <p>Back up the folder while Noteral is closed. Move it with the app to take your library anywhere.</p>
+                    <p>Daily backups stay inside this folder. For a copy off this machine, back up the whole folder while Noteral is closed.</p>
                   </div>
                 </div>
               </section>
+
+              <BackupSettings />
 
               <section className="settings-group">
                 <div className="settings-group-head">
