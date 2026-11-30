@@ -21,6 +21,9 @@ type BackupWorkspace struct {
 	Name      string `json:"name"`
 	PageCount int    `json:"pageCount"`
 	SizeBytes int64  `json:"sizeBytes"`
+	// Attachments is how many attachment files the backup holds for this
+	// workspace, or -1 for backups written before attachments were included.
+	Attachments int `json:"attachments"`
 	// Exists reports whether the workspace is still in the live library.
 	Exists bool `json:"exists"`
 }
@@ -38,6 +41,8 @@ type backupManifest struct {
 	CreatedAt  string            `json:"createdAt"`
 	Workspaces map[string]string `json:"workspaces"`
 	PageCounts map[string]int    `json:"pageCounts"`
+	// Attachments is absent in backups written before attachments were kept.
+	Attachments map[string]backupAssets `json:"attachments"`
 }
 
 // parseBackupName recognises the two directory layouts backups are written
@@ -109,7 +114,10 @@ func (s *Store) readBackupInfo(name string) (BackupInfo, error) {
 		if err != nil {
 			continue
 		}
-		ws := BackupWorkspace{ID: id, Name: manifest.Workspaces[id], SizeBytes: st.Size(), Exists: live[id]}
+		ws := BackupWorkspace{ID: id, Name: manifest.Workspaces[id], SizeBytes: st.Size(), Attachments: -1, Exists: live[id]}
+		if a, ok := manifest.Attachments[id]; ok {
+			ws.Attachments = a.Files
+		}
 		if ws.Name == "" {
 			ws.Name = id
 		}
@@ -160,9 +168,9 @@ func countBackupPages(path string) int {
 // RestoreWorkspaceBackup imports a workspace from a backup as a brand-new
 // workspace next to the existing ones. Nothing live is overwritten: the
 // original workspace (if it still exists) is left untouched, so a restore can
-// be undone by simply deleting the copy. Attachments are not part of the
-// database snapshots; they are linked or copied from the original workspace's
-// asset folder when it is still on disk (assets are never modified in place).
+// be undone by simply deleting the copy. Attachments come from the backup's
+// own assets/ folder (see restoreBackupAssets); files are hard-linked where
+// possible, which is safe because attachments are never modified in place.
 func (s *Store) RestoreWorkspaceBackup(backupID, workspaceID string) (Workspace, error) {
 	if _, _, ok := parseBackupName(backupID); !ok {
 		return Workspace{}, fmt.Errorf("backup not found")
@@ -220,16 +228,11 @@ func (s *Store) RestoreWorkspaceBackup(backupID, workspaceID string) (Workspace,
 		}
 		return fail(fmt.Errorf("backup is damaged: %w", err))
 	}
-	assetsSrc := s.info.AssetsDir(workspaceID)
-	if _, err := os.Stat(assetsSrc); errors.Is(err, fs.ErrNotExist) {
-		// The original was deleted since; its attachments wait in Deleted workspaces.
-		if alt := s.deletedAssetsDir(workspaceID); alt != "" {
-			assetsSrc = alt
-		}
-	}
-	if n, err := linkOrCopyTree(assetsSrc, s.info.AssetsDir(id)); err != nil {
+	n, err := s.restoreBackupAssets(backupID, workspaceID, s.info.AssetsDir(id))
+	if err != nil {
 		return fail(fmt.Errorf("copy attachments: %w", err))
-	} else if n > 0 {
+	}
+	if n > 0 {
 		log.Printf("noteral: restored workspace %s with %d attachments from %s", id, n, workspaceID)
 	}
 	var pages int
@@ -245,6 +248,34 @@ func (s *Store) RestoreWorkspaceBackup(backupID, workspaceID string) (Workspace,
 		return fail(err)
 	}
 	return Workspace{ID: id, Name: name, CreatedAt: now, UpdatedAt: now, LastOpenedAt: now, PageCount: pages}, nil
+}
+
+// restoreBackupAssets places a restored workspace's attachments in dst. The
+// backup's own copy comes first: it is exactly what the pages referenced on
+// that day and survives the original being deleted forever. Older backups, or
+// ones whose attachments were cut short, are filled in from the original
+// workspace (live, or waiting in Deleted workspaces) without overwriting.
+func (s *Store) restoreBackupAssets(backupID, workspaceID, dst string) (int, error) {
+	dir := filepath.Join(s.info.BackupsDir, backupID)
+	var manifest backupManifest
+	if raw, err := os.ReadFile(filepath.Join(dir, "manifest.json")); err == nil {
+		_ = json.Unmarshal(raw, &manifest)
+	}
+	n, err := linkOrCopyTree(filepath.Join(dir, "assets", workspaceID), dst)
+	if err != nil {
+		return n, err
+	}
+	if a, ok := manifest.Attachments[workspaceID]; ok && a.Complete {
+		return n, nil
+	}
+	live := s.info.AssetsDir(workspaceID)
+	if _, err := os.Stat(live); errors.Is(err, fs.ErrNotExist) {
+		if alt := s.deletedAssetsDir(workspaceID); alt != "" {
+			live = alt
+		}
+	}
+	more, err := linkOrCopyTree(live, dst)
+	return n + more, err
 }
 
 func copyFileAtomic(src, dst string) error {
@@ -273,8 +304,8 @@ func copyFileAtomic(src, dst string) error {
 }
 
 // linkOrCopyTree mirrors the regular files under src into dst, hard-linking
-// where the filesystem allows and copying otherwise. A missing src is not an
-// error. Returns the number of files placed.
+// where the filesystem allows and copying otherwise. Files already in dst are
+// kept. A missing src is not an error. Returns the number of files placed.
 func linkOrCopyTree(src, dst string) (int, error) {
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -293,6 +324,9 @@ func linkOrCopyTree(src, dst string) (int, error) {
 			return os.MkdirAll(target, 0o755)
 		}
 		if !d.Type().IsRegular() {
+			return nil
+		}
+		if _, err := os.Lstat(target); err == nil {
 			return nil
 		}
 		if err := os.Link(path, target); err == nil {

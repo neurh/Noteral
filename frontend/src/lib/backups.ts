@@ -48,3 +48,13 @@ export function pageCountLabel(count: number): string {
   if (count < 0) return "";
   return `${count} page${count === 1 ? "" : "s"}`;
 }
+
+/**
+ * "3 attachments", "1 attachment", "" for none, and "" for backups written
+ * before attachments were included (-1 / missing), which borrow them from the
+ * live workspace on restore.
+ */
+export function attachmentCountLabel(count: number | undefined): string {
+  if (count === undefined || count <= 0) return "";
+  return `${count} attachment${count === 1 ? "" : "s"}`;
+}

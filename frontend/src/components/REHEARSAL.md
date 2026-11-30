@@ -600,3 +600,8 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: current workspace (no delete — switch first) → Switch workspace list → "Deleted workspaces" section only when something is there. Copy says where things go ("move to Deleted workspaces. You can restore it from there."); "Delete forever" is a second, separate confirm with "This can't be undone".
 - States checked on the server build at 1280×820 and 390×844 (`/tmp/shots/wsdel-*.png`, script `/tmp/shots/wsdel.mjs`): list with trash, confirm row, deleted section with size/pages/age, delete-forever confirm, restored back into the list with toast. At 390 the confirm actions wrap under the copy and the Restore/trash pair wraps under the name; no horizontal scroll.
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Backups: attachment count (`BackupSettings.tsx`)
+
+- Only change is the expanded workspace row's meta line: "1 page · 1 attachment" (hidden for none or for old backups that don't know). Same muted meta style, no new tokens.
+- Checked on the server build at 1280×820 and 390×844 (`/tmp/shots/bka-*.png`, script `/tmp/shots/bka.mjs`): fits on one line at both widths; restore flow unchanged.

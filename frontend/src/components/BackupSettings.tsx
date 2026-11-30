@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArchiveRestore, ChevronRight, DatabaseBackup, FolderOpen, LoaderCircle } from "lucide-react";
 import { api, errorMessage, type BackupInfo, type Workspace } from "../lib/api";
-import { backupSummary, backupWhen, pageCountLabel } from "../lib/backups";
+import { attachmentCountLabel, backupSummary, backupWhen, pageCountLabel } from "../lib/backups";
 import { useAppStore } from "../store";
 
 /**
@@ -124,12 +124,13 @@ export function BackupSettings() {
                       const key = `${backup.id}/${ws.id}`;
                       const done = restored[key];
                       const pages = pageCountLabel(ws.pageCount);
+                      const files = attachmentCountLabel(ws.attachments);
                       return (
                         <li key={ws.id} className="backup-workspace">
                           <span className="backup-workspace-copy">
                             <span className="backup-workspace-name">{ws.name}</span>
                             <span className="backup-workspace-meta">
-                              {[pages, ws.exists ? "" : "deleted since"].filter(Boolean).join(" · ") || " "}
+                              {[pages, files, ws.exists ? "" : "deleted since"].filter(Boolean).join(" · ") || " "}
                             </span>
                           </span>
                           {done ? (

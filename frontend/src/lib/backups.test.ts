@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupSummary, backupWhen, formatBytes, pageCountLabel } from "./backups";
+import { attachmentCountLabel, backupSummary, backupWhen, formatBytes, pageCountLabel } from "./backups";
 
 describe("formatBytes", () => {
   it("rounds to readable units", () => {
@@ -28,11 +28,21 @@ describe("backupWhen", () => {
 
 describe("backupSummary and pageCountLabel", () => {
   it("describes a backup", () => {
-    const ws = { id: "ws_a", name: "A", pageCount: 1, sizeBytes: 1, exists: true };
+    const ws = { id: "ws_a", name: "A", pageCount: 1, sizeBytes: 1, attachments: 0, exists: true };
     expect(backupSummary({ manual: false, sizeBytes: 2048, workspaces: [ws] })).toBe("Daily backup · 1 workspace · 2 KB");
     expect(backupSummary({ manual: true, sizeBytes: 2048, workspaces: [ws, ws] })).toBe("Manual backup · 2 workspaces · 2 KB");
     expect(pageCountLabel(1)).toBe("1 page");
     expect(pageCountLabel(12)).toBe("12 pages");
     expect(pageCountLabel(-1)).toBe("");
+  });
+});
+
+describe("attachmentCountLabel", () => {
+  it("counts attachments and hides none or unknown", () => {
+    expect(attachmentCountLabel(1)).toBe("1 attachment");
+    expect(attachmentCountLabel(12)).toBe("12 attachments");
+    expect(attachmentCountLabel(0)).toBe("");
+    expect(attachmentCountLabel(-1)).toBe("");
+    expect(attachmentCountLabel(undefined)).toBe("");
   });
 });

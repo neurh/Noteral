@@ -74,6 +74,12 @@ export interface BackupWorkspace {
     "sizeBytes": number;
 
     /**
+     * Attachments is how many attachment files the backup holds for this
+     * workspace, or -1 for backups written before attachments were included.
+     */
+    "attachments": number;
+
+    /**
      * Exists reports whether the workspace is still in the live library.
      */
     "exists": boolean;

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -130,6 +131,8 @@ func (s *Store) writeBackup(ctx context.Context, dir string) error {
 		return fmt.Errorf("list workspaces for backup: %w", err)
 	}
 	counts := map[string]int{}
+	attachments := map[string]backupAssets{}
+	budget := assetCopyBudget
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -145,16 +148,94 @@ func (s *Store) writeBackup(ctx context.Context, dir string) error {
 		if ws.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM pages WHERE deleted_at IS NULL`).Scan(&n) == nil {
 			counts[id] = n
 		}
+		// Attachments are write-once files with unique names, so hard links give
+		// the snapshot its own reference to each one at no disk cost. A failure
+		// here is logged and recorded, never allowed to sink the database backup.
+		a, err := snapshotAssets(ctx, s.info.AssetsDir(id), filepath.Join(dir, "assets", id), &budget)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			log.Printf("noteral: backup attachments of %s incomplete: %v", id, err)
+		}
+		attachments[id] = a
 	}
 	manifest := map[string]any{
-		"createdAt":  nowString(),
-		"schema":     schemaVersion,
-		"workspaces": names,
-		"pageCounts": counts,
-		"note":       "Portable Noteral backup. Restore a workspace from Settings → Data → Backups, or copy noteral.db and workspaces/ into a Data directory.",
+		"createdAt":   nowString(),
+		"schema":      schemaVersion,
+		"workspaces":  names,
+		"pageCounts":  counts,
+		"attachments": attachments,
+		"note":        "Portable Noteral backup. Restore a workspace from Settings → Data → Backups, or rebuild a Data directory from noteral.db, workspaces/<id>.db and assets/<id>/.",
 	}
 	b, _ := json.MarshalIndent(manifest, "", "  ")
 	return os.WriteFile(filepath.Join(dir, "manifest.json"), b, 0o644)
+}
+
+// assetCopyBudget caps how many bytes of attachments one backup may copy when
+// the filesystem cannot hard-link, so seven daily snapshots of a large library
+// can't quietly fill the disk. Hard-linked files don't count against it.
+var assetCopyBudget int64 = 512 << 20
+
+// linkFile is os.Link, swappable so tests can simulate a filesystem without
+// hard links.
+var linkFile = os.Link
+
+// backupAssets records the attachments captured for one workspace.
+type backupAssets struct {
+	Files    int   `json:"files"`
+	Bytes    int64 `json:"bytes"`
+	Complete bool  `json:"complete"`
+}
+
+// snapshotAssets mirrors a workspace's attachment folder into dst, preferring
+// hard links and copying only while budget allows. Complete is false when any
+// file was left out, so a restore knows to fill gaps from the live folder.
+func snapshotAssets(ctx context.Context, src, dst string, budget *int64) (backupAssets, error) {
+	out := backupAssets{Complete: true}
+	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if linkFile(path, target) != nil {
+			if info.Size() > *budget {
+				out.Complete = false
+				return nil
+			}
+			if err := copyFileAtomic(path, target); err != nil {
+				return err
+			}
+			*budget -= info.Size()
+		}
+		out.Files++
+		out.Bytes += info.Size()
+		return nil
+	})
+	if err != nil {
+		out.Complete = false
+	}
+	return out, err
 }
 
 func (s *Store) pruneBackups() {
