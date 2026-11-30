@@ -470,6 +470,14 @@ export function RenamePage(workspaceID: string, pageID: string, title: string): 
     return $Call.ByID(2647629883, workspaceID, pageID, title);
 }
 
+/**
+ * RenameTag renames a #tag (and its sub-tags) on every page, merging it into
+ * the new name when that tag already exists. Each changed page gets a version.
+ */
+export function RenameTag(workspaceID: string, $from: string, to: string): $CancellablePromise<store$0.TagRenameResult> {
+    return $Call.ByID(1083627312, workspaceID, $from, to);
+}
+
 export function RenameWorkspace(id: string, name: string): $CancellablePromise<store$0.Workspace> {
     return $Call.ByID(3670673901, id, name);
 }

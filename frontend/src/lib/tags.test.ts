@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BlockNoteEditor } from "@blocknote/core";
 import { tagRanges } from "./tagDecorations";
-import { childTags, filterTagRows, tagTree, findTags, normalizeTags, pagesUnderTag, tagsSummary, type TagEntry, type TagPageEntry } from "./tags";
+import { childTags, planTagRename, tagRenameMessage, filterTagRows, tagTree, findTags, normalizeTags, pagesUnderTag, tagsSummary, type TagEntry, type TagPageEntry } from "./tags";
 
 const names = (text: string) => findTags(text).map((match) => match.name);
 
@@ -91,5 +91,28 @@ describe("tag lists", () => {
     expect(filterTagRows(rows, "#gard").map((row) => row.name)).toEqual(["area", "area/garden"]);
     expect(filterTagRows(rows, "").length).toBe(4);
     expect(pagesUnderTag(tree, "area").length).toBe(3);
+  });
+});
+
+describe("planTagRename", () => {
+  it("accepts a new name and counts the pages it touches", () => {
+    expect(planTagRename(tags, "project", "#work")).toMatchObject({ name: "work", error: "", merges: false, unchanged: false, pages: 2 });
+  });
+
+  it("spots a merge into an existing tag, case-insensitively", () => {
+    expect(planTagRename(tags, "project", "reading").merges).toBe(true);
+    expect(planTagRename(tags, "Reading", "reading")).toMatchObject({ merges: false, unchanged: false, error: "" });
+    expect(planTagRename(tags, "Reading", "Reading").unchanged).toBe(true);
+  });
+
+  it("refuses names that would not read back as one tag", () => {
+    for (const bad of ["", "two words", "123", "a#b", "x".repeat(65)]) expect(planTagRename(tags, "project", bad).error).not.toBe("");
+    expect(planTagRename(tags, "project", "x".repeat(65)).error).toMatch(/64/);
+    expect(planTagRename(tags, "project", "project/sub").error).toMatch(/under itself/);
+  });
+
+  it("words the result", () => {
+    expect(tagRenameMessage("idea", { name: "ideas", pages: ["a", "b"], merged: false })).toBe("Renamed #idea to #ideas on 2 pages.");
+    expect(tagRenameMessage("idea", { name: "notes", pages: ["a"], merged: true })).toBe("Merged #idea into #notes on 1 page.");
   });
 });

@@ -113,6 +113,7 @@ export const api = {
     AppService.LinkMention(workspaceId, sourcePageId, blockId, targetPageId),
   listTasks: (workspaceId: string) => AppService.ListTasks(workspaceId),
   listTags: (workspaceId: string) => AppService.ListTags(workspaceId),
+  renameTag: (workspaceId: string, from: string, to: string) => AppService.RenameTag(workspaceId, from, to),
   setTaskChecked: (workspaceId: string, pageId: string, blockId: string, checked: boolean) =>
     AppService.SetTaskChecked(workspaceId, pageId, blockId, checked),
   getLinkGraph: (workspaceId: string) => AppService.GetLinkGraph(workspaceId),

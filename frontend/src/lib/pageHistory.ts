@@ -10,6 +10,7 @@ export interface VersionGroup {
 const REASON_LABELS: Record<string, string> = {
   auto: "Autosaved",
   deletion: "Before a large deletion",
+  "tag-rename": "Before renaming a tag",
   restore: "Before restoring an older version",
 };
 

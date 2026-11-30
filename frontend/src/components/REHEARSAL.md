@@ -681,3 +681,12 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - While the menu is open, BlockNote wraps the `#` in `.bn-suggestion-decorator`; CSS joins it with the chip so the tag doesn't render as two pills (`#` | `lis`).
 - At 390 the popover fits inside the editor column (no horizontal scroll); it covers the text to the right of the cursor, same as `@`.
 - Stills checked: /tmp/shots/tagmenu-1280-{a,b,c}.png, tagmenu-390-{a,b,c}.png.
+
+## Tags view: rename or merge a tag
+
+- Framing: the action lives in the selected tag's header ("Rename or merge", quiet text button on the title row, page count underneath) so it is next to what it acts on and never mistaken for a page action.
+- The form replaces the header in place: `#` + name field (reading font, same as the title it replaces), primary Rename / Merge, secondary Cancel. The primary label turns to "Merge" when the name already exists, so the consequence is visible before clicking.
+- One hint line under the field carries everything: what will be rewritten and on how many pages, that each page keeps a version, or why the name can't be used (in --danger, button disabled).
+- Escape closes the form, not the dialog. After a rename the list re-selects the new tag and a toast confirms.
+- At 390 the field, Merge and Cancel fit on one row under the tag chip strip; the hint wraps to three lines.
+- Stills checked: /tmp/shots/tagren-1280-{a,b,c,d,e}.png, tagren-390-{a..e}.png.

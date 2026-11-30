@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Hash, LoaderCircle, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Hash, LoaderCircle, PencilLine, Search } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { openPageAtBlock } from "../lib/mentions";
-import { childTags, filterTagRows, normalizeTags, pagesUnderTag, tagKey, tagsSummary, tagTree, type TagEntry } from "../lib/tags";
+import { childTags, filterTagRows, normalizeTags, pagesUnderTag, planTagRename, tagKey, tagRenameMessage, tagsSummary, tagTree, type TagEntry } from "../lib/tags";
 import { useAppStore } from "../store";
+import { refreshTagSuggestions } from "./TagMenu";
 import { KindIcon } from "./KindIcon";
 import { Modal } from "./Modal";
 import { PageIcon } from "./PageIcon";
@@ -29,8 +30,11 @@ export function TagsDialog() {
   const [selected, setSelected] = useState("");
   const workspaceId = workspace?.id ?? "";
   const listRef = useRef<HTMLDivElement>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (select?: string) => {
     if (!workspaceId) return;
     setLoading(true);
     try {
@@ -39,7 +43,7 @@ export function TagsDialog() {
       const next = normalizeTags(await api.listTags(workspaceId));
       setTags(next);
       setError("");
-      const wanted = tagKey(useAppStore.getState().tagFocus);
+      const wanted = tagKey(select ?? useAppStore.getState().tagFocus);
       const rows = tagTree(next);
       setSelected(rows.find((row) => tagKey(row.name) === wanted)?.name ?? rows[0]?.name ?? "");
     } catch (err) {
@@ -52,6 +56,7 @@ export function TagsDialog() {
   useEffect(() => {
     if (!open) return;
     setQuery("");
+    setRenaming(false);
     void load();
   }, [open, focus, load]);
 
@@ -84,6 +89,53 @@ export function TagsDialog() {
     const index = shown.findIndex((tag) => tagKey(tag.name) === tagKey(selected));
     const next = event.key === "ArrowDown" ? Math.min(shown.length - 1, index + 1) : Math.max(0, index - 1);
     setSelected(shown[next].name);
+  }
+
+  // Leave the rename form when another tag is picked.
+  useEffect(() => setRenaming(false), [selected]);
+
+  const plan = current && renaming ? planTagRename(tags, current.name, draft) : null;
+
+  function startRename() {
+    if (!current) return;
+    setDraft(current.name);
+    setRenaming(true);
+  }
+
+  async function submitRename(event: FormEvent) {
+    event.preventDefault();
+    if (!current || !plan || busy) return;
+    if (plan.error || plan.unchanged) {
+      if (plan.unchanged) setRenaming(false);
+      return;
+    }
+    const from = current.name;
+    const state = useAppStore.getState();
+    setBusy(true);
+    try {
+      // Rename what is on screen, not the last autosave.
+      await state.saveAll();
+      const result = await api.renameTag(workspaceId, from, plan.name);
+      for (const id of result.pages ?? []) {
+        if (useAppStore.getState().documents[id]) await useAppStore.getState().reloadPage(id);
+      }
+      void refreshTagSuggestions(workspaceId, 0);
+      setRenaming(false);
+      await load(result.name);
+      state.notify(`${tagRenameMessage(from, result)} Each page's history has the old text.`, "success");
+    } catch (err) {
+      state.notify(`Could not rename #${from}: ${errorMessage(err)}`, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onRenameKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Escape") return;
+    // Escape closes the form, not the dialog.
+    event.preventDefault();
+    event.stopPropagation();
+    setRenaming(false);
   }
 
   const pageWord = (count: number) => (count === 1 ? "1 page" : `${count} pages`);
@@ -136,13 +188,53 @@ export function TagsDialog() {
             })}
           </div>
           <section className="tags-pages" aria-label={current ? `Pages tagged #${current.name}` : "Pages"}>
-            {current ? (
+            {current && renaming && plan ? (
+              <form className="tags-rename" onSubmit={submitRename} aria-label={`Rename #${current.name}`}>
+                <div className="tags-rename-row">
+                  <label className="tags-rename-field">
+                    <span className="tags-hash" aria-hidden="true">
+                      #
+                    </span>
+                    <input
+                      autoFocus
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      onKeyDown={onRenameKey}
+                      onFocus={(event) => event.target.select()}
+                      aria-label="New tag name"
+                      aria-invalid={Boolean(plan.error) || undefined}
+                      aria-describedby="tags-rename-hint"
+                      spellCheck={false}
+                      disabled={busy}
+                    />
+                  </label>
+                  <button type="submit" className="primary-button" disabled={busy || Boolean(plan.error)}>
+                    {busy ? <LoaderCircle size={14} className="spin" aria-hidden="true" /> : null}
+                    {plan.merges ? "Merge" : "Rename"}
+                  </button>
+                  <button type="button" className="secondary-button" onClick={() => setRenaming(false)} disabled={busy}>
+                    Cancel
+                  </button>
+                </div>
+                <p id="tags-rename-hint" className={`tags-rename-hint ${plan.error ? "is-error" : ""}`}>
+                  {plan.error
+                    ? plan.error
+                    : plan.unchanged
+                      ? "That is the current name."
+                      : `${plan.merges ? `#${plan.name} already exists, so #${current.name}${subTags.length ? " and its sub-tags join" : " joins"} it` : `Renames #${current.name}${subTags.length ? " and its sub-tags" : ""}`} on ${pageWord(plan.pages)}. Each page keeps a version you can restore.`}
+                </p>
+              </form>
+            ) : current ? (
               <header className="tags-pages-head">
                 <span className="tags-pages-title">#{current.name}</span>
                 <span className="tags-pages-meta">
                   {pageWord(pages.length)}
                   {subTags.length ? ` · includes ${subTags.map((tag) => `#${tag.name}`).join(", ")}` : ""}
                 </span>
+                <button type="button" className="text-button tags-rename-button" onClick={startRename}>
+                  <PencilLine size={13} aria-hidden="true" />
+                  Rename or merge
+                </button>
               </header>
             ) : null}
             {pages.map((entry) => {

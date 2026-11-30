@@ -26,6 +26,7 @@ export type {
     SearchHit,
     TagInfo,
     TagPage,
+    TagRenameResult,
     TaskItem,
     Workspace,
     WorkspaceSnapshot

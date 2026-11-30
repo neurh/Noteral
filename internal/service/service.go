@@ -258,6 +258,12 @@ func (s *AppService) ListTags(workspaceID string) ([]store.TagInfo, error) {
 	return s.store.ListTags(workspaceID)
 }
 
+// RenameTag renames a #tag (and its sub-tags) on every page, merging it into
+// the new name when that tag already exists. Each changed page gets a version.
+func (s *AppService) RenameTag(workspaceID, from, to string) (store.TagRenameResult, error) {
+	return s.store.RenameTag(workspaceID, from, to)
+}
+
 // GetLinkGraph returns every page-to-page link in the workspace, for the
 // graph view.
 func (s *AppService) GetLinkGraph(workspaceID string) (store.LinkGraph, error) {

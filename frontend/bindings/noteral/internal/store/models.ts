@@ -381,6 +381,31 @@ export interface TagPage {
 }
 
 /**
+ * TagRenameResult says what RenameTag changed.
+ */
+export interface TagRenameResult {
+    /**
+     * Name is the new tag as written.
+     */
+    "name": string;
+
+    /**
+     * Pages are the ids of the pages that changed.
+     */
+    "pages": string[] | null;
+
+    /**
+     * Places is how many written tags and Tags-property values were rewritten.
+     */
+    "places": number;
+
+    /**
+     * Merged is set when the new name was already a tag, so the two are now one.
+     */
+    "merged": boolean;
+}
+
+/**
  * TaskItem is one checklist block on a page.
  */
 export interface TaskItem {

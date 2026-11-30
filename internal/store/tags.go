@@ -193,7 +193,7 @@ func eachTagText(docJSON string, titles map[string]string, fn func(blockID strin
 			}
 			if block["type"] != "codeBlock" {
 				var text tagText
-				text.collect(block["content"], titles, false, 0)
+				text.collect(block["content"], titles, false, 0, func(v string) { block["content"] = v })
 				if len(text.runes) > 0 {
 					id, _ := block["id"].(string)
 					fn(id, text.runes, text.mask)
@@ -210,25 +210,42 @@ func eachTagText(docJSON string, titles map[string]string, fn func(blockID strin
 type tagText struct {
 	runes []rune
 	mask  []bool
+	// segs is filled only when track is set: where each taggable piece of
+	// text came from, so RenameTag can write it back.
+	track bool
+	segs  []tagSeg
 }
 
-func (t *tagText) write(s string, taggable bool) {
+// tagSeg is one taggable string in the document and how to replace it.
+type tagSeg struct {
+	start int
+	runes []rune
+	set   func(string)
+	dirty bool
+}
+
+func (t *tagText) write(s string, taggable bool, set func(string)) {
+	if t.track && taggable && set != nil && s != "" {
+		t.segs = append(t.segs, tagSeg{start: len(t.runes), runes: []rune(s), set: set})
+	}
 	for _, r := range s {
 		t.runes = append(t.runes, r)
 		t.mask = append(t.mask, taggable)
 	}
 }
 
-func (t *tagText) collect(content any, titles map[string]string, inLink bool, depth int) {
+// collect walks inline content. set replaces content when it is a plain string.
+func (t *tagText) collect(content any, titles map[string]string, inLink bool, depth int, set func(string)) {
 	if depth > 40 {
 		return
 	}
 	switch c := content.(type) {
 	case string:
-		t.write(c, !inLink)
+		t.write(c, !inLink, set)
 	case []any:
-		for _, item := range c {
-			t.collect(item, titles, inLink, depth)
+		for i, item := range c {
+			i := i
+			t.collect(item, titles, inLink, depth, func(v string) { c[i] = v })
 		}
 	case map[string]any:
 		typ, _ := c["type"].(string)
@@ -240,19 +257,19 @@ func (t *tagText) collect(content any, titles map[string]string, inLink bool, de
 			if title == "" {
 				title = "Untitled"
 			}
-			t.write(title, false)
+			t.write(title, false, nil)
 			return
 		case "link":
-			t.collect(c["content"], titles, true, depth+1)
+			t.collect(c["content"], titles, true, depth+1, nil)
 			return
 		}
 		if s, ok := c["text"].(string); ok {
 			styles, _ := c["styles"].(map[string]any)
 			code, _ := styles["code"].(bool)
-			t.write(s, !inLink && typ == "text" && !code)
+			t.write(s, !inLink && typ == "text" && !code, func(v string) { c["text"] = v })
 		}
 		if inner, ok := c["content"]; ok {
-			t.collect(inner, titles, inLink, depth+1)
+			t.collect(inner, titles, inLink, depth+1, func(v string) { c["content"] = v })
 		}
 		if rows, ok := c["rows"].([]any); ok {
 			for _, row := range rows {
@@ -261,9 +278,10 @@ func (t *tagText) collect(content any, titles map[string]string, inLink bool, de
 					continue
 				}
 				cells, _ := r["cells"].([]any)
-				for _, cell := range cells {
-					t.write(" ", false)
-					t.collect(cell, titles, inLink, depth+1)
+				for j, cell := range cells {
+					j := j
+					t.write(" ", false, nil)
+					t.collect(cell, titles, inLink, depth+1, func(v string) { cells[j] = v })
 				}
 			}
 		}

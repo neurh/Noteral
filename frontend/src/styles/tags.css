@@ -46,3 +46,24 @@
   .tags-item-name { flex: 0 1 auto; }
   .tags-item-parent { display: inline; }
 }
+
+/* Rename / merge a tag */
+/* Title and button share the first row; the page count goes underneath. */
+.tags-pages-head .tags-pages-title { flex: 1 1 auto; min-width: 0; }
+.tags-rename-button { order: 1; align-self: center; }
+.tags-pages-head .tags-pages-meta { order: 2; flex-basis: 100%; }
+.tags-rename { padding: 0 8px 10px; }
+.tags-rename-row { display: flex; align-items: center; gap: 6px; }
+.tags-rename-field {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 2px;
+  height: 31px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-raised);
+}
+.tags-rename-field:focus-within { border-color: var(--accent); box-shadow: var(--focus); }
+.tags-rename-field input {
+  flex: 1 1 auto; min-width: 0; border: 0; padding: 0; background: transparent; outline: none;
+  font-family: var(--font-reading); font-size: 15px; font-weight: 600; color: var(--text);
+}
+.tags-rename-field input:focus-visible { box-shadow: none; }
+.tags-rename-field .tags-hash { font-family: var(--font-reading); font-size: 15px; }
+.tags-rename-hint { margin: 6px 2px 0; color: var(--text-faint); font-size: 12px; line-height: 1.4; }
+.tags-rename-hint.is-error { color: var(--danger); }

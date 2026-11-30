@@ -188,3 +188,46 @@ export function tagsSummary(tags: readonly TagEntry[]): string {
   const pageWord = pages.size === 1 ? "page" : "pages";
   return `${tags.length} ${tagWord} on ${pages.size} ${pageWord}`;
 }
+
+export interface TagRenamePlan {
+  /** The new name without its #, as it will be written. */
+  name: string;
+  /** Why the name cannot be used, or "" when it can. */
+  error: string;
+  /** The new name is already a tag, so the two will become one. */
+  merges: boolean;
+  /** Nothing would change (same spelling). */
+  unchanged: boolean;
+  /** Pages that carry the tag or one of its sub-tags. */
+  pages: number;
+}
+
+/** Checks a new name for #from before renaming, with the same rules as the backend. */
+export function planTagRename(tags: readonly TagEntry[], from: string, input: string): TagRenamePlan {
+  const name = input.trim().replace(/^#/, "");
+  const plan: TagRenamePlan = { name, error: "", merges: false, unchanged: name === from, pages: pagesUnderTag(tags, from).length };
+  if (!name) {
+    plan.error = "Type a new name.";
+    return plan;
+  }
+  const found = findTags(`#${name}`);
+  if (found.length !== 1 || found[0].name !== name || found[0].to !== name.length + 1) {
+    plan.error = Array.from(name).length > TAG_MAX_LENGTH ? `A tag is at most ${TAG_MAX_LENGTH} characters.` : "Use letters, digits, _ - and /, with at least one letter.";
+    return plan;
+  }
+  const fromKey = tagKey(from);
+  const toKey = tagKey(name);
+  if (toKey !== fromKey && toKey.startsWith(`${fromKey}/`)) {
+    plan.error = "A tag cannot be moved under itself.";
+    return plan;
+  }
+  plan.merges = toKey !== fromKey && tags.some((tag) => tagKey(tag.name) === toKey || tagKey(tag.name).startsWith(`${toKey}/`));
+  return plan;
+}
+
+/** The toast after a rename, e.g. "Renamed #idea to #ideas on 3 pages." */
+export function tagRenameMessage(from: string, result: { name: string; pages: readonly string[] | null; merged: boolean }): string {
+  const count = result.pages?.length ?? 0;
+  const where = count === 1 ? "1 page" : `${count} pages`;
+  return result.merged ? `Merged #${from} into #${result.name} on ${where}.` : `Renamed #${from} to #${result.name} on ${where}.`;
+}
