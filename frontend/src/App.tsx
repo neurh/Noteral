@@ -98,6 +98,47 @@ function makeCommands(): AppCommand[] {
       },
     },
     {
+      id: "app.daily-note",
+      title: "Open today's note",
+      category: "Pages",
+      description: "Open today's daily note in the Journal folder, creating it if needed",
+      keywords: "daily journal today diary date",
+      shortcut: "Ctrl/⌘ Shift D",
+      run: () => void store.getState().openDailyNote(0),
+    },
+    {
+      id: "app.daily-note-yesterday",
+      title: "Open yesterday's note",
+      category: "Pages",
+      description: "Open yesterday's daily note, creating it if needed",
+      keywords: "daily journal yesterday diary date",
+      run: () => void store.getState().openDailyNote(-1),
+    },
+    {
+      id: "app.daily-note-tomorrow",
+      title: "Open tomorrow's note",
+      category: "Pages",
+      description: "Open tomorrow's daily note, creating it if needed",
+      keywords: "daily journal tomorrow plan diary date",
+      run: () => void store.getState().openDailyNote(1),
+    },
+    {
+      id: "app.daily-note-previous",
+      title: "Previous daily note",
+      category: "Pages",
+      description: "From a daily note, open the closest earlier one",
+      keywords: "daily journal back older",
+      run: () => void store.getState().stepDailyNote(-1),
+    },
+    {
+      id: "app.daily-note-next",
+      title: "Next daily note",
+      category: "Pages",
+      description: "From a daily note, open the closest later one",
+      keywords: "daily journal forward newer",
+      run: () => void store.getState().stepDailyNote(1),
+    },
+    {
       id: "app.new-tab",
       title: "New tab",
       category: "Tabs",
@@ -425,6 +466,9 @@ export default function App() {
       if (key === "n") {
         event.preventDefault();
         void state.createPage();
+      } else if (key === "d" && event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        void state.openDailyNote(0);
       } else if (key === "t") {
         event.preventDefault();
         state.openHomeTab();

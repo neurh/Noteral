@@ -627,3 +627,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: same settings-row as its neighbours; the result reuses the backup-copy card (summary line + LTR path in `<bdi>` + Show), so it matches "Save a copy to…".
 - 390: button wraps beside the copy, path truncates from the left keeping the folder name readable; toast sits above the card, nothing overflows.
 - States: idle "Export…", busy spinner "Exporting…" (button disabled), done card, failure toast "Export failed: …"; cancelling the picker does nothing.
+
+## Daily notes (rail "Today's note", Ctrl/⌘ Shift D)
+
+- Real app stills at 1280 and 390 on fresh data: first press creates the top-level "Journal" folder and today's page and opens it; the tree expands to it and highlights it.
+- Framing: the button sits after Graph view in the rail's top group (existing positions unchanged), calendar icon, "current" state (same accent as Graph/Browser) while today's note is in front.
+- Hierarchy: the page is a normal page titled `YYYY-MM-DD`; nothing new to learn. The Journal reads newest first.
+- 390: rail keeps the button visible (the tree toggle collapses as before); the page title fits on one line.
+- States: existing day opens without creating; double press creates once; "Next/Previous daily note" toasts at the ends and when the page in front isn't a daily note.

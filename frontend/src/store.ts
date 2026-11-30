@@ -6,6 +6,7 @@ import { sameOutline } from "./lib/docStats";
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
+import { JOURNAL_FOLDER_TITLE, addDays, adjacentDailyNote, dailyNoteInsertBefore, dailyNoteTitle, findDailyNote, findJournalFolder, isDailyNote } from "./lib/dailyNotes";
 import {
   addTab as addTabToPane,
   applySplitDelta,
@@ -190,6 +191,10 @@ interface AppState {
   ensurePageLoaded: (pageId: string) => Promise<LoadedDocument | null>;
   reloadPage: (pageId: string) => Promise<void>;
   createPage: (parentId?: string) => Promise<void>;
+  /** Open the daily note `offsetDays` from today, creating it (and the Journal folder) if needed. */
+  openDailyNote: (offsetDays?: number) => Promise<void>;
+  /** From the daily note in front, open the nearest earlier (-1) or later (+1) existing one. */
+  stepDailyNote: (direction: -1 | 1) => Promise<void>;
   /** Creates a page, folder or database. Pages and databases open in a tab unless `open` is false. */
   createItem: (
     kind: ItemKind,
@@ -241,6 +246,8 @@ const editVersions = new Map<string, number>();
 const savedVersions = new Map<string, number>();
 const pageLoads = new Map<string, Promise<LoadedDocument | null>>();
 let toastSequence = 0;
+/** One daily-note open at a time, so a double press never creates the day twice. */
+let dailyNoteInFlight: Promise<void> | null = null;
 const HOME_TAB_PREFIX = "home:";
 let homeTabSequence = 0;
 
@@ -1002,6 +1009,48 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   createPage: async (parentId = "") => {
     await get().createItem("page", parentId);
+  },
+
+  openDailyNote: async (offsetDays = 0) => {
+    if (dailyNoteInFlight) return dailyNoteInFlight;
+    const run = async () => {
+      if (!get().workspace) return;
+      const title = dailyNoteTitle(addDays(new Date(), offsetDays));
+      let folder = findJournalFolder(get().pages);
+      if (folder) {
+        const existing = findDailyNote(get().pages, folder.id, title);
+        if (existing) {
+          await get().selectPage(existing.id);
+          return;
+        }
+      } else {
+        folder = (await get().createItem("folder", "", { title: JOURNAL_FOLDER_TITLE, open: false })) ?? undefined;
+        if (!folder) return;
+      }
+      const before = dailyNoteInsertBefore(get().pages, folder.id, title);
+      const created = await get().createItem("page", folder.id, { title });
+      if (created && before) await get().movePage(created.id, folder.id, before);
+    };
+    dailyNoteInFlight = run().finally(() => {
+      dailyNoteInFlight = null;
+    });
+    return dailyNoteInFlight;
+  },
+
+  stepDailyNote: async (direction) => {
+    const { pages, activePageId } = get();
+    const current = pages.find((page) => page.id === activePageId);
+    const folder = findJournalFolder(pages);
+    if (!folder || !current || !isDailyNote(pages, current)) {
+      get().notify("Open a daily note first, then step to the previous or next one.");
+      return;
+    }
+    const next = adjacentDailyNote(pages, folder.id, current.title.trim(), direction);
+    if (!next) {
+      get().notify(direction < 0 ? "This is your first daily note." : "There's no later daily note.");
+      return;
+    }
+    await get().selectPage(next.id);
   },
 
   createItem: async (kind, parentId = "", options = {}) => {

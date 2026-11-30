@@ -24,7 +24,7 @@ export interface RailLayout {
   items?: Record<string, RailItemLayout>;
 }
 
-export type BuiltinRailId = "tree" | "browser" | "graph" | "plugins" | "settings" | "workspaces";
+export type BuiltinRailId = "tree" | "today" | "browser" | "graph" | "plugins" | "settings" | "workspaces";
 
 export interface BuiltinRailItem {
   id: BuiltinRailId;
@@ -40,6 +40,7 @@ export const BUILTIN_RAIL_ITEMS: readonly BuiltinRailItem[] = [
   { id: "tree", title: "Page tree", icon: "file-text", group: "top", order: 10 },
   { id: "browser", title: "Browser", icon: "globe", group: "top", order: 20 },
   { id: "graph", title: "Graph view", icon: "waypoints", group: "top", order: 30 },
+  { id: "today", title: "Today's note", icon: "calendar", group: "top", order: 35 },
   { id: "plugins", title: "Plugins", icon: "puzzle", group: "bottom", order: 10 },
   { id: "settings", title: "Settings", icon: "settings", group: "bottom", order: 20 },
   { id: "workspaces", title: "Workspaces", icon: "layers", group: "bottom", order: 30 },

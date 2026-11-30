@@ -24,6 +24,7 @@ describe("rail SDK", () => {
       "builtin:tree",
       "builtin:browser",
       "builtin:graph",
+      "builtin:today",
       "builtin:plugins",
       "builtin:settings",
       "builtin:workspaces",
@@ -57,7 +58,7 @@ describe("rail SDK", () => {
     expect(info).toMatchObject({ key: "layer:assistant:inbox", group: "top", order: 50, builtin: false });
     await Promise.resolve();
     const listed = (await call("rail.list")).find((item: { key: string }) => item.key === "layer:assistant:inbox");
-    expect(listed).toMatchObject({ badge: "3", command: "app.search", hidden: false, index: 3 });
+    expect(listed).toMatchObject({ badge: "3", command: "app.search", hidden: false, index: 4 });
     await call("rail.updateItem", { id: "inbox", badge: null, active: true });
     expect(customizations.get().layers.find((layer) => layer.id === "assistant")?.railItems[0]).toMatchObject({ id: "inbox", active: true });
     expect(customizations.get().layers.find((layer) => layer.id === "assistant")?.railItems[0].badge).toBeUndefined();

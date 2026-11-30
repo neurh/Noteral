@@ -3,7 +3,7 @@
  * (or the arrow buttons), moving between the top and bottom groups, and Reset. Used in
  * Settings → Appearance and in the dialog the rail's right-click menu opens.
  */
-import { ArrowDown, ArrowUp, FileText, Globe, GripVertical, Layers, PanelBottom, PanelTop, Puzzle, RotateCcw, Settings, Waypoints } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, FileText, Globe, GripVertical, Layers, PanelBottom, PanelTop, Puzzle, RotateCcw, Settings, Waypoints } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DragEvent } from "react";
@@ -20,6 +20,7 @@ export type RailButtonSlot = RailSlot<RailItemContribution>;
 
 export const BUILTIN_RAIL_ICONS: Record<BuiltinRailId, LucideIcon> = {
   tree: FileText,
+  today: CalendarDays,
   browser: Globe,
   graph: Waypoints,
   plugins: Puzzle,
