@@ -401,6 +401,14 @@ export function ListPlugins(): $CancellablePromise<plugins$0.Info[] | null> {
 }
 
 /**
+ * ListTags returns every #tag in the workspace with the pages that carry it,
+ * for the Tags view.
+ */
+export function ListTags(workspaceID: string): $CancellablePromise<store$0.TagInfo[] | null> {
+    return $Call.ByID(3849787307, workspaceID);
+}
+
+/**
  * ListTasks returns every page with checklist items, most recently edited
  * first, for the Tasks view.
  */

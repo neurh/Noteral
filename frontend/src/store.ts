@@ -33,7 +33,7 @@ import {
 } from "./lib/panes";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | null;
+export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | null;
 /** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
@@ -241,6 +241,10 @@ interface AppState {
   setLeftTab: (tab: LeftTab) => void;
   setRightTab: (tab: RightTab) => void;
   setOverlay: (overlay: Overlay) => void;
+  /** The tag the Tags view opens on (set by openTags). */
+  tagFocus: string;
+  /** Opens the Tags view, on one tag when given. */
+  openTags: (tag?: string) => void;
   loadPlugins: () => Promise<void>;
   bumpPlugins: () => void;
   notify: (message: string, kind?: Toast["kind"]) => void;
@@ -601,6 +605,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightTab: "outline",
   rightTabSeq: 0,
   overlay: null,
+  tagFocus: "",
   plugins: [],
   pluginRevision: 0,
   toasts: [],
@@ -1813,6 +1818,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setLeftTab: (leftTab) => set((state) => ({ leftTab, leftTabSeq: state.leftTabSeq + 1 })),
   setRightTab: (rightTab) => set((state) => ({ rightTab, rightTabSeq: state.rightTabSeq + 1 })),
   setOverlay: (overlay) => set({ overlay }),
+  openTags: (tag) => set({ overlay: "tags", tagFocus: tag ?? "" }),
 
   loadPlugins: async () => {
     try {

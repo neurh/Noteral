@@ -28,6 +28,8 @@ import type {
   PageMentions,
   PageMeta,
   PageTasks,
+  TagInfo,
+  TagPage,
   TaskItem,
   PageVersion,
   PageVersionDocument,
@@ -56,7 +58,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TaskItem, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -110,6 +112,7 @@ export const api = {
   linkMention: (workspaceId: string, sourcePageId: string, blockId: string, targetPageId: string) =>
     AppService.LinkMention(workspaceId, sourcePageId, blockId, targetPageId),
   listTasks: (workspaceId: string) => AppService.ListTasks(workspaceId),
+  listTags: (workspaceId: string) => AppService.ListTags(workspaceId),
   setTaskChecked: (workspaceId: string, pageId: string, blockId: string, checked: boolean) =>
     AppService.SetTaskChecked(workspaceId, pageId, blockId, checked),
   getLinkGraph: (workspaceId: string) => AppService.GetLinkGraph(workspaceId),

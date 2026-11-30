@@ -24,6 +24,8 @@ export type {
     PageVersionDocument,
     SaveResult,
     SearchHit,
+    TagInfo,
+    TagPage,
     TaskItem,
     Workspace,
     WorkspaceSnapshot

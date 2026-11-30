@@ -665,3 +665,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Ticked tasks stay in the Open list, struck, until the dialog closes — a mis-click is undone in place instead of the row vanishing.
 - Checked on the server build with seeded pages (`/tmp/shots/tasks.mjs`, `tasks390.mjs`) at 1280×820 and 390×844; long task text wraps under its own text, not under the checkbox. Found and fixed a doubled focus ring in the filter field (also in the Library dialog).
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Tags view and #tag chips
+
+- Framing: the Tags view is a large modal with two panes, the tag tree (fixed 170–230px) and the pages for the selected tag. The tag chip in the editor uses `--accent-softer` / `--accent-deep`, so it reads as the product accent without looking like a link (links are underlined).
+- Hierarchy: the selected tag's name is the largest line in the pane (reading font, 18px), then the page titles, then muted snippets with the tag in bold. Sub-tags are indented under their parent and show only their last part (`#lisbon` under `#project`). A parent nobody writes on its own is muted.
+- At 390 the tree turns into one scrolling row of pill chips with full names (`#project/lisbon`), and the pages fill the rest. No horizontal page scroll (scrollWidth 390).
+- Stills checked: /tmp/shots/tags-1280-{a,b,c,d}.png, tags-390-{a,b}.png. Real data, real states (empty state copy: "No tags yet. Type # and a word anywhere in a page…").
+

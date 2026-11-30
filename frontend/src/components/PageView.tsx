@@ -48,6 +48,7 @@ import { pdfBlockSpec } from "./PdfBlock";
 import { setEditorPage } from "../lib/editorPage";
 import { codeBlockSpec } from "../lib/codeLanguages";
 import { blockSelectionExtension } from "../lib/blockActions";
+import { tagAt, tagHighlightExtension } from "../lib/tagDecorations";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
 import { MentionMenu } from "./MentionMenu";
@@ -258,7 +259,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       initialContent: initialContent as never,
       animations: false,
       dictionary,
-      extensions: [blockSelectionExtension],
+      extensions: [blockSelectionExtension, tagHighlightExtension],
       // Links are opened by handleEditorLinkClick (browser tab, modifiers,
       // page links); returning false only stops BlockNote's own window.open.
       links: { onClick: () => false },
@@ -705,6 +706,17 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   }
 
   function handleEditorLinkClick(event: ReactMouseEvent<HTMLDivElement>) {
+    const tag = event.button === 0 && !event.altKey && !event.shiftKey ? tagAt(event.target) : null;
+    if (tag) {
+      // Like a link: a click opens the tag (every page that carries it); a
+      // drag across it is selecting.
+      const selection = window.getSelection();
+      if (!event.ctrlKey && !event.metaKey && selection && !selection.isCollapsed) return;
+      event.preventDefault();
+      event.stopPropagation();
+      useAppStore.getState().openTags(tag);
+      return;
+    }
     const href = editorLinkAt(event);
     if (!href) return;
     const modified = event.ctrlKey || event.metaKey || event.shiftKey;
@@ -720,7 +732,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   // as "extend the selection"; on a link those clicks mean open instead.
   function handleEditorLinkMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
     if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1)) return;
-    if (!editorLinkAt(event)) return;
+    if (!editorLinkAt(event) && !((event.ctrlKey || event.metaKey) && tagAt(event.target))) return;
     event.preventDefault();
     event.stopPropagation();
   }

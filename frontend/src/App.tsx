@@ -19,6 +19,7 @@ import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { ImportDialog } from "./components/ImportDialog";
 import { TasksDialog } from "./components/TasksDialog";
+import { TagsDialog } from "./components/TagsDialog";
 import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
@@ -290,6 +291,14 @@ function makeCommands(): AppCommand[] {
       description: "Every checklist item in this workspace, by page",
       keywords: "todo to-do checklist checkbox tasks done",
       run: () => store.getState().setOverlay("tasks"),
+    },
+    {
+      id: "app.tags",
+      title: "Open tags",
+      category: "Navigation",
+      description: "Every #tag in this workspace and the pages that carry it",
+      keywords: "tags hashtag # labels topics",
+      run: () => store.getState().openTags(),
     },
     {
       id: "app.library",
@@ -634,6 +643,7 @@ export default function App() {
       <ImportDialog />
       <TemplatePickerDialog />
       <TasksDialog />
+      <TagsDialog />
       <PluginManager />
       <HostDialogs />
       <OverlayLayer />

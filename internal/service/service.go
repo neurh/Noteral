@@ -252,6 +252,12 @@ func (s *AppService) SetTaskChecked(workspaceID, pageID, blockID string, checked
 	return s.store.SetTaskChecked(workspaceID, pageID, blockID, checked)
 }
 
+// ListTags returns every #tag in the workspace with the pages that carry it,
+// for the Tags view.
+func (s *AppService) ListTags(workspaceID string) ([]store.TagInfo, error) {
+	return s.store.ListTags(workspaceID)
+}
+
 // GetLinkGraph returns every page-to-page link in the workspace, for the
 // graph view.
 func (s *AppService) GetLinkGraph(workspaceID string) (store.LinkGraph, error) {

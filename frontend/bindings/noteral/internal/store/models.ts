@@ -348,6 +348,39 @@ export interface SearchHit {
 }
 
 /**
+ * TagInfo is one tag and every page that carries it, most recently edited first.
+ */
+export interface TagInfo {
+    /**
+     * Name is the tag as first written (without the #); tags match case-insensitively.
+     */
+    "name": string;
+    "pages": TagPage[] | null;
+}
+
+/**
+ * TagPage is one page carrying a tag, with where it is written.
+ */
+export interface TagPage {
+    "page": PageMeta;
+
+    /**
+     * Count is how many times the tag is written in the page's text.
+     */
+    "count": number;
+
+    /**
+     * Snippets are the first few places it is written, for context.
+     */
+    "snippets": MentionSnippet[] | null;
+
+    /**
+     * Property is set when the tag also comes from the page's Tags property.
+     */
+    "property": boolean;
+}
+
+/**
  * TaskItem is one checklist block on a page.
  */
 export interface TaskItem {
