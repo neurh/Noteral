@@ -375,8 +375,8 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
         ) : null}
 
         <div className="db-menu-sep" />
-        <Row icon={db.locked ? Lock : LockOpen} label="Lock database" hint={db.locked ? "Properties can't be added, moved or resized" : undefined}>
-          <Switch on={db.locked} label="Lock database" onToggle={() => db.updateSchema((draft) => { draft.locked = !draft.locked || undefined; })} />
+        <Row icon={db.locked ? Lock : LockOpen} label="Lock collection" hint={db.locked ? "Properties can't be added, moved or resized" : undefined}>
+          <Switch on={db.locked} label="Lock collection" onToggle={() => db.updateSchema((draft) => { draft.locked = !draft.locked || undefined; })} />
         </Row>
         <div className="db-menu-sep" />
         <button

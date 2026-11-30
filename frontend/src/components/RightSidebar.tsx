@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { DragEvent as ReactDragEvent, ReactNode } from "react";
-import { ArrowUpRight, ChevronRight, Copy, ExternalLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Link2, List, MessagesSquare, PanelBottom, PanelTop, RefreshCw, SlidersHorizontal, SquareSplitVertical } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { ArrowUpRight, Blocks, ChevronRight, Copy, ExternalLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Link2, List, MessagesSquare, RefreshCw, SlidersHorizontal, Waypoints } from "lucide-react";
 import { AssistantPanel } from "../assistant/AssistantPanel";
+import { BlocksPanel } from "./BlocksPanel";
+import { KindIcon } from "./KindIcon";
+import { useLiveLinks } from "../lib/liveLinks";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { formatDate } from "../lib/format";
@@ -13,33 +15,17 @@ import { openMarkdownLink } from "../lib/links";
 import { BUILTIN_SIDEBAR_TAB_INFO, useContributions } from "../lib/contributions";
 import type { SidebarTabContribution } from "../lib/contributions";
 import { useCustomizations } from "../lib/customizations";
-import type { SidebarGroup } from "../lib/customizations";
-import { MAX_SIDEBAR_GROUPS, activateSidebarTab, availableTabs, groupOfTab, moveSidebarTab, resizeSidebarGroups, resolveSidebar } from "../lib/sidebarLayout";
-import { Popover } from "./database/Popover";
+import { LEFT_SIDEBAR_TABS, availableTabs, resolveSidebar } from "../lib/sidebarLayout";
+import { LeftTabBody, isLeftTab, leftTabMeta } from "./LeftSidebarTabs";
+import { SidebarStack, type SidebarTabMeta } from "./SidebarStack";
+import { LocalGraph } from "./graph";
 import { PageIcon } from "./PageIcon";
 import { ViewFrame } from "./ViewFrame";
 
-const BUILTIN_ICONS: Record<string, typeof List> = { outline: List, backlinks: Link2, info: SlidersHorizontal, assistant: MessagesSquare };
-const TAB_MIME = "application/x-noteral-sidebar-tab";
-const ASSISTANT_WIDTH_KEY = "noteral.assistantWidth";
+const BUILTIN_ICONS: Record<string, typeof List> = { outline: List, blocks: Blocks, graph: Waypoints, backlinks: Link2, info: SlidersHorizontal, assistant: MessagesSquare };
 
-function readAssistantWidth() {
-  try {
-    const value = Number(localStorage.getItem(ASSISTANT_WIDTH_KEY));
-    return Number.isFinite(value) && value >= 320 ? Math.min(640, value) : 400;
-  } catch {
-    return 400;
-  }
-}
-
-interface TabMeta {
-  key: string;
-  title: string;
-  icon: ReactNode;
-  contribution?: SidebarTabContribution;
-}
-
-function tabMeta(key: string, contributed: Map<string, SidebarTabContribution>): TabMeta {
+function tabMeta(key: string, contributed: Map<string, SidebarTabContribution>): SidebarTabMeta {
+  if (isLeftTab(key)) return leftTabMeta(key);
   const builtin = BUILTIN_SIDEBAR_TAB_INFO[key];
   if (builtin) {
     const Icon = BUILTIN_ICONS[key] ?? List;
@@ -48,81 +34,56 @@ function tabMeta(key: string, contributed: Map<string, SidebarTabContribution>):
   const tab = contributed.get(key);
   const title = tab?.title ?? key;
   const letter = <span className="right-tab-letter" aria-hidden="true">{title.trim().charAt(0).toUpperCase() || "?"}</span>;
-  return { key, title, contribution: tab, icon: <PageIcon value={tab?.icon ?? ""} size={15} fallback={letter} /> };
+  return { key, title, owner: tab?.owner.name, icon: <PageIcon value={tab?.icon ?? ""} size={15} fallback={letter} /> };
 }
 
-function draggedTab(event: ReactDragEvent): boolean {
-  return event.dataTransfer.types.includes(TAB_MIME);
+/**
+ * Every tab either sidebar can show (page tabs, inspector tabs, plugin tabs), with titles,
+ * icons and bodies. Both sidebars use it, so any tab can be moved or shown on either side.
+ */
+export function useSidebarCatalog() {
+  const snapshot = useContributions();
+  const contributed = useMemo(() => new Map(snapshot.sidebarTabs.map((tab) => [tab.key, tab])), [snapshot.sidebarTabs]);
+  // The Blocks and Graph tabs only exist while a page (something with an editor) is open.
+  const onPage = useAppStore((state) => {
+    const doc = state.documents[state.activePageId];
+    return Boolean(doc) && (doc.kind || "page") === "page";
+  });
+  const available = useMemo(
+    () => [...LEFT_SIDEBAR_TABS, ...availableTabs(snapshot.sidebarTabs.map((tab) => tab.key)).filter((key) => (key !== "blocks" && key !== "graph") || onPage)],
+    [snapshot.sidebarTabs, onPage],
+  );
+  const meta = useCallback((key: string) => tabMeta(key, contributed), [contributed]);
+  const renderBody = useCallback((key: string) => <TabBody tabKey={key} contribution={contributed.get(key)} />, [contributed]);
+  return { available, meta, renderBody };
 }
 
 export function RightSidebar() {
   const open = useAppStore((state) => state.settings.rightOpen);
   const width = useAppStore((state) => state.settings.rightWidth);
   const focused = useAppStore((state) => state.rightTab);
+  const focusSeq = useAppStore((state) => state.rightTabSeq);
   const setFocused = useAppStore((state) => state.setRightTab);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const persistSettings = useAppStore((state) => state.persistSettingsNow);
-  const snapshot = useContributions();
   const doc = useCustomizations();
-  const [assistantWidth, setAssistantWidth] = useState(readAssistantWidth);
-  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [dropAt, setDropAt] = useState<{ group: number; index: number } | null>(null);
-  const resizing = useRef<{ x: number; width: number; assistant: boolean } | null>(null);
-  const splitDrag = useRef<{ y: number; index: number; heights: number[] } | null>(null);
+  const resizing = useRef<{ x: number; width: number } | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
-  const groupRefs = useRef<(HTMLElement | null)[]>([]);
 
-  const contributed = useMemo(() => new Map(snapshot.sidebarTabs.map((tab) => [tab.key, tab])), [snapshot.sidebarTabs]);
-  const available = useMemo(() => availableTabs(snapshot.sidebarTabs.map((tab) => tab.key)), [snapshot.sidebarTabs]);
-  const groups = useMemo(() => resolveSidebar(doc.sidebar, available), [doc.sidebar, available]);
-  const assistant = groups.some((group) => group.active === "assistant");
-
-  // The store's rightTab is the tab other parts of the app asked for (e.g. "open the assistant").
-  useEffect(() => {
-    if (!focused || !available.includes(focused)) return;
-    const group = groups[groupOfTab(groups, focused)];
-    if (group && group.active !== focused) activateSidebarTab(focused, available);
-  }, [focused, available, groups]);
+  const { available, meta, renderBody } = useSidebarCatalog();
+  const assistant = useMemo(() => resolveSidebar(doc.sidebar, available, "right").some((group) => group.active === "assistant"), [doc.sidebar, available]);
 
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
-      const split = splitDrag.current;
-      if (split) {
-        const delta = event.clientY - split.y;
-        const heights = [...split.heights];
-        const a = split.index;
-        const total = heights[a] + heights[a + 1];
-        heights[a] = Math.max(90, Math.min(total - 90, split.heights[a] + delta));
-        heights[a + 1] = total - heights[a];
-        const sum = heights.reduce((acc, value) => acc + value, 0) || 1;
-        resizeSidebarGroups(heights.map((value) => value / sum), available);
-        return;
-      }
       const start = resizing.current;
       if (!start) return;
-      const delta = start.x - event.clientX;
-      if (start.assistant) setAssistantWidth(Math.round(Math.max(320, Math.min(640, start.width + delta))));
-      else updateSettings({ rightWidth: Math.max(240, Math.min(900, start.width + delta)) }, false);
+      updateSettings({ rightWidth: Math.max(240, Math.min(900, start.width + start.x - event.clientX)) }, false);
     };
     const onUp = () => {
-      if (splitDrag.current) {
-        splitDrag.current = null;
-        document.body.classList.remove("resizing", "resizing-rows");
-        return;
-      }
-      const start = resizing.current;
-      if (!start) return;
+      if (!resizing.current) return;
       resizing.current = null;
       document.body.classList.remove("resizing");
-      if (start.assistant) {
-        const value = Math.round(asideRef.current?.getBoundingClientRect().width ?? 400);
-        try {
-          localStorage.setItem(ASSISTANT_WIDTH_KEY, String(value));
-        } catch {
-          /* per-viewer convenience only */
-        }
-      } else void persistSettings();
+      void persistSettings();
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -130,65 +91,12 @@ export function RightSidebar() {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [updateSettings, persistSettings, available]);
+  }, [updateSettings, persistSettings]);
 
   if (!open) return null;
 
-  const select = (key: string) => {
-    activateSidebarTab(key, available);
-    setFocused(key);
-  };
-
-  const move = (key: string, group: number, index?: number) => {
-    try {
-      moveSidebarTab(key, group, index, available);
-      setFocused(key);
-    } catch (error) {
-      useAppStore.getState().notify(errorMessage(error), "error");
-    }
-  };
-
-  const onStripDragOver = (event: ReactDragEvent<HTMLElement>, groupIndex: number) => {
-    if (!draggedTab(event)) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-tab-key]")];
-    let index = buttons.length;
-    for (let i = 0; i < buttons.length; i++) {
-      const rect = buttons[i].getBoundingClientRect();
-      if (event.clientX < rect.left + rect.width / 2) {
-        index = i;
-        break;
-      }
-    }
-    setDropAt({ group: groupIndex, index });
-  };
-
-  const onStripDrop = (event: ReactDragEvent<HTMLElement>, groupIndex: number) => {
-    const key = event.dataTransfer.getData(TAB_MIME);
-    setDropAt(null);
-    setDragging(false);
-    if (!key) return;
-    event.preventDefault();
-    const target = dropAt?.group === groupIndex ? dropAt.index : undefined;
-    const from = groupOfTab(groups, key);
-    // Indexes after the tab's own position shift by one once it is taken out.
-    const own = from === groupIndex ? groups[from].tabs.indexOf(key) : -1;
-    move(key, groupIndex, target !== undefined && own >= 0 && own < target ? target - 1 : target);
-  };
-
-  const startSplitResize = (event: React.PointerEvent, index: number) => {
-    const heights = groupRefs.current.slice(0, groups.length).map((node) => node?.getBoundingClientRect().height ?? 200);
-    splitDrag.current = { y: event.clientY, index, heights };
-    document.body.classList.add("resizing", "resizing-rows");
-    event.preventDefault();
-  };
-
-  const menuTab = menu ? tabMeta(menu.key, contributed) : null;
-  const menuGroup = menu ? groupOfTab(groups, menu.key) : -1;
-
   return (
-    <aside className={`right-sidebar${assistant ? " is-assistant" : ""}${groups.length > 1 ? " is-split" : ""}`} ref={asideRef} style={{ width: assistant ? assistantWidth : width }} aria-label="Inspector">
+    <aside className={`right-sidebar${assistant ? " is-assistant" : ""}`} ref={asideRef} style={{ width }} aria-label="Inspector">
       <div
         className="resize-handle resize-handle-right"
         role="separator"
@@ -196,149 +104,31 @@ export function RightSidebar() {
         aria-label="Resize inspector"
         title="Drag to resize inspector"
         onPointerDown={(event) => {
-          resizing.current = { x: event.clientX, width: asideRef.current?.getBoundingClientRect().width ?? width, assistant };
+          resizing.current = { x: event.clientX, width: asideRef.current?.getBoundingClientRect().width ?? width };
           document.body.classList.add("resizing");
         }}
       />
-      {groups.map((group, groupIndex) => (
-        <Fragment key={group.id}>
-          {groupIndex > 0 ? (
-            <div
-              className="sidebar-split-handle"
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label="Resize panels"
-              onPointerDown={(event) => startSplitResize(event, groupIndex - 1)}
-            />
-          ) : null}
-          <section
-            className="sidebar-group"
-            ref={(node) => {
-              groupRefs.current[groupIndex] = node;
-            }}
-            style={{ flexGrow: groups.length > 1 ? Math.max(0.05, group.size || 1) : 1 }}
-            aria-label={tabMeta(group.active, contributed).title}
-          >
-            <div className="right-tabs">
-              <div
-                className={`right-tabs-views${dropAt?.group === groupIndex ? " is-drop-target" : ""}`}
-                role="tablist"
-                aria-label="Inspector views"
-                onDragOver={(event) => onStripDragOver(event, groupIndex)}
-                onDragLeave={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropAt(null);
-                }}
-                onDrop={(event) => onStripDrop(event, groupIndex)}
-              >
-                {group.tabs.map((key, index) => {
-                  const meta = tabMeta(key, contributed);
-                  const selected = group.active === key;
-                  return (
-                    <Fragment key={key}>
-                      {dropAt?.group === groupIndex && dropAt.index === index ? <span className="right-tab-caret" aria-hidden="true" /> : null}
-                      <button
-                        type="button"
-                        role="tab"
-                        data-tab-key={key}
-                        aria-selected={selected}
-                        aria-label={meta.title}
-                        title={meta.contribution ? `${meta.title} · ${meta.contribution.owner.name}` : meta.title}
-                        className={`right-tab ${selected ? "active" : ""}`}
-                        draggable
-                        onDragStart={(event) => {
-                          event.dataTransfer.setData(TAB_MIME, key);
-                          event.dataTransfer.effectAllowed = "move";
-                          setDragging(true);
-                        }}
-                        onDragEnd={() => {
-                          setDragging(false);
-                          setDropAt(null);
-                        }}
-                        onClick={() => select(key)}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          setMenu({ key, anchor: event.currentTarget });
-                        }}
-                      >
-                        {meta.icon}
-                      </button>
-                    </Fragment>
-                  );
-                })}
-                {dropAt?.group === groupIndex && dropAt.index === group.tabs.length ? <span className="right-tab-caret" aria-hidden="true" /> : null}
-              </div>
-              {groups.length < MAX_SIDEBAR_GROUPS && group.tabs.length > 1 ? (
-                <button type="button" className="right-tab right-split-button" title="Split: move this tab to a new panel below" aria-label="Split panel" onClick={() => move(group.active, -1)}>
-                  <SquareSplitVertical size={14} />
-                </button>
-              ) : null}
-            </div>
-            <div className="right-content">
-              <TabBody tabKey={group.active} contribution={contributed.get(group.active)} />
-            </div>
-          </section>
-        </Fragment>
-      ))}
-      {dragging && groups.length < MAX_SIDEBAR_GROUPS ? (
-        <div
-          className="sidebar-split-drop"
-          onDragOver={(event) => {
-            if (!draggedTab(event)) return;
-            event.preventDefault();
-            event.currentTarget.classList.add("is-over");
-          }}
-          onDragLeave={(event) => event.currentTarget.classList.remove("is-over")}
-          onDrop={(event) => {
-            const key = event.dataTransfer.getData(TAB_MIME);
-            setDragging(false);
-            setDropAt(null);
-            if (!key) return;
-            event.preventDefault();
-            move(key, -1);
-          }}
-        >
-          <PanelBottom size={14} /> Drop to open in a new panel
-        </div>
-      ) : null}
-      {menu && menuTab ? (
-        <Popover anchor={menu.anchor} onClose={() => setMenu(null)} width={220} label={`${menuTab.title} tab`}>
-          <div className="db-menu">
-            <div className="db-menu-label">{menuTab.title}{menuTab.contribution ? <small> · {menuTab.contribution.owner.name}</small> : null}</div>
-            {groups.length < MAX_SIDEBAR_GROUPS && groups[menuGroup]?.tabs.length > 1 ? (
-              <button type="button" className="db-menu-item" onClick={() => { setMenu(null); move(menu.key, -1); }}>
-                <SquareSplitVertical size={14} /> Open in new panel below
-              </button>
-            ) : null}
-            {menuGroup > 0 ? (
-              <button type="button" className="db-menu-item" onClick={() => { setMenu(null); move(menu.key, menuGroup - 1); }}>
-                <PanelTop size={14} /> Move to panel above
-              </button>
-            ) : null}
-            {menuGroup >= 0 && menuGroup < groups.length - 1 ? (
-              <button type="button" className="db-menu-item" onClick={() => { setMenu(null); move(menu.key, menuGroup + 1); }}>
-                <PanelBottom size={14} /> Move to panel below
-              </button>
-            ) : null}
-            {groups.length > 1 ? (
-              <button type="button" className="db-menu-item" onClick={() => { setMenu(null); mergeAll(groups, available); }}>
-                <List size={14} /> Merge all panels
-              </button>
-            ) : null}
-          </div>
-        </Popover>
-      ) : null}
+      <SidebarStack
+        side="right"
+        available={available}
+        layout={doc.sidebar}
+        meta={meta}
+        renderBody={renderBody}
+        focused={focused}
+        focusSeq={focusSeq}
+        onFocus={setFocused}
+        contentClassName="right-content"
+        label="Inspector"
+      />
     </aside>
   );
 }
 
-function mergeAll(groups: SidebarGroup[], available: readonly string[]) {
-  const first = groups[0];
-  for (const group of groups.slice(1)) for (const key of group.tabs) moveSidebarTab(key, 0, undefined, available);
-  if (first) activateSidebarTab(first.active, available);
-}
-
 function TabBody({ tabKey, contribution }: { tabKey: string; contribution?: SidebarTabContribution }) {
+  if (isLeftTab(tabKey)) return <LeftTabBody tabKey={tabKey} />;
   if (tabKey === "assistant") return <AssistantPanel />;
+  if (tabKey === "blocks") return <BlocksPanel />;
+  if (tabKey === "graph") return <GraphPanel />;
   if (BUILTIN_SIDEBAR_TAB_INFO[tabKey]) return <BuiltinPanel tab={tabKey} />;
   if (!contribution) return <div className="empty-hint small"><p>This tab is not available right now.</p></div>;
   const { view, owner } = contribution;
@@ -388,7 +178,7 @@ function OutlineIcon({ level, toggle }: { level: number; toggle?: boolean }) {
   );
 }
 
-const KIND_LABELS: Record<string, string> = { page: "Page", database: "Database", folder: "Folder", custom: "Custom page" };
+const KIND_LABELS: Record<string, string> = { page: "Page", database: "Collection", folder: "Folder", custom: "Custom page" };
 
 function BuiltinPanel({ tab }: { tab: string }) {
   const outline = useAppStore((state) => state.outline);
@@ -398,7 +188,6 @@ function BuiltinPanel({ tab }: { tab: string }) {
   const workspace = useAppStore((state) => state.workspace);
   const liveWords = useAppStore((state) => state.liveWordCount);
   const liveBlocks = useAppStore((state) => state.liveBlockCount);
-  const selectPage = useAppStore((state) => state.selectPage);
   const notify = useAppStore((state) => state.notify);
   const kindOfPage = page?.kind || "page";
   const parentIsDatabase = useAppStore((state) => kindOf(state.pages.find((item) => item.id === page?.parentId)) === "database");
@@ -453,23 +242,7 @@ function BuiltinPanel({ tab }: { tab: string }) {
           )}
         </div>
       ) : null}
-      {page && tab === "backlinks" ? (
-        <div className="backlinks-panel">
-          <div className="sidebar-section-heading"><span>Linked from</span></div>
-          {backlinks.length === 0 ? (
-            <div className="empty-hint small"><p>No pages link here yet. Use “Link to page” from the slash menu.</p></div>
-          ) : (
-            <div className="backlink-list">
-              {backlinks.map((item) => (
-                <button key={item.id} type="button" className="backlink-item" onClick={() => void selectPage(item.id)} title={item.title}>
-                  <ArrowUpRight size={13} />
-                  <span>{item.title}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
+      {page && tab === "backlinks" ? <LinksPanel pageId={page.id} backlinks={backlinks} /> : null}
       {page && tab === "info" ? (
         <div className="info-panel">
           {kindOfPage === "page" ? (
@@ -507,5 +280,84 @@ function BuiltinPanel({ tab }: { tab: string }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+interface LinkedPage {
+  id: string;
+  title: string;
+  icon?: string;
+  kind?: string;
+  data?: string;
+  parentId?: string;
+}
+
+function LinksPanel({ pageId, backlinks }: { pageId: string; backlinks: LinkedPage[] }) {
+  const pages = useAppStore((state) => state.pages);
+  const selectPage = useAppStore((state) => state.selectPage);
+  const outgoingIds = useLiveLinks(pageId);
+  const byId = useMemo(() => new Map(pages.map((item) => [item.id, item])), [pages]);
+  const outgoing = outgoingIds.map((id) => byId.get(id)).filter((item): item is (typeof pages)[number] => Boolean(item) && item?.id !== pageId);
+  const incoming = backlinks.filter((item) => item.id !== pageId).map((item) => byId.get(item.id) ?? item);
+  const parentTitle = (id?: string) => (id ? byId.get(id)?.title || "Untitled" : "");
+
+  const list = (items: LinkedPage[], direction: "to" | "from") => (
+    <div className="link-list" role="list">
+      {items.map((item) => {
+        const parent = parentTitle(item.parentId);
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="listitem"
+            className="link-item"
+            onClick={() => void selectPage(item.id)}
+            title={direction === "to" ? `Open ${item.title || "Untitled"}` : `${item.title || "Untitled"} links here`}
+          >
+            <span className="link-item-icon" aria-hidden="true">
+              <PageIcon value={item.icon ?? ""} size={14} fallback={<KindIcon page={item} size={14} />} />
+            </span>
+            <span className="link-item-text">
+              <span className="link-item-title">{item.title || "Untitled"}</span>
+              {parent ? <span className="link-item-parent">{parent}</span> : null}
+            </span>
+            <ArrowUpRight className="link-item-go" size={13} aria-hidden="true" />
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className="backlinks-panel">
+      <section className="link-section" aria-label="Links to">
+        <div className="sidebar-section-heading">
+          <span>Links to</span>
+          <span className="link-count" aria-label={`${outgoing.length} pages`}>{outgoing.length}</span>
+        </div>
+        {outgoing.length ? list(outgoing, "to") : (
+          <div className="empty-hint small"><p>This page doesn’t mention other pages. Type @ to link one.</p></div>
+        )}
+      </section>
+      <section className="link-section" aria-label="Linked from">
+        <div className="sidebar-section-heading">
+          <span>Linked from</span>
+          <span className="link-count" aria-label={`${incoming.length} pages`}>{incoming.length}</span>
+        </div>
+        {incoming.length ? list(incoming, "from") : (
+          <div className="empty-hint small"><p>No pages link here yet.</p></div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function GraphPanel() {
+  const pageId = useAppStore((state) => state.activePageId);
+  if (!pageId) return <div className="empty-hint small"><p>Open a page to see its links.</p></div>;
+  return (
+    <div className="graph-panel">
+      <LocalGraph pageId={pageId} fill />
+    </div>
   );
 }

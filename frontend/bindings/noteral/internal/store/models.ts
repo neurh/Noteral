@@ -103,6 +103,21 @@ export interface HomeTabSettings {
 }
 
 /**
+ * LinkEdge is one page-to-page link in the workspace link graph.
+ */
+export interface LinkEdge {
+    "source": string;
+    "target": string;
+}
+
+/**
+ * LinkGraph is every live page-to-page link in a workspace.
+ */
+export interface LinkGraph {
+    "edges": LinkEdge[] | null;
+}
+
+/**
  * NewItem is one item for CreateItems.
  */
 export interface NewItem {

@@ -1085,7 +1085,7 @@ export function FormulaEditor({ db, property, previewRowId, onClose }: FormulaEd
                 ) : (
                   <div className="fx-ai-empty">
                     <p>
-                      Describe the result you want. AI writes the formula from this database's properties, then checks it before you apply it.
+                      Describe the result you want. AI writes the formula from this collection's properties, then checks it before you apply it.
                     </p>
                     {source.trim() ? (
                       <div className="fx-ai-quick">

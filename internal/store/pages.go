@@ -846,20 +846,53 @@ func (s *Store) GetBacklinks(workspaceID, pageID string) ([]PageMeta, error) {
 	return out, rows.Err()
 }
 
+// GetLinkGraph returns every link between two live pages of a workspace.
+// Links to or from trashed or missing pages and self links are left out.
+func (s *Store) GetLinkGraph(workspaceID string) (LinkGraph, error) {
+	graph := LinkGraph{Edges: []LinkEdge{}}
+	ws, err := s.workspace(workspaceID)
+	if err != nil {
+		return graph, err
+	}
+	rows, err := ws.DB.Query(`SELECT l.source_page_id, l.target_page_id
+		FROM page_links l
+		JOIN pages ps ON ps.id=l.source_page_id
+		JOIN pages pt ON pt.id=l.target_page_id
+		WHERE ps.deleted_at IS NULL AND pt.deleted_at IS NULL
+			AND l.source_page_id<>l.target_page_id
+		ORDER BY l.source_page_id, l.target_page_id`)
+	if err != nil {
+		return graph, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e LinkEdge
+		if err := rows.Scan(&e.Source, &e.Target); err != nil {
+			return graph, err
+		}
+		graph.Edges = append(graph.Edges, e)
+	}
+	return graph, rows.Err()
+}
+
 const (
 	homeTabPrefix = "home:"
 	// webTabPrefix marks an in-app browser tab; its address lives in the
 	// workspace's browser state, not in the tab list.
 	webTabPrefix = "web:"
+	// graphTabPrefix marks the workspace graph view tab ("graph:main").
+	graphTabPrefix = "graph:"
 )
 
 func isHomeTabID(id string) bool { return isReservedTabID(id, homeTabPrefix) }
 
 func isWebTabID(id string) bool { return isReservedTabID(id, webTabPrefix) }
 
-// isVirtualTabID reports whether a tab is a Home or browser tab rather than a
-// page.
-func isVirtualTabID(id string) bool { return isHomeTabID(id) || isWebTabID(id) }
+func isGraphTabID(id string) bool { return isReservedTabID(id, graphTabPrefix) }
+
+// isVirtualTabID reports whether a tab is a Home, browser or graph tab rather
+// than a page.
+func isVirtualTabID(id string) bool { return isHomeTabID(id) || isWebTabID(id) || isGraphTabID(id) }
 
 func isReservedTabID(id, prefix string) bool {
 	if !strings.HasPrefix(id, prefix) || len(id) > 80 {

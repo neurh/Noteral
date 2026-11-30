@@ -551,3 +551,18 @@ Gate: real app screen, so the stageshow `film --gate` loop does not apply. Rehea
 - Console: only the existing 404 on load, no page errors.
 
 Found and fixed during rehearsal: TOC links were underlined at rest (now only on hover); the code header was empty (BlockNote only renders the language select when `supportedLanguages` has more than one entry); the empty-state text in the sub-pages block was picking up the editor's paragraph size (now scoped to `.noteral-editor`); the Info tiles touched the inspector edge (now `.info-panel` has a 4px inset and its headings are outdented).
+
+# Rehearsal: rail customization (Rail.tsx, RailCustomizer.tsx, styles/rail.css)
+
+Gold: the existing rail (`.rail-button` 36/34px, accent-soft selected state with the left indicator) and the app's own pieces — `popups.contextMenu` for the right-click menu, `Modal` for "Customize rail", the Settings `.switch` toggle and `.settings-group` rows. No new visual language; badges and the list use the tokens only.
+
+States: default rail, right-click menu on a top button (Move up disabled at the edge), the Settings button's menu (Hide disabled), Customize dialog with a hidden row, after re-show, after Reset, reload persistence, Settings → Appearance → Rail, dark theme dialog, 390 mobile.
+
+Captured: 1366×745 DPR1 and 390×844 in `/tmp/noteral-rail-shots/`: `01-default-1366.png`, `01-rail-detail.png`, `02-context-menu.png`, `03-settings-menu.png`, `04-customize-1366.png`, `05-customize-after.png`, `06-settings-1366.png`, `07-dark-menu.png`, `08-dark-customize.png`, `09-mobile-390.png`. Harness: `CGO_ENABLED=0 go build -tags server,production -o /tmp/noteral-rail-server3 .`, `WAILS_SERVER_PORT=8124 … --data-dir /tmp/noteral-rail-data` (fresh), script `/tmp/pw-rail/shots.mjs` (logs rail keys per group after each action).
+
+Gate: real app screen, so the stageshow `film --gate` loop does not apply; rehearsed with exact-size stills plus scripted DOM checks.
+
+Frames → findings → fixes:
+- The show/hide switch in the list was a `<span>`: clicking the track did nothing (Settings' toggles sit in a `<label>`). Fix: the switch is a `<label className="switch">`.
+- Reload lost the layout: nothing loaded the customization document at startup (only the first SDK call did), so the rail started from defaults and a write before loading would have saved an empty document over the user's themes and layers. Fix: `main.tsx` calls `customizations.load()` at startup, and rail writes in `railActions.ts` load first when needed. Verified: moved Graph view up, reloaded, order kept.
+- Script log: move to bottom group, hide, re-show, Reset and reload all give the expected key order; no page or console errors.

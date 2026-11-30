@@ -17,6 +17,8 @@ import { setCustomValueTypeResolver } from "./database";
 import type { FormulaResultType } from "./database";
 import { POPUP_PLACEMENTS } from "./popups";
 import type { PopupPlacement } from "./popups";
+import { RAIL_DEFAULT_ORDER } from "./railLayout";
+import type { RailGroup } from "./railLayout";
 
 export type OwnerKind = "plugin" | "layer";
 
@@ -88,6 +90,31 @@ export interface StatusWidgetDef {
   progress?: number;
   /** JSON given to HTML widgets as noteral.props.data; changing it updates the view without reloading. */
   data?: unknown;
+}
+
+/** A button on the left rail. Click runs `command`, opens `popup` or shows sidebar `tab` (first one set). */
+export interface RailItemDef {
+  id: string;
+  title: string;
+  /** Emoji or icon name (see ICON_NAMES). */
+  icon: string;
+  /** Longer hover text; defaults to the title. */
+  tooltip?: string;
+  group: RailGroup;
+  /** Lower comes first within the group. Built-ins use 10, 20, 30; the default is 50. */
+  order: number;
+  /** A command id to run on click (see commands.list). Plugin commands get { source: "rail", item, anchor }. */
+  command?: string;
+  /** Click opens this popover next to the button (a second click closes it). */
+  popup?: StatusPopupDef;
+  /** Click shows this right-sidebar tab (a tab id or key from sidebar.list); a second click hides the sidebar. */
+  tab?: string;
+  /** Small pill on the button's corner, e.g. an unread count. */
+  badge?: string;
+  /** Badge colour preset. */
+  tone?: StatusTone;
+  /** Draw the button pressed (like Settings while the settings are open). */
+  active?: boolean;
 }
 
 /** Where an overlay sits in the window. "full" covers the whole window. */
@@ -237,6 +264,7 @@ export interface SettingFieldDef {
 export interface ContributionSet {
   sidebarTabs: SidebarTabDef[];
   statusWidgets: StatusWidgetDef[];
+  railItems: RailItemDef[];
   blockTypes: BlockTypeDef[];
   nodeTypes: NodeTypeDef[];
   menuItems: MenuItemDef[];
@@ -261,6 +289,7 @@ export interface Owned {
 
 export type SidebarTabContribution = SidebarTabDef & Owned;
 export type StatusWidgetContribution = StatusWidgetDef & Owned;
+export type RailItemContribution = RailItemDef & Owned;
 export type BlockTypeContribution = BlockTypeDef & Owned;
 export type NodeTypeContribution = NodeTypeDef & Owned;
 export type MenuItemContribution = MenuItemDef & Owned;
@@ -270,6 +299,7 @@ export type PropertyTypeContribution = PropertyTypeDef & Owned;
 export interface ContributionSnapshot {
   sidebarTabs: SidebarTabContribution[];
   statusWidgets: StatusWidgetContribution[];
+  railItems: RailItemContribution[];
   blockTypes: BlockTypeContribution[];
   nodeTypes: NodeTypeContribution[];
   menuItems: MenuItemContribution[];
@@ -283,6 +313,7 @@ export interface ContributionSnapshot {
 export const LIMITS = {
   sidebarTabs: 12,
   statusWidgets: 12,
+  railItems: 6,
   blockTypes: 40,
   nodeTypes: 20,
   menuItems: 24,
@@ -297,7 +328,7 @@ export const TYPE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const LOCAL_ID = /^[a-zA-Z0-9][\w.-]{0,63}$/;
 
 export function emptySet(): ContributionSet {
-  return { sidebarTabs: [], statusWidgets: [], blockTypes: [], nodeTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [] };
+  return { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [] };
 }
 
 // ── normalization (stored data and SDK input both go through here) ──────────
@@ -386,8 +417,38 @@ export function normalizeStatusWidget(value: unknown): StatusWidgetDef | undefin
   return widget;
 }
 
+export function normalizeRailItem(value: unknown): RailItemDef | undefined {
+  if (!isObject(value)) return undefined;
+  const id = str(value.id, 64);
+  if (!LOCAL_ID.test(id)) return undefined;
+  const title = optStr(value.title, 60);
+  const icon = optStr(value.icon, 32);
+  if (!title || !icon) return undefined;
+  const order = num(value.order);
+  const item: RailItemDef = {
+    id,
+    title,
+    icon,
+    group: value.group === "bottom" ? "bottom" : "top",
+    order: order === undefined ? RAIL_DEFAULT_ORDER : Math.max(-1000, Math.min(1000, Math.round(order))),
+  };
+  const tooltip = optStr(value.tooltip, 300);
+  if (tooltip) item.tooltip = tooltip;
+  const command = optStr(value.command, 160);
+  if (command) item.command = command;
+  const popup = normalizeStatusPopup(value.popup);
+  if (popup) item.popup = popup;
+  const tab = optStr(value.tab, 200);
+  if (tab) item.tab = tab;
+  const badge = typeof value.badge === "number" && Number.isFinite(value.badge) ? String(value.badge) : optStr(value.badge, 12);
+  if (badge) item.badge = badge;
+  const tone = STATUS_TONES.find((entry) => entry === value.tone);
+  if (tone && tone !== "default") item.tone = tone;
+  if (value.active === true) item.active = true;
+  return item;
+}
 
-function normalizeStatusPopup(value: unknown): StatusPopupDef | undefined {
+export function normalizeStatusPopup(value: unknown): StatusPopupDef | undefined {
   if (typeof value === "string") value = { html: value };
   if (!isObject(value)) return undefined;
   const html = str(value.html, LIMITS.html);
@@ -628,6 +689,7 @@ export function normalizeSet(value: unknown): ContributionSet {
   return {
     sidebarTabs: uniqueBy(list(v.sidebarTabs, normalizeSidebarTab), (t) => t.id, LIMITS.sidebarTabs),
     statusWidgets: uniqueBy(list(v.statusWidgets, normalizeStatusWidget), (t) => t.id, LIMITS.statusWidgets),
+    railItems: uniqueBy(list(v.railItems, normalizeRailItem), (t) => t.id, LIMITS.railItems),
     blockTypes: uniqueBy(list(v.blockTypes, normalizeBlockType), (t) => t.type, LIMITS.blockTypes),
     nodeTypes: uniqueBy(list(v.nodeTypes, normalizeNodeType), (t) => t.type, LIMITS.nodeTypes),
     menuItems: uniqueBy(list(v.menuItems, normalizeMenuItem), (t) => t.id, LIMITS.menuItems),
@@ -666,6 +728,7 @@ let snapshot: ContributionSnapshot = build();
 function build(): ContributionSnapshot {
   const sidebarTabs: SidebarTabContribution[] = [];
   const statusWidgets: StatusWidgetContribution[] = [];
+  const railItems: RailItemContribution[] = [];
   const blockTypeMap = new Map<string, BlockTypeContribution>();
   const nodeTypeMap = new Map<string, NodeTypeContribution>();
   const menuItems: MenuItemContribution[] = [];
@@ -675,6 +738,7 @@ function build(): ContributionSnapshot {
     const owned = { owner: source.owner, permissions: source.permissions };
     for (const tab of source.sidebarTabs) sidebarTabs.push({ ...tab, ...owned, key: `${key}:${tab.id}` });
     for (const widget of source.statusWidgets) statusWidgets.push({ ...widget, ...owned, key: `${key}:${widget.id}` });
+    for (const item of source.railItems ?? []) railItems.push({ ...item, ...owned, key: `${key}:${item.id}` });
     // First registration of a type wins; later duplicates are ignored.
     for (const block of source.blockTypes) if (!blockTypeMap.has(block.type)) blockTypeMap.set(block.type, { ...block, ...owned, key: `${key}:${block.type}` });
     for (const item of source.menuItems ?? []) menuItems.push({ ...item, ...owned, key: `${key}:${item.id}` });
@@ -687,6 +751,7 @@ function build(): ContributionSnapshot {
   return {
     sidebarTabs,
     statusWidgets,
+    railItems,
     blockTypes: [...blockTypeMap.values()],
     nodeTypes: [...nodeTypeMap.values()],
     menuItems,
@@ -769,7 +834,9 @@ export const BUILTIN_STATUS_WIDGETS: readonly { id: "save" | "stats" | "plugins"
 /** Titles of the built-in sidebar tabs. */
 export const BUILTIN_SIDEBAR_TAB_INFO: Record<string, { title: string; icon: string }> = {
   outline: { title: "Outline", icon: "list" },
-  backlinks: { title: "Backlinks", icon: "link-2" },
+  blocks: { title: "Blocks", icon: "blocks" },
+  backlinks: { title: "Links", icon: "link-2" },
+  graph: { title: "Graph", icon: "waypoints" },
   info: { title: "Properties", icon: "sliders-horizontal" },
   assistant: { title: "Assistant", icon: "messages-square" },
 };

@@ -1,24 +1,27 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, insertOrUpdateBlockForSlashMenu, type Block, type BlockNoteEditor } from "@blocknote/core";
 import { en as englishDictionary } from "@blocknote/core/locales";
+import { FilePanelExtension, SideMenuExtension } from "@blocknote/core/extensions";
 import { TextSelection } from "prosemirror-state";
 import {
   FormattingToolbarController,
   LinkToolbarController,
   SuggestionMenuController,
   getDefaultReactSlashMenuItems,
+  type DefaultReactSuggestionItem,
   useCreateBlockNote,
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
 import "@blocknote/mantine/style.css";
-import { Bookmark, Blocks, FileSymlink, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, RefreshCw, SmilePlus, Table2, X } from "lucide-react";
+import { Bookmark, Blocks, FileSymlink, FileText, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, RefreshCw, SmilePlus, Table2, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fileToBase64 } from "../lib/base64";
-import { coverPositionOf, coverStyle, isPositionableCover, withCoverPosition, type CoverPosition } from "../lib/covers";
+import { coverPositionOf, coverStyle, dragCoverPosition, isPositionableCover, withCoverPosition, type CoverPosition } from "../lib/covers";
 import { commandRegistry } from "../lib/commands";
 import { editorBridge, type BlockSummary, type InsertPosition } from "../lib/editorBridge";
 import { embedsToMarkdown, markdownToEmbedBlocks } from "../lib/markdownEmbeds";
-import { statsOfDoc, type DocNode } from "../lib/docStats";
+import { pageLinksOfDoc, statsOfDoc, type DocNode } from "../lib/docStats";
+import { liveLinks } from "../lib/liveLinks";
 import { kindOf, useAppStore, type LoadedDocument } from "../store";
 import { defaultSchema, newView, serializeSchema } from "../lib/database";
 import { serializeRefs } from "../lib/databaseRefs";
@@ -41,11 +44,14 @@ import { calloutBlockSpec } from "./CalloutBlock";
 import { tocBlockSpec } from "./TocBlock";
 import { bookmarkBlockSpec } from "./BookmarkBlock";
 import { subpagesBlockSpec } from "./SubpagesBlock";
+import { pdfBlockSpec } from "./PdfBlock";
 import { setEditorPage } from "../lib/editorPage";
 import { codeBlockSpec } from "../lib/codeLanguages";
 import { blockSelectionExtension } from "../lib/blockActions";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
+import { MentionMenu } from "./MentionMenu";
+import { BlockDropZone } from "./BlockDropZone";
 import { useBlockMarquee } from "./useBlockMarquee";
 import { EditorFormattingToolbar, EditorLinkToolbar, formattingToolbarFloating, linkToolbarFloating } from "./EditorToolbars";
 import { openPageLink } from "../browser/open";
@@ -65,6 +71,7 @@ const schema = BlockNoteSchema.create({
     subpages: subpagesBlockSpec(),
     database: databaseBlockSpec(),
     custom: customBlockSpec(),
+    pdf: pdfBlockSpec(),
   },
   inlineContentSpecs: { ...defaultInlineContentSpecs, pageLink: pageLinkSpec },
 });
@@ -77,6 +84,10 @@ const dictionary = {
     ...englishDictionary.placeholders,
     default: "Type '/' for commands",
     emptyDocument: "Start writing, or type '/' for commands",
+  },
+  file_blocks: {
+    ...englishDictionary.file_blocks,
+    add_button_text: { ...englishDictionary.file_blocks.add_button_text, pdf: "Add PDF" },
   },
 };
 
@@ -111,9 +122,7 @@ function inlineText(content: unknown, titleFor?: (id: string) => string | undefi
     .join("");
 }
 
-function clampCoverPosition(value: number): number {
-  return Math.min(100, Math.max(0, value));
-}
+const coverImageCache = new Map<string, { width: number; height: number }>();
 
 function parseDocument(raw: string): Block[] {
   try {
@@ -185,10 +194,24 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const ready = useRef(false);
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pageBodyRef = useRef<HTMLDivElement>(null);
+  // The slash menu's block entries, read by the Blocks sidebar tab (set below, once the items exist).
+  const blockMenuRef = useRef<() => (DefaultReactSuggestionItem & { key: string })[]>(() => []);
   const [find, setFind] = useState<FindRequest | null>(null);
   const statsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coverOffsetRef = useRef(coverOffset);
-  const coverDragRef = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number; width: number; height: number } | null>(null);
+  const coverDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    base: CoverPosition;
+    box: { width: number; height: number };
+    image?: { width: number; height: number };
+    element: HTMLElement;
+    frame: number;
+    lastX: number;
+    lastY: number;
+  } | null>(null);
   const initialContent = useMemo(() => parseDocument(page.docJson), [page.id, page.loadVersion]);
   const canRepositionCover = isPositionableCover(page.cover);
   const cover = coverStyle(withCoverPosition(page.cover, coverOffset.x, coverOffset.y));
@@ -278,6 +301,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     const stats = statsOfDoc(editor.prosemirrorState.doc as unknown as DocNode, titleOf);
     setOutline(page.id, stats.outline);
     setLiveStats(page.id, stats.wordCount, stats.blockCount);
+    liveLinks.set(page.id, pageLinksOfDoc(editor.prosemirrorState.doc as unknown as DocNode));
   }, [editor, page.id, setOutline, setLiveStats]);
 
   useEffect(() => {
@@ -509,6 +533,30 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         const text = selected.empty ? "" : editor.prosemirrorState.doc.textBetween(selected.from, selected.to, " ");
         setFind({ nonce: Date.now(), query: text.includes("\n") || text.length > 200 ? "" : text, replace });
       },
+      blockMenu: kind !== "page" ? undefined : () =>
+        blockMenuRef.current().map(({ key, title, subtext, group, aliases, icon }) => ({ key, title, subtext, group: group ?? "", aliases, icon })),
+      insertMenuBlock: kind !== "page" ? undefined : (key, target) => {
+        const item = blockMenuRef.current().find((entry) => entry.key === key);
+        if (!item || !editor.isEditable) return;
+        // The side menu re-reads the block under the pointer on every change;
+        // a block dropped right under it has no DOM yet for a frame (React
+        // renders custom blocks a tick later), so hold the menu until it does.
+        const sideMenu = editor.getExtension(SideMenuExtension);
+        sideMenu?.freezeMenu();
+        requestAnimationFrame(() => requestAnimationFrame(() => sideMenu?.unfreezeMenu()));
+        let blockId = "";
+        if (target && editor.getBlock(target.blockId)) {
+          blockId = editor.insertBlocks([{ type: "paragraph" } as never], target.blockId, target.placement)[0]?.id ?? "";
+        } else {
+          const cursor = editor.getTextCursorPosition().block;
+          const empty = cursor.type === "paragraph" && !inlineText(cursor.content, titleOf).trim();
+          blockId = empty ? cursor.id : editor.insertBlocks([{ type: "paragraph" } as never], cursor, "after")[0]?.id ?? "";
+        }
+        if (!blockId) return;
+        editor.setTextCursorPosition(blockId, "start");
+        editor.focus();
+        item.onItemClick();
+      },
       focus: () => editor.focus(),
       focusTitle: () => {
         const input = titleInputRef.current;
@@ -520,6 +568,26 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     };
     return editorBridge.register(page.id, handle);
   }, [editor, page.id, kind]);
+
+  // Ctrl+Z / Ctrl+Shift+Z with nothing focused (after deleting a collection or
+  // closing a block menu) still undoes in the page instead of doing nothing.
+  useEffect(() => {
+    if (!active || kind !== "page") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      const target = document.activeElement;
+      const idle = !target || target === document.body || !!target.closest(".bn-side-menu, [role='menu']");
+      if (!idle || editor.prosemirrorView?.isDestroyed) return;
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) editor.redo();
+      else editor.undo();
+      editor.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, editor, kind]);
 
   // Plugins can follow the cursor (`selection:changed`); only the active editor reports.
   useEffect(() => {
@@ -686,40 +754,75 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     if (next !== page.cover) void setPageAppearance(page.id, icon, next);
   }
 
+  // Natural size of the cover image, so a drag can move it 1:1 with the pointer.
+  function coverImageSize(element: HTMLElement): Promise<{ width: number; height: number } | undefined> {
+    const match = /url\(["']?(.*?)["']?\)/.exec(element.style.backgroundImage || "");
+    if (!match) return Promise.resolve(undefined);
+    const src = match[1];
+    const cached = coverImageCache.get(src);
+    if (cached) return Promise.resolve(cached);
+    return new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => {
+        const size = { width: image.naturalWidth, height: image.naturalHeight };
+        coverImageCache.set(src, size);
+        resolve(size);
+      };
+      image.onerror = () => resolve(undefined);
+      image.src = src;
+    });
+  }
+
   function handleCoverPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (!coverEditing || !canRepositionCover || !event.isPrimary || event.button !== 0) return;
     if ((event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    coverDragRef.current = {
+    const element = event.currentTarget;
+    const rect = element.getBoundingClientRect();
+    const drag = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      baseX: coverOffsetRef.current.x,
-      baseY: coverOffsetRef.current.y,
-      width: rect.width,
-      height: rect.height,
+      base: { ...coverOffsetRef.current },
+      box: { width: rect.width, height: rect.height },
+      image: undefined as { width: number; height: number } | undefined,
+      element,
+      frame: 0,
+      lastX: event.clientX,
+      lastY: event.clientY,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    coverDragRef.current = drag;
+    void coverImageSize(element).then((size) => {
+      if (coverDragRef.current === drag) drag.image = size;
+    });
+    element.setPointerCapture(event.pointerId);
     setCoverDragging(true);
   }
 
   function handleCoverPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = coverDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const next = {
-      x: clampCoverPosition(drag.baseX + ((event.clientX - drag.startX) / Math.max(1, drag.width)) * 100),
-      y: clampCoverPosition(drag.baseY + ((event.clientY - drag.startY) / Math.max(1, drag.height)) * 100),
-    };
-    coverOffsetRef.current = next;
-    setCoverOffset(next);
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    // Paint straight onto the element once per frame; re-rendering the page per move lags.
+    if (drag.frame) return;
+    drag.frame = requestAnimationFrame(() => {
+      drag.frame = 0;
+      const next = dragCoverPosition(drag.base, drag.lastX - drag.startX, drag.lastY - drag.startY, drag.box, drag.image);
+      coverOffsetRef.current = next;
+      drag.element.style.backgroundPosition = `${next.x}% ${next.y}%`;
+    });
   }
 
   function handleCoverPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = coverDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.frame) cancelAnimationFrame(drag.frame);
+    const next = dragCoverPosition(drag.base, drag.lastX - drag.startX, drag.lastY - drag.startY, drag.box, drag.image);
+    coverOffsetRef.current = next;
     coverDragRef.current = null;
     setCoverDragging(false);
+    setCoverOffset(next);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -739,6 +842,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const blockTypeItems = useMemo(
     () =>
       blockTypes.map((def) => ({
+        key: `custom:${def.type}`,
         title: def.title,
         subtext: def.description ?? `Added by ${def.owner.name}`,
         group: "Custom blocks",
@@ -783,6 +887,19 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         },
       },
       {
+        key: "pdf",
+        title: "PDF",
+        subtext: "Upload or embed a PDF and read it in the page",
+        group: "Media",
+        aliases: ["pdf", "document", "doc", "paper", "file", "embed", "viewer"],
+        icon: <FileText size={18} />,
+        onItemClick: () => {
+          const block = insertOrUpdateBlockForSlashMenu(editor, { type: "pdf" } as never);
+          // Open Upload / Embed link straight away, as the image item does.
+          editor.getExtension(FilePanelExtension)?.showMenu(block.id);
+        },
+      },
+      {
         key: "bookmark",
         title: "Web bookmark",
         subtext: "A link shown as a card with its title",
@@ -815,8 +932,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       },
       {
         key: "database",
-        title: "Database",
-        subtext: "New database, or a view of an existing one",
+        title: "Collection",
+        subtext: "New collection, or a view of an existing one",
         group: "Noteral",
         aliases: ["database", "table", "board", "kanban", "gallery", "calendar", "list", "db", "linked", "existing", "view", "embed"],
         icon: <Table2 size={18} />,
@@ -829,6 +946,10 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editor, page.id],
   );
+  blockMenuRef.current = () =>
+    arrangeSlashItems([...getDefaultReactSlashMenuItems(editor), ...customItems, ...blockTypeItems] as (DefaultReactSuggestionItem & { key?: string })[]).filter(
+      (item): item is DefaultReactSuggestionItem & { key: string } => Boolean(item.key) && item.key !== "emoji",
+    );
 
   function createDatabaseBlock(nearBlockId?: string) {
     void createItem("database", page.id, { open: false, data: serializeSchema(defaultSchema()) }).then((meta) => {
@@ -963,7 +1084,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                   onChange={(event) => setTitle(event.target.value.replace(/[\r\n]+/g, " "))}
                   onBlur={commitTitle}
                   onKeyDown={handleTitleKeyDown}
-                  aria-label={kind === "database" ? "Database name" : kind === "folder" ? "Folder name" : "Page title"}
+                  aria-label={kind === "database" ? "Collection name" : kind === "folder" ? "Folder name" : "Page title"}
                   placeholder="Untitled"
                   spellCheck={false}
                 />
@@ -988,7 +1109,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
             {kind === "folder" ? <FolderView folderId={page.id} /> : null}
             {kind === "custom" ? <CustomNodeView pageId={page.id} /> : null}
             {kind === "page" ? (
-            <div className="page-body" onKeyDownCapture={handleEditorKeyDownCapture} onMouseDownCapture={handleEditorLinkMouseDown} onClickCapture={handleEditorLinkClick} onAuxClick={handleEditorLinkClick}>
+            <div className="page-body" ref={pageBodyRef} onKeyDownCapture={handleEditorKeyDownCapture} onMouseDownCapture={handleEditorLinkMouseDown} onClickCapture={handleEditorLinkClick} onAuxClick={handleEditorLinkClick}>
             <BlockNoteView
               editor={editor}
               theme={theme}
@@ -1021,8 +1142,10 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                   return rankSlashItems(arrangeSlashItems([...defaults, ...customItems, ...blockTypeItems, ...pluginItems]), query);
                 }}
               />
+              <MentionMenu editor={editor} pageId={page.id} />
               <PluginSuggesters editor={editor} pageId={page.id} />
             </BlockNoteView>
+            <BlockDropZone containerRef={pageBodyRef} pageId={page.id} />
             <div className="page-below" aria-hidden="true" />
             </div>
             ) : null}
@@ -1062,12 +1185,12 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       ) : null}
       {databasePickerOpen ? <PagePickerDialog
         open={databasePickerOpen}
-        title="Add a database"
-        subtitle="Start a new database, or show an existing one in this page."
-        placeholder="Find a database…"
-        emptyText="No databases match."
+        title="Add a collection"
+        subtitle="Start a new collection, or show an existing one in this page."
+        placeholder="Find a collection…"
+        emptyText="No collections match."
         filter={(item) => kindOf(item) === "database" && !item.deletedAt}
-        create={{ label: "New database", hint: "An empty table, stored in this page", icon: <Table2 size={14} />, onCreate: () => createDatabaseBlock(databaseCursor.current) }}
+        create={{ label: "New collection", hint: "An empty table, stored in this page", icon: <Table2 size={14} />, onCreate: () => createDatabaseBlock(databaseCursor.current) }}
         onClose={() => setDatabasePickerOpen(false)}
         onPick={(databaseId) => linkDatabaseBlock(databaseId, databaseCursor.current)}
       /> : null}

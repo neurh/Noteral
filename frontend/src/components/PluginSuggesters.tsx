@@ -10,9 +10,11 @@ import { Puzzle } from "lucide-react";
 import { devlog } from "../lib/devlog";
 import { pluginExtensions, type SuggesterRegistration } from "../lib/pluginExtensions";
 import { pluginRuntime } from "../plugins/runtime";
+import { useAppStore } from "../store";
 import type { SuggestContext, SuggestItem } from "../sdk-host/types";
 
 const ANSWER_TIMEOUT = 3000;
+export const MENTION_TRIGGER = "@";
 
 function clip(value: unknown, max: number): string {
   return typeof value === "string" ? value.slice(0, max) : "";
@@ -35,6 +37,8 @@ export function cleanItems(raw: unknown, max: number): SuggestItem[] {
       group: clip(item.group, 80) || undefined,
       insert: typeof item.insert === "string" ? item.insert.slice(0, 10_000) : undefined,
       link: /^(https?:\/\/|noteral:\/\/|mailto:)/i.test(link) ? link : undefined,
+      pageId: /^[\w-]{1,80}$/.test(clip(item.pageId, 80)) ? clip(item.pageId, 80) : undefined,
+      icon: clip(item.icon, 16).trim() || undefined,
       data: item.data,
     });
     if (out.length >= max) break;
@@ -51,13 +55,17 @@ function cursorBlockId(editor: BlockNoteEditor<any, any, any>): string | null {
 }
 
 function insertItem(editor: BlockNoteEditor<any, any, any>, item: SuggestItem) {
+  if (item.pageId && useAppStore.getState().pages.some((page) => page.id === item.pageId)) {
+    editor.insertInlineContent([{ type: "pageLink", props: { pageId: item.pageId } }, " "] as never);
+    return;
+  }
   const text = item.insert ?? item.title;
   if (!text) return;
   if (item.link) editor.insertInlineContent([{ type: "link", href: item.link, content: text }, " "]);
   else editor.insertInlineContent(text);
 }
 
-async function itemsFor(editor: BlockNoteEditor<any, any, any>, pageId: string, suggesters: SuggesterRegistration[], trigger: string, query: string): Promise<DefaultReactSuggestionItem[]> {
+export async function itemsFor(editor: BlockNoteEditor<any, any, any>, pageId: string, suggesters: SuggesterRegistration[], trigger: string, query: string): Promise<DefaultReactSuggestionItem[]> {
   const context: SuggestContext = { query, trigger, pageId: pageId || null, blockId: cursorBlockId(editor) };
   const batches = await Promise.all(
     suggesters
@@ -69,7 +77,7 @@ async function itemsFor(editor: BlockNoteEditor<any, any, any>, pageId: string, 
             title: item.title,
             subtext: item.subtitle,
             group: item.group ?? suggester.pluginName,
-            icon: <Puzzle size={16} />,
+            icon: item.icon ? <span className="suggest-emoji" aria-hidden="true">{item.icon}</span> : <Puzzle size={16} />,
             onItemClick: () => {
               if (!suggester.onSelect) {
                 insertItem(editor, item);
@@ -91,7 +99,8 @@ async function itemsFor(editor: BlockNoteEditor<any, any, any>, pageId: string, 
 
 export function PluginSuggesters({ editor, pageId }: { editor: BlockNoteEditor<any, any, any>; pageId: string }) {
   const suggesters = useSyncExternalStore(pluginExtensions.subscribe, pluginExtensions.getSuggesters);
-  const triggers = Array.from(new Set(suggesters.map((item) => item.trigger)));
+  // "@" items join the built-in mention menu (MentionMenu) instead of opening a second menu.
+  const triggers = Array.from(new Set(suggesters.map((item) => item.trigger))).filter((trigger) => trigger !== MENTION_TRIGGER);
   return (
     <>
       {triggers.map((trigger) => (

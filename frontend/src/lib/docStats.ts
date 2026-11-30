@@ -126,3 +126,24 @@ export function sameOutline(a: OutlineItem[], b: OutlineItem[]): boolean {
   }
   return true;
 }
+
+/** Ids of the pages this document links to with page mentions, in document order, once each. */
+export function pageLinksOfDoc(doc: DocNode, limit = 200): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const walk = (node: DocNode) => {
+    if (out.length >= limit) return;
+    if (node.type.name === "pageLink") {
+      const id = String(node.attrs.pageId ?? "");
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+      return;
+    }
+    if (node.isText) return;
+    for (let i = 0; i < node.childCount; i += 1) walk(node.child(i));
+  };
+  walk(doc);
+  return out;
+}

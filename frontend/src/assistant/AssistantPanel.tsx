@@ -401,6 +401,7 @@ function HistoryView() {
   const currentId = useAssistant((state) => state.chat.id);
   const openChat = useAssistant((state) => state.openChat);
   const deleteChat = useAssistant((state) => state.deleteChat);
+  const deleteAllChats = useAssistant((state) => state.deleteAllChats);
   const runs = useAssistant((state) => state.runs);
   const waiting = useAssistant((state) => state.waiting);
   const stop = useAssistant((state) => state.stop);
@@ -412,6 +413,18 @@ function HistoryView() {
     if (!ok) return;
     if (runs[id]) stop(id);
     await deleteChat(id);
+  };
+
+  const clearAll = async () => {
+    const count = chats.length;
+    const running = Object.keys(runs).length;
+    const ok = await dialogs.confirm({
+      title: `Delete all ${count} chat${count === 1 ? "" : "s"}?`,
+      message: `Every saved chat is removed from this computer${running ? ", and the running ones are stopped" : ""}. This can't be undone.`,
+      confirmLabel: "Delete all",
+      danger: true,
+    });
+    if (ok) await deleteAllChats();
   };
 
   return (
@@ -446,6 +459,16 @@ function HistoryView() {
           ))}
         </ul>
       )}
+      {chats.length > 0 ? (
+        <div className="assistant-history-footer">
+          <span>
+            {chats.length} chat{chats.length === 1 ? "" : "s"}
+          </span>
+          <button type="button" className="assistant-history-clear" onClick={() => void clearAll()}>
+            <Trash2 size={12} /> Clear all chats
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

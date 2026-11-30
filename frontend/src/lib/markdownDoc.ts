@@ -47,7 +47,7 @@ function sanitize(blocks: JsonBlock[], titleOf: TitleOf): JsonBlock[] {
   return blocks.map((block) => {
     if (block.type === "database") {
       const id = String(block.props?.databaseId ?? block.props?.pageId ?? "");
-      return { type: "paragraph", content: [{ type: "text", text: `[Database: ${titleOf(id) || "Untitled"}]`, styles: {} }], children: [] };
+      return { type: "paragraph", content: [{ type: "text", text: `[Collection: ${titleOf(id) || "Untitled"}]`, styles: {} }], children: [] };
     }
     if (block.type === "custom") {
       return { type: "paragraph", content: [{ type: "text", text: `[Custom block: ${String(block.props?.kind ?? "unknown")}]`, styles: {} }], children: [] };

@@ -23,7 +23,7 @@ export interface Mention {
 export const MENTION_KIND_LABEL: Record<MentionKind, string> = {
   page: "Page",
   folder: "Folder",
-  database: "Database",
+  database: "Collection",
   custom: "Page",
   row: "Row",
   block: "Blocks",

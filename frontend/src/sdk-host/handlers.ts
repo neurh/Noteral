@@ -5,6 +5,7 @@
  * the method's schema, with defaults filled in. They talk to the app through
  * the zustand store, the editor bridge and the Go service — never the DOM.
  */
+import { COVER_OPTIONS, normalizeCoverInput } from "../lib/covers";
 import { Clipboard } from "@wailsio/runtime";
 import { api, errorMessage } from "../lib/api";
 import type { Manifest, PageMeta } from "../lib/api";
@@ -51,7 +52,7 @@ import { paneList } from "../lib/panes";
 import { applyEdits } from "./textEdits";
 import type { TextEdit } from "./textEdits";
 import type { LayoutNode } from "../lib/panes";
-import { isHomeTab, isVirtualTab, isWebTab, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, useAppStore } from "../store";
 import { useBrowserStore } from "../browser/store";
 import type { Caller } from "./spec";
 import type {
@@ -77,7 +78,7 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
-export const SDK_VERSION = "2.3.0";
+export const SDK_VERSION = "2.3.1";
 
 /** Things only a running plugin frame can do (status items, panels, styles). */
 export interface PluginSurface {
@@ -1052,7 +1053,27 @@ export const HANDLERS: Record<string, Handler> = {
   },
   "pages.setCover": async (p) => {
     const meta = requireMeta(p.pageId);
-    await store().setPageAppearance(meta.id, meta.icon ?? "", p.cover);
+    const cover = normalizeCoverInput(p.cover);
+    if (cover === undefined) {
+      throw new Error(
+        `Can't show "${String(p.cover).slice(0, 80)}" as a cover. Use a hex color ("#4b7187"), a CSS color or gradient ` +
+          `("linear-gradient(135deg, #f6d5b8, #bf6b62)"), an http(s) image URL, an uploaded asset (/__assets/…) ` +
+          `or a built-in cover name from pages.listCovers ("Ocean wave"); "" clears it.`,
+      );
+    }
+    await store().setPageAppearance(meta.id, meta.icon ?? "", cover);
+    // The store reports failures as a toast and rolls back; tell the caller too.
+    if ((store().pages.find((item) => item.id === meta.id)?.cover ?? "") !== cover) throw new Error("The cover could not be saved.");
+    return { cover };
+  },
+  "pages.listCovers": async (p) => {
+    const kind = typeof p.kind === "string" ? p.kind : "";
+    return COVER_OPTIONS.filter((option) => !kind || option.kind === kind).map((option) => ({
+      value: option.value,
+      name: option.name,
+      kind: option.kind,
+      tags: option.tags,
+    }));
   },
   "pages.move": async (p) => {
     const meta = requireMeta(p.pageId);
@@ -1239,8 +1260,9 @@ export const HANDLERS: Record<string, Handler> = {
     paneList(store().layout).flatMap((pane) =>
       pane.tabs.map((tabId) => ({
         id: tabId,
-        title: isHomeTab(tabId) ? "Home" : isWebTab(tabId) ? useBrowserStore.getState().tab(tabId).title : displayTitle(tabId),
-        kind: isHomeTab(tabId) ? ("home" as const) : isWebTab(tabId) ? ("web" as const) : ("page" as const),
+        title: isHomeTab(tabId) ? "Home" : isGraphTab(tabId) ? "Graph" : isWebTab(tabId) ? useBrowserStore.getState().tab(tabId).title : displayTitle(tabId),
+        // The graph tab is a built-in view like Home; TabInfo.kind has no "graph" yet.
+        kind: isHomeTab(tabId) ? ("home" as const) : isGraphTab(tabId) ? ("graph" as const) : isWebTab(tabId) ? ("web" as const) : ("page" as const),
         paneId: pane.id,
         active: pane.activeTabId === tabId,
       })),

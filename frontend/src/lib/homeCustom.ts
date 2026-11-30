@@ -70,7 +70,7 @@ export const HOME_WIDGET_INFO: Record<HomeWidgetType, HomeWidgetInfo> = {
   gallery: { label: "Gallery", description: "Recent pages as covered cards.", span: 12, rows: 26, category: "pages", limit: { min: 2, max: 16 } },
   timeline: { label: "Timeline", description: "Edits grouped by day.", span: 6, rows: 30, category: "pages", limit: { min: 4, max: 30 } },
   index: { label: "All pages", description: "Every page, A to Z, with a filter.", span: 12, rows: 36, category: "pages" },
-  stats: { label: "Stats", description: "Pages, databases and this week's edits.", span: 6, rows: 12, category: "insights" },
+  stats: { label: "Stats", description: "Pages, collections and this week's edits.", span: 6, rows: 12, category: "insights" },
   activity: { label: "Activity", description: "Your edits as a heatmap.", span: 6, rows: 17, category: "insights" },
   calendar: { label: "Calendar", description: "This month, with the days you wrote.", span: 4, rows: 27, category: "insights" },
   countdown: { label: "Countdown", description: "Days until a date that matters.", span: 4, rows: 14, category: "personal" },

@@ -17,6 +17,7 @@ import {
   BUILTIN_SIDEBAR_TAB_INFO,
   BUILTIN_STATUS_WIDGETS,
   LIMITS,
+  LOCAL_ID,
   TYPE_ID,
   contributions,
   MENU_SLOTS,
@@ -26,12 +27,13 @@ import {
   normalizeNodeType,
   normalizeOverlay,
   normalizePropertyType,
+  normalizeRailItem,
   normalizeSettingField,
   normalizeSidebarTab,
   normalizeStatusWidget,
   upsert,
 } from "../lib/contributions";
-import type { ContributionOwner, ContributionSet, NodeTypeDef, OverlayContribution, PropertyTypeContribution } from "../lib/contributions";
+import type { ContributionOwner, ContributionSet, NodeTypeDef, RailItemDef, OverlayContribution, PropertyTypeContribution } from "../lib/contributions";
 import {
   BUILTIN_SIDEBAR_TABS,
   COMPONENTS,
@@ -42,13 +44,15 @@ import {
   lookOf,
 } from "../lib/customizations";
 import type { Customizations, Layer, Look } from "../lib/customizations";
-import { effectiveStatusBar } from "../lib/customizations";
+import { effectiveRail, effectiveStatusBar } from "../lib/customizations";
+import { BUILTIN_RAIL_ITEMS, RAIL_LOCKED_KEY, isRailGroup, mergeRailLayout, normalizeRailItemLayout, normalizeRailLayout, railPlacePatch, railSlots, resolveRail } from "../lib/railLayout";
+import type { RailItemLayout, RailLayout } from "../lib/railLayout";
 import { isStatusItemHidden, mergeStatusBar, normalizeStatusBar, normalizeStatusItem, normalizeStatusWidth } from "../lib/statusLayout";
 import type { StatusBarLayout, StatusItemLayout } from "../lib/statusLayout";
 import { devlog } from "../lib/devlog";
 import { pluginConfigure } from "../lib/pluginConfigure";
 import { dialogs } from "../lib/dialogs";
-import { activateSidebarTab, availableTabs, moveSidebarTab, resolveSidebar, setSidebarGroups } from "../lib/sidebarLayout";
+import { activateSidebarTab, availableTabs, hiddenSidebarTabs, moveSidebarTab, resolveSidebar, setSidebarGroups } from "../lib/sidebarLayout";
 import { viewHub } from "../lib/viewFrame";
 import { pluginRuntime } from "../plugins/runtime";
 import { loadOptions } from "../lib/pluginOptions";
@@ -73,6 +77,8 @@ import type {
   SidebarTabInfo,
   StatusWidgetInfo,
   StatusBarLayoutInfo,
+  RailItemInfo,
+  RailLayoutInfo,
 } from "./types";
 import { SDK_VERSION } from "./handlers";
 
@@ -364,6 +370,7 @@ function sidebarInfo(): SidebarInfo {
     open: settings.rightOpen,
     width: settings.rightWidth,
     groups: resolveSidebar(customizations.get().sidebar, sidebarKeys()).map((group) => ({ tabs: group.tabs, active: group.active, size: group.size })),
+    hidden: hiddenSidebarTabs(customizations.get().sidebar, sidebarKeys()),
     tabs: sidebarTabInfos(),
   };
 }
@@ -387,8 +394,9 @@ function resolveTabKey(ref: string, ctx: CallContext): string {
 
 function showTab(key: string, split: boolean) {
   const keys = sidebarKeys();
-  if (split) moveSidebarTab(key, -1, undefined, keys);
+  // Showing it first also brings it back from the left sidebar or from hidden.
   activateSidebarTab(key, keys);
+  if (split) moveSidebarTab(key, -1, undefined, keys);
   const state = store();
   if (!state.settings.rightOpen) state.updateSettings({ rightOpen: true });
   state.setRightTab(key);
@@ -598,6 +606,190 @@ const STATUS_HANDLERS: Record<string, Handler> = {
       set.statusWidgets = set.statusWidgets.filter((widget) => widget.id !== p.id);
     });
     if (!found) throw new Error(`No status widget "${p.id}" here. statusBar.list shows every widget and its owner.`);
+  },
+};
+
+// ── rail ──────────────────────────────────────────────────────────────────
+
+function railSlotsNow() {
+  return railSlots(contributions.current().railItems);
+}
+
+function railInfos(): RailItemInfo[] {
+  const resolved = resolveRail(railSlotsNow(), effectiveRail(customizations.get()));
+  const info = (slot: ReturnType<typeof railSlotsNow>[number], index: number, hidden: boolean): RailItemInfo => {
+    const item = slot.item;
+    return {
+      key: slot.key,
+      id: slot.builtin ?? item?.id ?? slot.key,
+      title: slot.title,
+      icon: slot.icon,
+      group: slot.group,
+      order: slot.order,
+      index: hidden ? -1 : index,
+      hidden,
+      builtin: Boolean(slot.builtin),
+      hideable: slot.key !== RAIL_LOCKED_KEY,
+      ...(item
+        ? {
+            owner: ownerInfo(item.owner),
+            ...(item.command ? { command: item.command } : {}),
+            ...(item.tab ? { tab: item.tab } : {}),
+            ...(item.popup ? { popup: true } : {}),
+            ...(item.badge ? { badge: item.badge } : {}),
+            ...(item.tooltip ? { tooltip: item.tooltip } : {}),
+            ...(item.active ? { active: true } : {}),
+          }
+        : {}),
+    };
+  };
+  return [
+    ...resolved.top.map((slot, i) => info(slot, i, false)),
+    ...resolved.bottom.map((slot, i) => info(slot, i, false)),
+    ...resolved.hidden.map((slot) => info(slot, -1, true)),
+  ];
+}
+
+function railLayoutInfo(): RailLayoutInfo {
+  return { items: effectiveRail(customizations.get())?.items ?? {}, buttons: railInfos() };
+}
+
+/** Keys as given ("graph", "builtin:graph", own button id, full key) → layout keys. */
+function railLayoutKey(key: string, ctx: CallContext): string {
+  const known = railSlotsNow().map((slot) => slot.key);
+  if (known.includes(key)) return key;
+  if (known.includes(`builtin:${key}`)) return `builtin:${key}`;
+  if (ctx.caller === "plugin" && ctx.pluginId && !ctx.pluginId.includes(":")) {
+    const own = keyOf({ kind: "plugin", id: ctx.pluginId }, key);
+    if (known.includes(own)) return own;
+  }
+  const layer = viewLayerId(ctx);
+  if (layer && known.includes(keyOf({ kind: "layer", id: layer }, key))) return keyOf({ kind: "layer", id: layer }, key);
+  const matches = known.filter((item) => item.endsWith(`:${key}`));
+  if (matches.length === 1) return matches[0];
+  if (/^(plugin|layer):[A-Za-z0-9:._-]{1,190}$/.test(key)) return key; // a button that isn't running yet
+  throw new Error(`No rail button "${key}". rail.list shows every key (built-ins: ${BUILTIN_RAIL_ITEMS.map((item) => `builtin:${item.id}`).join(", ")}).`);
+}
+
+/** Validated layout fields for one item ({ hidden, group, order }). */
+function railItemPatch(key: string, value: unknown): RailItemLayout {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`rail layout for "${key}" must be an object like { group: "bottom", order: 15, hidden: false }.`);
+  const raw = value as Params;
+  if (raw.group !== undefined && !isRailGroup(raw.group)) throw new Error(`group is "top" or "bottom" (got ${JSON.stringify(raw.group)}).`);
+  if (raw.order !== undefined && (typeof raw.order !== "number" || !Number.isFinite(raw.order))) throw new Error("order is a number (lower comes first; built-ins use 10, 20, 30).");
+  if (raw.hidden !== undefined && typeof raw.hidden !== "boolean") throw new Error("hidden is true or false.");
+  if (raw.hidden === true && key === RAIL_LOCKED_KEY) throw new Error("Settings can't be hidden: it is how the user gets back to every other layout. Move it instead.");
+  return normalizeRailItemLayout({ hidden: raw.hidden, group: raw.group, order: raw.order }) ?? {};
+}
+
+async function editRailLayout(ctx: CallContext, layer: unknown, change: (current: RailLayout | undefined) => RailLayout | undefined): Promise<RailLayoutInfo> {
+  const target = appearanceTarget(ctx, layer);
+  await editCustomizations((draft) => {
+    const holder: { rail?: RailLayout } = target ? layerFor(draft, target) : draft;
+    const next = normalizeRailLayout(change(holder.rail));
+    if (next) holder.rail = next;
+    else delete holder.rail;
+  });
+  return railLayoutInfo();
+}
+
+function railItemOrThrow(p: Params): RailItemDef {
+  const def = normalizeRailItem(p);
+  if (!def) {
+    if (typeof p.id !== "string" || !LOCAL_ID.test(p.id)) throw new Error("Rail button ids are letters, digits, dots, dashes and underscores (max 64), starting with a letter or digit.");
+    if (typeof p.title !== "string" || !p.title.trim()) throw new Error("A rail button needs a title (shown as its tooltip and in the Customize rail list).");
+    throw new Error("A rail button needs an icon: an emoji or an icon name from ICON_NAMES.");
+  }
+  if (p.group !== undefined && !isRailGroup(p.group)) throw new Error(`group is "top" or "bottom" (got ${JSON.stringify(p.group)}).`);
+  if (!def.command && !def.popup && !def.tab) throw new Error("A rail button needs something to do on click: a command, a popup or a sidebar tab.");
+  return def;
+}
+
+function railItemInfo(key: string): RailItemInfo | undefined {
+  return railInfos().find((info) => info.key === key);
+}
+
+const RAIL_HANDLERS: Record<string, Handler> = {
+  "rail.list": () => railInfos(),
+  "rail.getLayout": () => railLayoutInfo(),
+  "rail.configure": (p, ctx) => {
+    const patch: RailLayout = { items: {} };
+    if (p.items !== undefined) {
+      if (!p.items || typeof p.items !== "object" || Array.isArray(p.items)) throw new Error("items maps button keys to { group, order, hidden }.");
+      for (const [key, value] of Object.entries(p.items as Record<string, unknown>)) {
+        const resolved = railLayoutKey(key, ctx);
+        patch.items![resolved] = { ...patch.items![resolved], ...railItemPatch(resolved, value) };
+      }
+    }
+    if (p.reset !== true && !Object.keys(patch.items!).length) throw new Error("Pass items to change, or reset: true to restore the default rail.");
+    return editRailLayout(ctx, p.layer, (current) => mergeRailLayout(p.reset === true ? undefined : current, patch));
+  },
+  "rail.setItemLayout": (p, ctx) => {
+    const key = railLayoutKey(String(p.key ?? ""), ctx);
+    const item = railItemPatch(key, { hidden: p.hidden, group: p.group, order: p.order });
+    if (p.index !== undefined && p.order !== undefined) throw new Error("Pass index or order, not both.");
+    if (p.index !== undefined) {
+      if (typeof p.index !== "number" || !Number.isInteger(p.index) || p.index < 0) throw new Error("index is a position in the group, 0 = first.");
+      const place = railPlacePatch(railSlotsNow(), effectiveRail(customizations.get()), key, { group: item.group, index: p.index });
+      if (!place) throw new Error(`No rail button "${key}" is showing yet; add it with rail.setItem first.`);
+      const merged = mergeRailLayout(place, { items: { [key]: item } });
+      return editRailLayout(ctx, p.layer, (current) => mergeRailLayout(current, merged));
+    }
+    if (!Object.keys(item).length) throw new Error("Pass group, order, index or hidden.");
+    return editRailLayout(ctx, p.layer, (current) => mergeRailLayout(current, { items: { [key]: item } }));
+  },
+  "rail.setItem": async (p, ctx) => {
+    const def = railItemOrThrow(p);
+    const target = contributionTarget(ctx, p.layer);
+    await editSet(target, ctx, (set) => {
+      set.railItems = upsert(set.railItems ?? [], def, (item) => item.id, LIMITS.railItems, "rail buttons");
+    });
+    const key = keyOf(ownerOf(target), def.id);
+    return (
+      railItemInfo(key) ?? {
+        key,
+        id: def.id,
+        title: def.title,
+        icon: def.icon,
+        group: def.group,
+        order: def.order,
+        index: -1,
+        hidden: false,
+        builtin: false,
+        hideable: true,
+        owner: ownerInfo(ownerOf(target)),
+      }
+    );
+  },
+  /** Change some fields of a button without resending it (badges, active state). null removes a field. */
+  "rail.updateItem": async (p, ctx) => {
+    const target = contributionTarget(ctx, p.layer);
+    await editSet(target, ctx, (set) => {
+      const items = set.railItems ?? [];
+      const current = items.find((item) => item.id === p.id);
+      if (!current) throw new Error(`No rail button "${p.id}" here. Create it with rail.setItem first.`);
+      const merged: Record<string, unknown> = { ...current };
+      for (const [name, value] of Object.entries(p)) {
+        if (name === "id" || name === "layer") continue;
+        if (value === null) {
+          if (name === "title" || name === "icon") throw new Error(`${name} can't be removed; pass a new one.`);
+          delete merged[name];
+        } else merged[name] = value;
+      }
+      const def = railItemOrThrow(merged as Params);
+      set.railItems = items.map((item) => (item.id === def.id ? def : item));
+    });
+    return { key: keyOf(ownerOf(target), String(p.id)), updated: true };
+  },
+  "rail.removeItem": async (p, ctx) => {
+    const target = contributionTarget(ctx, p.layer);
+    let found = false;
+    await editSet(target, ctx, (set) => {
+      const items = set.railItems ?? [];
+      found = items.some((item) => item.id === p.id);
+      set.railItems = items.filter((item) => item.id !== p.id);
+    });
+    if (!found) throw new Error(`No rail button "${p.id}" here. rail.list shows every button and its owner; built-in buttons can be hidden with rail.setItemLayout but not removed.`);
   },
 };
 
@@ -1067,6 +1259,7 @@ export const UI_HANDLERS: Record<string, Handler> = {
   ...ASK_HANDLERS,
   ...SIDEBAR_HANDLERS,
   ...STATUS_HANDLERS,
+  ...RAIL_HANDLERS,
   ...MENU_HANDLERS,
   ...BLOCK_HANDLERS,
   ...VIEW_HANDLERS,

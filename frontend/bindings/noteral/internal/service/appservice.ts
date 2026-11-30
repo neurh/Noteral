@@ -63,6 +63,13 @@ export function CheckPluginUpdates(): $CancellablePromise<plugins$0.Update[] | n
 }
 
 /**
+ * ClearPluginStorage removes the keys in a scope that start with prefix.
+ */
+export function ClearPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<number> {
+    return $Call.ByID(1649542965, id, scope, prefix);
+}
+
+/**
  * CreateItem creates a page, folder or database. Title and data may be empty.
  */
 export function CreateItem(workspaceID: string, parentID: string, kind: string, title: string, data: string): $CancellablePromise<store$0.PageDocument> {
@@ -102,6 +109,13 @@ export function DeletePage(workspaceID: string, pageID: string): $CancellablePro
 
 export function DeletePagePermanently(workspaceID: string, pageID: string): $CancellablePromise<store$0.WorkspaceSnapshot> {
     return $Call.ByID(3455235351, workspaceID, pageID);
+}
+
+/**
+ * DeletePluginStorage removes one key.
+ */
+export function DeletePluginStorage(id: string, scope: string, key: string): $CancellablePromise<void> {
+    return $Call.ByID(3891214115, id, scope, key);
 }
 
 export function DuplicatePage(workspaceID: string, pageID: string): $CancellablePromise<$models.DuplicateResult> {
@@ -187,6 +201,14 @@ export function GetFavorites(workspaceID: string): $CancellablePromise<string[] 
     return $Call.ByID(2358398791, workspaceID);
 }
 
+/**
+ * GetLinkGraph returns every page-to-page link in the workspace, for the
+ * graph view.
+ */
+export function GetLinkGraph(workspaceID: string): $CancellablePromise<store$0.LinkGraph> {
+    return $Call.ByID(2013232354, workspaceID);
+}
+
 export function GetPageTitles(workspaceID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(2452024722, workspaceID);
 }
@@ -208,6 +230,21 @@ export function GetPluginSettings(id: string): $CancellablePromise<{ [_ in strin
 
 export function GetPluginSource(id: string): $CancellablePromise<$models.PluginSource> {
     return $Call.ByID(480527344, id);
+}
+
+/**
+ * GetPluginStorage returns the raw JSON a plugin stored under key ("" if none).
+ * scope is "" for global storage or a workspace id.
+ */
+export function GetPluginStorage(id: string, scope: string, key: string): $CancellablePromise<string> {
+    return $Call.ByID(1021693390, id, scope, key);
+}
+
+/**
+ * GetPluginStorageUsage totals a plugin's storage across scopes.
+ */
+export function GetPluginStorageUsage(id: string): $CancellablePromise<plugins$0.StorageUsage> {
+    return $Call.ByID(1482840073, id);
 }
 
 export function GetRecent(workspaceID: string): $CancellablePromise<store$0.PageMeta[] | null> {
@@ -269,6 +306,13 @@ export function ListPluginCatalog(): $CancellablePromise<plugins$0.CatalogEntry[
     return $Call.ByID(1234012736);
 }
 
+/**
+ * ListPluginStorage lists a plugin's keys in a scope that start with prefix.
+ */
+export function ListPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<plugins$0.StorageEntry[] | null> {
+    return $Call.ByID(2279827454, id, scope, prefix);
+}
+
 export function ListPlugins(): $CancellablePromise<plugins$0.Info[] | null> {
     return $Call.ByID(1643609738);
 }
@@ -307,6 +351,13 @@ export function PickPluginBundle(): $CancellablePromise<$models.PickedPlugin> {
  */
 export function PluginHTTP(pluginID: string, req: web$0.Request): $CancellablePromise<web$0.Response> {
     return $Call.ByID(792729953, pluginID, req);
+}
+
+/**
+ * ReadPluginFile returns a file from a plugin's installed bundle as text or base64.
+ */
+export function ReadPluginFile(id: string, path: string, encoding: string): $CancellablePromise<string> {
+    return $Call.ByID(3461194463, id, path, encoding);
 }
 
 export function RenamePage(workspaceID: string, pageID: string, title: string): $CancellablePromise<store$0.PageMeta> {
@@ -402,6 +453,13 @@ export function SetPageData(workspaceID: string, pageID: string, data: string): 
 }
 
 /**
+ * SetPluginStorage stores raw JSON under key; "" or null deletes it.
+ */
+export function SetPluginStorage(id: string, scope: string, key: string, value: string): $CancellablePromise<void> {
+    return $Call.ByID(3802978786, id, scope, key, value);
+}
+
+/**
  * StartAIStream begins a streaming completion. Chunks arrive as "ai:stream"
  * events and completion as one "ai:done" event, both keyed by requestID.
  */
@@ -444,54 +502,4 @@ export function WebFetch(rawURL: string, maxChars: number): $CancellablePromise<
  */
 export function WebSearch(query: string, limit: number): $CancellablePromise<web$0.SearchResponse> {
     return $Call.ByID(570042044, query, limit);
-}
-
-/**
- * ClearPluginStorage removes the keys in a scope that start with prefix.
- */
-export function ClearPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<number> {
-    return $Call.ByID(1649542965, id, scope, prefix);
-}
-
-/**
- * DeletePluginStorage removes one key.
- */
-export function DeletePluginStorage(id: string, scope: string, key: string): $CancellablePromise<void> {
-    return $Call.ByID(3891214115, id, scope, key);
-}
-
-/**
- * GetPluginStorage returns the raw JSON a plugin stored under key ("" if none).
- * scope is "" for global storage or a workspace id.
- */
-export function GetPluginStorage(id: string, scope: string, key: string): $CancellablePromise<string> {
-    return $Call.ByID(1021693390, id, scope, key);
-}
-
-/**
- * GetPluginStorageUsage totals a plugin's storage across scopes.
- */
-export function GetPluginStorageUsage(id: string): $CancellablePromise<plugins$0.StorageUsage> {
-    return $Call.ByID(1482840073, id);
-}
-
-/**
- * ListPluginStorage lists a plugin's keys in a scope that start with prefix.
- */
-export function ListPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<plugins$0.StorageEntry[] | null> {
-    return $Call.ByID(2279827454, id, scope, prefix);
-}
-
-/**
- * SetPluginStorage stores raw JSON under key; "" or null deletes it.
- */
-export function SetPluginStorage(id: string, scope: string, key: string, value: string): $CancellablePromise<void> {
-    return $Call.ByID(3802978786, id, scope, key, value);
-}
-
-/**
- * ReadPluginFile returns a file from a plugin's installed bundle as text or base64.
- */
-export function ReadPluginFile(id: string, path: string, encoding: string): $CancellablePromise<string> {
-    return $Call.ByID(3461194463, id, path, encoding);
 }

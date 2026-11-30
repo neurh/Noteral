@@ -30,7 +30,7 @@ export function RowPropertiesSection({ databaseId, rowId }: { databaseId: string
       db={db}
       row={row}
       source={
-        <button type="button" className="props-source" onClick={() => void selectPage(databaseId)} title="Open database">
+        <button type="button" className="props-source" onClick={() => void selectPage(databaseId)} title="Open collection">
           <PageIcon value={db.meta.icon} size={13} fallback={<Table2 size={13} />} />
           <span>{db.meta.title || "Untitled"}</span>
           <ChevronRight size={12} />

@@ -135,7 +135,7 @@ export function GalleryHome() {
   const filters: { id: GalleryFilter; label: string }[] = [
     { id: "all", label: "All" },
     { id: "pages", label: "Pages" },
-    { id: "databases", label: "Databases" },
+    { id: "databases", label: "Collections" },
     { id: "favorites", label: "Favorites" },
   ];
   return (
@@ -253,7 +253,7 @@ export function LaunchpadHome({ active }: { active: boolean }) {
           <FilePlus2 size={13} /> New page
         </button>
         <button type="button" className="home-chip" onClick={() => void createItem("database")}>
-          <Database size={13} /> New database
+          <Database size={13} /> New collection
         </button>
         <span className="home-launch-hint">
           <kbd>{modKey} K</kbd> searches inside pages

@@ -3,6 +3,7 @@ import { api, errorMessage, list } from "./lib/api";
 import type { AppSettings, Bootstrap, Info, PageDocument, PageMeta, Workspace, WorkspaceSnapshot } from "./lib/api";
 import { editorBridge, type OutlineItem } from "./lib/editorBridge";
 import { sameOutline } from "./lib/docStats";
+import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
 import {
@@ -31,8 +32,9 @@ import {
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | null;
-export type LeftTab = "tree" | "favorites" | "recent" | "trash";
-/** A built-in sidebar tab ("outline", "backlinks", "info", "assistant") or a contribution key. */
+/** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
+export type LeftTab = string;
+/** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
 export type RightTab = string;
 
 /** "custom" nodes get their look and behaviour from a node type (plugin or layer). */
@@ -138,7 +140,11 @@ interface AppState {
   liveWordCount: number;
   liveBlockCount: number;
   leftTab: LeftTab;
+  /** Bumps on every setLeftTab, so asking for the same tab again (e.g. a hidden one) still lands. */
+  leftTabSeq: number;
   rightTab: RightTab;
+  /** Bumps on every setRightTab, so asking for the same tab again (e.g. a hidden one) still lands. */
+  rightTabSeq: number;
   overlay: Overlay;
   plugins: Info[];
   pluginRevision: number;
@@ -156,6 +162,8 @@ interface AppState {
   openHomeTab: (settings?: Partial<HomeTabSettings>, paneId?: string) => void;
   /** Open an empty browser tab and return its id (the browser store fills it in). */
   openWebTab: (paneId?: string) => string;
+  /** Focus the graph tab, opening it in the focused pane (or `paneId`) when it is not open anywhere. */
+  openGraphTab: (paneId?: string) => void;
   updateHomeTab: (tabId: string, patch: Partial<HomeTabSettings>) => void;
   /** Adds a custom view (a copy of `layout`, or the default) and returns its id. */
   createHomeView: (layout?: HomeCustomLayout, name?: string) => string;
@@ -246,9 +254,11 @@ export function isWebTab(tabId: string): boolean {
   return tabId.startsWith(WEB_TAB_PREFIX);
 }
 
-/** A tab that shows something other than a page: Home or the browser. */
+export { GRAPH_TAB_ID, isGraphTab };
+
+/** A tab that shows something other than a page: Home, the browser or the graph. */
 export function isVirtualTab(tabId: string): boolean {
-  return isHomeTab(tabId) || isWebTab(tabId);
+  return isHomeTab(tabId) || isWebTab(tabId) || isGraphTab(tabId);
 }
 
 export function createWebTabId(): string {
@@ -567,7 +577,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   liveWordCount: 0,
   liveBlockCount: 0,
   leftTab: "tree",
+  leftTabSeq: 0,
   rightTab: "outline",
+  rightTabSeq: 0,
   overlay: null,
   plugins: [],
   pluginRevision: 0,
@@ -847,6 +859,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     scheduleTabs(get);
     return tabId;
+  },
+
+  openGraphTab: (paneId) => {
+    if (paneOfTab(get().layout, GRAPH_TAB_ID)) {
+      get().selectTab(GRAPH_TAB_ID);
+      return;
+    }
+    set((state) => {
+      const layout = addTabToPane(state.layout, paneId ?? state.focusedPaneId, GRAPH_TAB_ID);
+      const pane = paneOfTab(layout, GRAPH_TAB_ID);
+      return {
+        ...layoutPatch(state, layout, pane?.id),
+        outline: [],
+        backlinks: [],
+        liveWordCount: 0,
+        liveBlockCount: 0,
+      };
+    });
+    scheduleTabs(get);
   },
 
   updateHomeTab: (tabId, patch) => {
@@ -1639,8 +1670,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().updateSettings({ theme });
   },
 
-  setLeftTab: (leftTab) => set({ leftTab }),
-  setRightTab: (rightTab) => set({ rightTab }),
+  setLeftTab: (leftTab) => set((state) => ({ leftTab, leftTabSeq: state.leftTabSeq + 1 })),
+  setRightTab: (rightTab) => set((state) => ({ rightTab, rightTabSeq: state.rightTabSeq + 1 })),
   setOverlay: (overlay) => set({ overlay }),
 
   loadPlugins: async () => {

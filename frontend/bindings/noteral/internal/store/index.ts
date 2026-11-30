@@ -6,6 +6,8 @@ export type {
     HomeASCII,
     HomeGradient,
     HomeTabSettings,
+    LinkEdge,
+    LinkGraph,
     NewItem,
     PageDocument,
     PageMeta,

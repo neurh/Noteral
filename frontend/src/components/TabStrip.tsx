@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Columns2,
   House,
+  Waypoints,
   Maximize2,
   Minimize2,
   Plus,
@@ -24,7 +25,7 @@ import {
   writeTabDrag,
 } from "../lib/dragTab";
 import { paneList, type PaneNode } from "../lib/panes";
-import { isHomeTab, isVirtualTab, isWebTab, kindOf, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, kindOf, useAppStore } from "../store";
 import { useBrowserStore } from "../browser/store";
 import { WebTabIcon } from "../browser/WebTabIcon";
 import { PageIcon } from "./PageIcon";
@@ -213,6 +214,7 @@ export function TabStrip({ pane }: TabStripProps) {
         return (settings ? HOME_TEMPLATE_LABELS[settings.template] : "") || "Home";
       }
       if (isWebTab(tabId)) return webTabs[tabId]?.title || "New tab";
+      if (isGraphTab(tabId)) return "Graph";
       return pages.find((page) => page.id === tabId)?.title || "Untitled";
     },
     [homeTabs, pages, webTabs],
@@ -364,6 +366,8 @@ export function TabStrip({ pane }: TabStripProps) {
               >
                 {home ? (
                   <House size={13} className="tab-home-icon" />
+                ) : isGraphTab(tabId) ? (
+                  <Waypoints size={13} className="tab-home-icon" />
                 ) : isWebTab(tabId) ? (
                   <WebTabIcon tabId={tabId} />
                 ) : (
@@ -526,6 +530,8 @@ export function TabStrip({ pane }: TabStripProps) {
                           >
                             {home ? (
                               <House size={13} className="tab-home-icon" />
+                            ) : isGraphTab(tabId) ? (
+                              <Waypoints size={13} className="tab-home-icon" />
                             ) : isWebTab(tabId) ? (
                               <WebTabIcon tabId={tabId} />
                             ) : (
@@ -559,7 +565,7 @@ export function TabStrip({ pane }: TabStripProps) {
                         menu: "tab",
                         tabKey: pane.activeTabId,
                         pageId: pane.activeTabId && !isVirtualTab(pane.activeTabId) ? pane.activeTabId : undefined,
-                        kind: pane.activeTabId && !isVirtualTab(pane.activeTabId) ? kindOf(pageById.get(pane.activeTabId)) : isWebTab(pane.activeTabId) ? "web" : "home",
+                        kind: pane.activeTabId && !isVirtualTab(pane.activeTabId) ? kindOf(pageById.get(pane.activeTabId)) : isWebTab(pane.activeTabId) ? "web" : isGraphTab(pane.activeTabId) ? "graph" : "home",
                       }}
                       onDone={() => setMenuOpen(false)}
                     />

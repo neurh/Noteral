@@ -1,9 +1,11 @@
+import { BlockInsertButton } from "./BlockInsertButton";
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { useAppStore } from "../store";
 import { useEffect, useMemo } from "react";
 import type { Block } from "@blocknote/core";
 import { SideMenuExtension } from "@blocknote/core/extensions";
 import {
+  DragHandleButton,
   DragHandleMenu,
   SideMenu,
   SideMenuController,
@@ -29,7 +31,7 @@ import {
   turnBlocksInto,
   type ColorKind,
 } from "../lib/blockActions";
-import { isBlockSelection, selectBlocks, selectedBlockIds } from "../lib/blockSelection";
+import { selectBlocks, selectedBlockIds } from "../lib/blockSelection";
 
 type AnyBlock = Block<any, any, any>;
 
@@ -45,7 +47,12 @@ function colorName(color: string) {
 
 /** The block side menu with Noteral's drag-handle menu. */
 export function NoteralSideMenu(props: SideMenuProps) {
-  return <SideMenu {...props} dragHandleMenu={BlockHandleMenu} />;
+  return (
+    <SideMenu {...props} dragHandleMenu={BlockHandleMenu}>
+      <BlockInsertButton />
+      <DragHandleButton {...props} dragHandleMenu={BlockHandleMenu} />
+    </SideMenu>
+  );
 }
 
 type FloatingMiddleware = Exclude<NonNullable<NonNullable<FloatingUIOptions["useFloatingOptions"]>["middleware"]>[number], false | null | undefined>;
@@ -284,9 +291,11 @@ function SelectWhileOpen({ blockId }: { blockId: string }) {
       // The menu took focus; hand it back so the selection's keys keep working,
       // unless the click that closed the menu went somewhere else.
       requestAnimationFrame(() => {
+        // Focus lands on the body, or back on the handle, once the menu closes.
+        // Either way keys like Ctrl+Z would go nowhere, so the editor takes it.
         const active = document.activeElement;
-        const lost = !active || active === document.body;
-        if (lost && !editor.prosemirrorView.isDestroyed && isBlockSelection(editor.prosemirrorView.state.selection)) {
+        const lost = !active || active === document.body || !!active.closest(".bn-side-menu, .side-menu, [role='menu']");
+        if (lost && !editor.prosemirrorView.isDestroyed) {
           editor.prosemirrorView.focus();
         }
       });
@@ -345,7 +354,7 @@ function isItemFor(item: { type: string; props?: Record<string, unknown> }, bloc
 }
 
 function typeName(block: AnyBlock) {
-  if (block.type === "database") return "Database";
+  if (block.type === "database") return "Collection";
   const spaced = block.type.replace(/([A-Z])/g, " $1");
   return spaced[0].toUpperCase() + spaced.slice(1).toLowerCase();
 }

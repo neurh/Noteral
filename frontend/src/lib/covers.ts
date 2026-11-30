@@ -243,6 +243,11 @@ export function coverStyle(value: string): Record<string, string> | undefined {
         }
       : undefined;
   }
+  if (base.startsWith("css:")) {
+    const paint = safeCssPaint(base.slice(4));
+    if (!paint) return undefined;
+    return GRADIENT_FUNCTION.test(paint) ? { backgroundImage: paint, backgroundSize: "cover" } : { backgroundColor: paint };
+  }
   if (base.startsWith("upload:") || base.startsWith("link:")) {
     const src = base.startsWith("link:") ? safeImageLink(base.slice(5)) : safeUploadSrc(base.slice(7));
     if (!src) return undefined;
@@ -263,6 +268,89 @@ export function coverName(value: string): string {
   if (base.startsWith("color:") && coverColor(base)) return "Custom color";
   const catalog = findCover(base);
   if (catalog) return catalog.name;
+  if (base.startsWith("css:")) return safeCssPaint(base.slice(4)) ? (GRADIENT_FUNCTION.test(base.slice(4).trim()) ? "Custom gradient" : "Custom color") : "Cover";
   if (base.startsWith("link:")) return safeImageLink(base.slice(5)) ? "Linked image" : "Cover";
   return safeUploadSrc(base.slice(7)) ? "Uploaded image" : "Cover";
+}
+
+const GRADIENT_FUNCTION = /^(repeating-)?(linear|radial|conic)-gradient\(/i;
+const COLOR_FUNCTION = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|var)\(/i;
+const MAX_CSS_PAINT = 1200;
+
+/**
+ * A CSS color or gradient that is safe to put in a style: no url(), nothing
+ * that could end the declaration, and (in a browser) one the engine accepts.
+ */
+export function safeCssPaint(input: string): string | undefined {
+  const value = typeof input === "string" ? input.trim() : "";
+  if (!value || value.length > MAX_CSS_PAINT) return undefined;
+  if (/[;{}<>"'\\]|url\s*\(|expression\s*\(|image(-set)?\s*\(|element\s*\(|\/\*/i.test(value)) return undefined;
+  const gradient = GRADIENT_FUNCTION.test(value);
+  if (!gradient && !COLOR_FUNCTION.test(value) && !/^#[0-9a-f]{3,8}$/i.test(value) && !/^[a-z]{3,30}$/i.test(value)) return undefined;
+  const supports = typeof CSS !== "undefined" && typeof CSS.supports === "function" ? CSS.supports.bind(CSS) : undefined;
+  if (supports && !supports(gradient ? "background-image" : "background-color", value)) return undefined;
+  return value;
+}
+
+function slug(text: string): string {
+  return text.trim().toLowerCase().replace(/\W+/g, "-").replace(/^-|-$/g, "");
+}
+
+/** Matches a built-in cover by its value, id, name or slug ("Ocean wave", "image-ocean-wave", "ocean-wave"). */
+export function findCoverByName(input: string): CoverOption | undefined {
+  const wanted = slug(input.replace(/^(color|gradient|image):/i, ""));
+  if (!wanted) return undefined;
+  return (
+    COVER_OPTIONS.find((option) => option.value === input.trim()) ??
+    COVER_OPTIONS.find((option) => option.id === wanted || slug(option.name) === wanted) ??
+    COVER_OPTIONS.find((option) => option.id === `image-${wanted}` || option.id === `gradient-${wanted}` || option.id === `color-${wanted}`)
+  );
+}
+
+/**
+ * Turns what a person or plugin might pass as a cover into the stored value,
+ * or undefined when it can't be shown. Accepts stored values as they are,
+ * built-in cover names, hex colors, CSS colors and gradients, image links
+ * (plain or as `url(…)`) and uploaded assets. "" clears the cover.
+ */
+export function normalizeCoverInput(input: string): string | undefined {
+  const raw = typeof input === "string" ? input.trim() : "";
+  if (!raw) return "";
+  if (coverStyle(raw)) return raw;
+  const catalog = findCoverByName(raw);
+  if (catalog) return catalog.value;
+  const short = /^#([0-9a-f]{3})$/i.exec(raw);
+  if (short) return `color:#${short[1].split("").map((c) => c + c).join("").toLowerCase()}`;
+  if (COLOR_VALUE.test(raw)) return `color:${raw.toLowerCase()}`;
+  const wrapped = /^url\(\s*(["']?)(.+?)\1\s*\)$/i.exec(raw);
+  const link = wrapped ? wrapped[2] : raw;
+  if (link.startsWith("/__assets/")) return safeUploadSrc(link) ? `upload:${link}` : undefined;
+  if (/^https?:\/\//i.test(link)) return linkValue(link);
+  if (!wrapped && safeCssPaint(raw)) return `css:${raw}`;
+  return undefined;
+}
+
+/**
+ * Where a cover's background-position goes when the pointer moves (dx, dy) px from where a
+ * drag started. With `background-size: cover` only the overflowing axis can move, and one
+ * percent is one percent of that overflow, so the image tracks the pointer 1:1 and moves the
+ * same way the pointer does. Without the image's size it falls back to the box size.
+ */
+export function dragCoverPosition(
+  start: CoverPosition,
+  dx: number,
+  dy: number,
+  box: { width: number; height: number },
+  image?: { width: number; height: number },
+): CoverPosition {
+  let overflowX = box.width;
+  let overflowY = box.height;
+  if (image && image.width > 0 && image.height > 0 && box.width > 0 && box.height > 0) {
+    const scale = Math.max(box.width / image.width, box.height / image.height);
+    overflowX = image.width * scale - box.width;
+    overflowY = image.height * scale - box.height;
+  }
+  const move = (base: number, delta: number, overflow: number) =>
+    overflow < 0.5 ? base : clamp(base - (delta / overflow) * 100, 0, 100);
+  return { x: move(start.x, dx, overflowX), y: move(start.y, dy, overflowY) };
 }

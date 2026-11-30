@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Check,
   Copy,
@@ -15,12 +15,12 @@ import {
   Puzzle,
   RotateCcw,
   Sun,
-  Type,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { defaultSettings, useAppStore } from "../store";
 import { BrowserSettings } from "../browser/BrowserSettings";
 import { Modal } from "./Modal";
+import { RailCustomizer, RailResetButton } from "./RailCustomizer";
 
 const themes = [
   { id: "light", label: "Light", icon: Sun },
@@ -30,7 +30,6 @@ const themes = [
 
 const sections = [
   { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "editor", label: "Editor", icon: Type },
   { id: "browser", label: "Browser", icon: Globe },
   { id: "data", label: "Data", icon: HardDrive },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
@@ -48,12 +47,6 @@ export function openSettings(section?: SectionId) {
   useAppStore.getState().setOverlay("settings");
 }
 
-const saveDelays = [
-  { value: 300, label: "Fast" },
-  { value: 700, label: "Balanced" },
-  { value: 1200, label: "Relaxed" },
-] as const;
-
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
   return (
     <span className="switch">
@@ -62,42 +55,6 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (val
         <span className="switch-thumb" />
       </span>
     </span>
-  );
-}
-
-interface RangeSettingProps {
-  id: string;
-  label: string;
-  description: string;
-  value: number;
-  display: string;
-  min: number;
-  max: number;
-  step: number;
-  onChange: (value: number) => void;
-}
-
-function RangeSetting({ id, label, description, value, display, min, max, step, onChange }: RangeSettingProps) {
-  return (
-    <div className="setting-control">
-      <div className="setting-control-head">
-        <div>
-          <label htmlFor={id}>{label}</label>
-          <p>{description}</p>
-        </div>
-        <output htmlFor={id} className="setting-value">{display}</output>
-      </div>
-      <input
-        id={id}
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        style={{ "--range-progress": `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
-      />
-    </div>
   );
 }
 
@@ -173,7 +130,6 @@ export function SettingsDialog() {
   const platform = bootstrap?.platform ?? "";
   const mod = platform === "darwin" ? "⌘" : "Ctrl";
   const activeSection = sections.find((item) => item.id === section) ?? sections[0];
-  const previewFont = settings.editorFont === "sans" ? "var(--font-ui)" : "var(--font-reading)";
 
   const shortcutGroups = [
     {
@@ -333,131 +289,25 @@ export function SettingsDialog() {
                   </button>
                 </div>
               </section>
+
+              <section className="settings-group" aria-labelledby="settings-rail-label">
+                <div className="settings-group-head settings-group-head-row">
+                  <div>
+                    <h4 id="settings-rail-label">Rail</h4>
+                    <p>Choose which buttons the left rail shows, in which group and in what order. Drag a row, or right-click the rail.</p>
+                  </div>
+                  <RailResetButton />
+                </div>
+                <div className="settings-rail-customizer">
+                  <RailCustomizer />
+                </div>
+              </section>
             </SettingsPane>
           ) : null}
 
           {section === "browser" ? (
             <SettingsPane title="Browser" description="Choose a search engine and a home page, and how sites open in browser tabs.">
               <BrowserSettings />
-            </SettingsPane>
-          ) : null}
-
-          {section === "editor" ? (
-            <SettingsPane title="Editor" description="Tune the reading page around the way you write. Changes preview instantly.">
-              <section className="settings-group">
-                <div className="settings-group-head">
-                  <h4>Reading text</h4>
-                  <p>The page stays quiet; these controls only change how your words sit on it.</p>
-                </div>
-
-                <div className="setting-control setting-control-inline">
-                  <div>
-                    <label id="settings-typeface-label">Typeface</label>
-                    <p>Choose a literary serif or the crisp interface sans.</p>
-                  </div>
-                  <div className="segmented" role="group" aria-labelledby="settings-typeface-label">
-                    <button
-                      type="button"
-                      className={settings.editorFont === "serif" ? "active" : ""}
-                      aria-pressed={settings.editorFont === "serif"}
-                      onClick={() => updateSettings({ editorFont: "serif" })}
-                    >
-                      Serif
-                    </button>
-                    <button
-                      type="button"
-                      className={settings.editorFont === "sans" ? "active" : ""}
-                      aria-pressed={settings.editorFont === "sans"}
-                      onClick={() => updateSettings({ editorFont: "sans" })}
-                    >
-                      Sans
-                    </button>
-                  </div>
-                </div>
-
-                <RangeSetting
-                  id="settings-font-size"
-                  label="Text size"
-                  description="Size of body text and lists."
-                  value={settings.fontSize}
-                  display={`${settings.fontSize} px`}
-                  min={15}
-                  max={20}
-                  step={1}
-                  onChange={(value) => updateSettings({ fontSize: value })}
-                />
-                <RangeSetting
-                  id="settings-line-height"
-                  label="Line spacing"
-                  description="A little more air between lines."
-                  value={settings.lineHeight}
-                  display={settings.lineHeight.toFixed(2)}
-                  min={1.5}
-                  max={1.9}
-                  step={0.02}
-                  onChange={(value) => updateSettings({ lineHeight: value })}
-                />
-                <RangeSetting
-                  id="settings-page-width"
-                  label="Reading width"
-                  description="The maximum measure of the writing page."
-                  value={settings.pageWidth}
-                  display={`${settings.pageWidth} px`}
-                  min={640}
-                  max={900}
-                  step={20}
-                  onChange={(value) => updateSettings({ pageWidth: value })}
-                />
-
-                <div className="reading-preview" aria-label="Reading text preview">
-                  <div className="reading-preview-head">
-                    <span>Preview</span>
-                    <span>{settings.editorFont === "serif" ? "Newsreader" : "Inter"} · {settings.fontSize}px</span>
-                  </div>
-                  <div className="reading-preview-sheet" style={{ fontFamily: previewFont }}>
-                    <span className="reading-preview-kicker">Field notes</span>
-                    <h5>A calmer place to think</h5>
-                    <p style={{ fontSize: settings.fontSize, lineHeight: settings.lineHeight }}>
-                      Good writing needs room to breathe. Noteral keeps the page quiet, the controls close, and your
-                      words on this machine.
-                    </p>
-                  </div>
-                </div>
-              </section>
-
-              <section className="settings-group">
-                <div className="settings-group-head">
-                  <h4>Saving</h4>
-                  <p>Every change is written to the local database. Nothing leaves this device.</p>
-                </div>
-                <div className="setting-control setting-control-inline">
-                  <div>
-                    <label id="settings-autosave-label">Autosave</label>
-                    <p>How long to wait after you stop typing.</p>
-                  </div>
-                  <div className="segmented" role="group" aria-labelledby="settings-autosave-label">
-                    {saveDelays.map((item) => (
-                      <button
-                        key={item.value}
-                        type="button"
-                        className={settings.autosaveDelay === item.value ? "active" : ""}
-                        aria-pressed={settings.autosaveDelay === item.value}
-                        onClick={() => updateSettings({ autosaveDelay: item.value })}
-                        title={`${item.value} ms after the last edit`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <span className="settings-row-title">Check spelling</span>
-                    <span className="settings-row-desc">Underline misspelled words while you write.</span>
-                  </span>
-                  <Toggle checked={settings.spellcheck} onChange={(value) => updateSettings({ spellcheck: value })} label="Check spelling" />
-                </label>
-              </section>
             </SettingsPane>
           ) : null}
 

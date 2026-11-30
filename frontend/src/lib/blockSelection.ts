@@ -189,6 +189,43 @@ function extendTextIntoBlocks(view: EditorView, event: KeyboardEvent): boolean {
   return true;
 }
 
+/**
+ * Backspace at the start of a paragraph right below a block without text
+ * (a collection, image, table of contents…), or Delete at the end of one right
+ * above it, selects that block instead of merging into or deleting a line.
+ * A second press then deletes the selected block, so nothing goes by surprise.
+ */
+export function selectEmbedNeighbor(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key !== "Backspace" && event.key !== "Delete") return false;
+  if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+  const { state } = view;
+  const { selection } = state;
+  if (!(selection instanceof TextSelection) || !selection.empty) return false;
+  const { $from } = selection;
+  if (!$from.parent.isTextblock) return false;
+  const back = event.key === "Backspace";
+  if (back ? $from.parentOffset !== 0 : $from.parentOffset !== $from.parent.content.size) return false;
+  // Headings and list items turn into a paragraph first, as BlockNote does.
+  if (back && $from.parent.type.name !== "paragraph") return false;
+  const blockPos = innermostBlock(state.doc, $from.pos);
+  if (blockPos === null) return false;
+  const block = state.doc.nodeAt(blockPos);
+  if (!block) return false;
+  const $block = state.doc.resolve(blockPos);
+  // Delete at the end of a block with children would reach its first child.
+  if (!back && block.childCount > 1) return false;
+  const neighbor = back ? $block.nodeBefore : state.doc.resolve(blockPos + block.nodeSize).nodeAfter;
+  if (!neighbor || neighbor.type.name !== BLOCK || !isEmbedBlock(neighbor)) return false;
+  selectBlocks(view, [String(neighbor.attrs.id)]);
+  return true;
+}
+
+/** A block whose content is not text the caret can enter. */
+function isEmbedBlock(block: PMNode): boolean {
+  const content = block.firstChild;
+  return !!content && content.isLeaf;
+}
+
 /** Position before the innermost block containing `pos`. */
 function innermostBlock(doc: PMNode, pos: number): number | null {
   const $pos = doc.resolve(pos);
@@ -203,7 +240,7 @@ function handleBlockSelectionKey(view: EditorView, event: KeyboardEvent, actions
   const selection = state.selection;
   const ids = selectedBlockIds(selection);
   if (event.isComposing) return false;
-  if (!ids.length) return extendTextIntoBlocks(view, event);
+  if (!ids.length) return selectEmbedNeighbor(view, event) || extendTextIntoBlocks(view, event);
   const mod = event.metaKey || event.ctrlKey;
   const range = { from: selection.from, to: selection.to };
 

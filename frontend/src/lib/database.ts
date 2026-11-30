@@ -98,7 +98,7 @@ export type ViewType = "table" | "board" | "gallery" | "list" | "calendar" | "ch
 /** Where a row page opens when clicked. */
 export type OpenMode = "modal" | "side" | "tab" | "current";
 export const OPEN_MODES: { id: OpenMode; name: string; description: string }[] = [
-  { id: "modal", name: "Center peek", description: "A centered window over the database" },
+  { id: "modal", name: "Center peek", description: "A centered window over the collection" },
   { id: "side", name: "Side peek", description: "A panel on the right" },
   { id: "tab", name: "New tab", description: "A new tab in this pane" },
   { id: "current", name: "Full page", description: "Replaces the current tab" },

@@ -116,6 +116,8 @@ func renderBlock(block map[string]any, depth int, opts RenderOptions) string {
 			name = "Attachment"
 		}
 		body = "[" + escapeInline(name) + "](" + escapeURL(normalizeAssetURL(props["url"], opts)) + ")"
+	case "pdf":
+		body = "[" + escapeInline(firstString(props, "name", "PDF")) + "](" + escapeURL(normalizeAssetURL(props["url"], opts)) + ")"
 	case "audio":
 		body = "[" + escapeInline(firstString(props, "name", "Audio")) + "](" + escapeURL(normalizeAssetURL(props["url"], opts)) + ")"
 	case "video":
@@ -138,7 +140,7 @@ func renderBlock(block map[string]any, depth int, opts RenderOptions) string {
 		body = "---"
 	case "database":
 		id, _ := props["databaseId"].(string)
-		title := "Untitled database"
+		title := "Untitled collection"
 		if opts.ResolvePageTitle != nil && id != "" {
 			if t := opts.ResolvePageTitle(id); strings.TrimSpace(t) != "" {
 				title = t

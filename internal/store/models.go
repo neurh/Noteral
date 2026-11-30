@@ -64,6 +64,17 @@ type SearchHit struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
+// LinkEdge is one page-to-page link in the workspace link graph.
+type LinkEdge struct {
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+// LinkGraph is every live page-to-page link in a workspace.
+type LinkGraph struct {
+	Edges []LinkEdge `json:"edges"`
+}
+
 // HomeGradient is a user-picked two-stop gradient background.
 type HomeGradient struct {
 	From  string `json:"from"`

@@ -16,7 +16,7 @@ interface NewItemMenuProps {
 const ITEMS: { kind: ItemKind; name: string; hint: string; icon: typeof FileText }[] = [
   { kind: "page", name: "Page", hint: "A blank page to write in", icon: FileText },
   { kind: "folder", name: "Folder", hint: "Group pages together", icon: Folder },
-  { kind: "database", name: "Database", hint: "Table, board, calendar and more", icon: Table2 },
+  { kind: "database", name: "Collection", hint: "Table, board, calendar and more", icon: Table2 },
 ];
 
 /** Builds the payload for a new item of the given kind. */

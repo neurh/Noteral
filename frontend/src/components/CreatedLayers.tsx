@@ -30,6 +30,7 @@ export function layerSummary(layer: Layer): string[] {
     count(layer.css.length, "CSS snippet"),
     count(layer.sidebarTabs.length, "sidebar tab"),
     count(layer.statusWidgets.length, "status widget"),
+    count(layer.railItems?.length ?? 0, "rail button"),
     count(layer.blockTypes.length, "block type"),
     count(layer.nodeTypes.length, "page type"),
     count(layer.menuItems.length, "menu item"),
@@ -51,6 +52,7 @@ function LayerDetails({ layer }: { layer: Layer }) {
   const ui = [
     ...layer.sidebarTabs.map((item) => ({ kind: "Sidebar tab", id: item.id, title: item.title })),
     ...layer.statusWidgets.map((item) => ({ kind: "Status widget", id: item.id, title: item.text || item.tooltip || item.id })),
+    ...(layer.railItems ?? []).map((item) => ({ kind: "Rail button", id: item.id, title: item.title })),
     ...layer.blockTypes.map((item) => ({ kind: "Block type", id: item.type, title: item.title })),
     ...layer.nodeTypes.map((item) => ({ kind: "Page type", id: item.type, title: item.title })),
     ...layer.menuItems.map((item) => ({ kind: `Menu item (${item.menu})`, id: item.id, title: item.title })),

@@ -514,10 +514,10 @@ export function PageTree() {
           <button
             type="button"
             className="icon-button tiny"
-            aria-label="New page, folder or database"
+            aria-label="New page, folder or collection"
             aria-haspopup="menu"
             aria-expanded={newMenu?.parentId === ""}
-            title="New page, folder or database"
+            title="New page, folder or collection"
             onClick={(event) => setNewMenu({ anchor: event.currentTarget, parentId: "" })}
           >
             <Plus size={14} />

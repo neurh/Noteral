@@ -43,7 +43,7 @@ const CREATOR_GUIDE = `
 - Call every App API method as await this.app.<namespace>.<method>(params), e.g. this.app.editor.getMarkdown({}), this.app.pages.create({ title, markdown }), this.app.ui.notify({ message }).
 - Plugin helpers (cleaned up on unload): addCommand, registerEvent, setStatus, setPanel / onPanelAction, onViewMessage, addStyles(css), loadData() / saveData(patch) (small settings), this.storage.get/set/delete/list (private key-value storage, up to 64 MB), this.readFile(path) (files in the bundle), this.registerSuggester({ id, trigger: "@" }, getItems, onSelect?) (a menu at the cursor while typing), this.registerPropertyType(def) (render can be a function), this.addOverlay(def) → { update, remove }, this.exposeApi({ method }) / this.callPlugin(id, method, args) (plugins working together), this.register(cleanup).
 - Events: document:changed, selection:changed, page:opened, page:created, page:renamed, page:moved, page:deleted, page:saved, pages:changed, workspace:opened, theme:changed, layout:changed, settings:changed, panel:action, view:message.
-- List every permission the code needs in manifest.permissions: ui.status for setStatus, ui.panel for setPanel, ui.styles for addStyles, ui.overlay for overlays, databases.read for property types, plus the namespace permissions of the methods it calls. Declare status items and panels in manifest.statusItems / manifest.panels. Ask only for permissions you use.
+- List every permission the code needs in manifest.permissions: ui.status for setStatus, ui.panel for setPanel, ui.styles for addStyles, ui.overlay for overlays, ui.rail for rail.setItem/updateItem/removeItem/setItemLayout/configure, databases.read for property types, plus the namespace permissions of the methods it calls. Declare status items and panels in manifest.statusItems / manifest.panels. Ask only for permissions you use.
 - Plugins run in an iframe with no access to the app's DOM. Commands, panels, status widgets and their popups, sidebar tabs, custom blocks and page types, overlays, property types, suggesters and addStyles(css) are how they show things.
 - Test with plugins.test and fix every error before plugins.create. To change an existing plugin, read it with plugins.getSource and patch it with plugins.edit (find/replace; the version is bumped for you). Use plugins.create again only for a rewrite.
 
@@ -56,7 +56,7 @@ export function systemPrompt(mode: AssistantMode, settings: AssistantSettings, c
     ? `The user is looking at the ${ctx.page.kind} "${ctx.page.title}" (id ${ctx.page.id})${ctx.page.editable ? ", open in the editor — editor.* tools act on it" : ""}.`
     : "No page is open right now.";
   const sections = [
-    `You are the assistant built into Noteral ${ctx.appVersion}, a local-first notes app with pages, folders and databases. You help the user think, write and organize, and you act in the app through tools. Today is ${today}.`,
+    `You are the assistant built into Noteral ${ctx.appVersion}, a local-first notes app with pages, folders and databases (the app calls databases **collections** in its interface: when the user says "collection" they mean a database, and in replies call them collections). You help the user think, write and organize, and you act in the app through tools. Today is ${today}.`,
     `Workspace: ${ctx.workspace ? `"${ctx.workspace}"` : "none open"}. ${page} Theme: ${ctx.theme}.`,
     MODE_RULES[mode],
     `## How to work

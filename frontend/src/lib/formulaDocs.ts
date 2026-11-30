@@ -932,7 +932,7 @@ const DATE: Record<string, FormulaFunctionDetails> = {
     params: [],
     returns: "date (with time)",
     examples: [ex("now()", "2026-03-12 09:30"), ex('formatDate(now(), "h:mm A")', '"9:30 AM"'), ex("dateAdd(now, 2, \"hours\")", "2026-03-12 11:30", "The parentheses are optional.")],
-    notes: ["Updates when the database is re-computed, so results change over time.", LOCAL_TIME],
+    notes: ["Updates when the collection is re-computed, so results change over time.", LOCAL_TIME],
     related: ["today", "dateAdd", "fromNow"],
   },
   today: {

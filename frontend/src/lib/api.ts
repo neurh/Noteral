@@ -77,6 +77,7 @@ export const api = {
   getFavorites: (workspaceId: string) => AppService.GetFavorites(workspaceId),
   getRecent: (workspaceId: string) => AppService.GetRecent(workspaceId),
   getBacklinks: (workspaceId: string, pageId: string) => AppService.GetBacklinks(workspaceId, pageId),
+  getLinkGraph: (workspaceId: string) => AppService.GetLinkGraph(workspaceId),
   search: (workspaceId: string, query: string, limit = 20) => AppService.Search(workspaceId, query, limit),
   getPageTitles: (workspaceId: string) => AppService.GetPageTitles(workspaceId),
   saveAsset: (workspaceId: string, pageId: string, filename: string, base64: string) =>

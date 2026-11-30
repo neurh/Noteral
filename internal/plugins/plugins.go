@@ -43,7 +43,7 @@ const (
 	sdkMajorMin = 1
 	sdkMajorMax = 2
 	// SDKVersion is the newest plugin SDK this host implements.
-	SDKVersion = "2.3.0"
+	SDKVersion = "2.3.1"
 )
 
 // ManifestFile and LegacyManifestFile are the two accepted manifest names. New
@@ -243,6 +243,7 @@ var allowedPermissions = map[string]bool{
 	"navigation":       true,
 	"search.read":      true,
 	"ui.status":        true,
+	"ui.rail":          true,
 	"ui.notify":        true,
 	"ui.panel":         true,
 	"ui.modal":         true,

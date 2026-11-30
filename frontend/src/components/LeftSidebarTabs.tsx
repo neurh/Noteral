@@ -1,40 +1,44 @@
 import { Clock, ListTree, Star, Trash2 } from "lucide-react";
-import { useAppStore, type LeftTab } from "../store";
+import { useAppStore } from "../store";
+import { PageList } from "./PageList";
+import { PageTree } from "./PageTree";
+import type { SidebarTabMeta } from "./SidebarStack";
+import { TrashView } from "./TrashView";
 
-const tabs: Array<{ id: LeftTab; label: string; icon: typeof ListTree }> = [
-  { id: "tree", label: "Page tree", icon: ListTree },
-  { id: "favorites", label: "Favorites", icon: Star },
-  { id: "recent", label: "Recent", icon: Clock },
-  { id: "trash", label: "Trash", icon: Trash2 },
-];
+const LEFT_TABS: Record<string, { title: string; icon: typeof ListTree }> = {
+  tree: { title: "Page tree", icon: ListTree },
+  favorites: { title: "Favorites", icon: Star },
+  recent: { title: "Recent", icon: Clock },
+  trash: { title: "Trash", icon: Trash2 },
+};
 
-export function LeftSidebarTabs() {
-  const tab = useAppStore((state) => state.leftTab);
-  const setTab = useAppStore((state) => state.setLeftTab);
+export function isLeftTab(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(LEFT_TABS, key);
+}
+
+/** Title and icon of a left sidebar tab. */
+export function leftTabMeta(key: string): SidebarTabMeta {
+  const info = LEFT_TABS[key] ?? { title: key, icon: ListTree };
+  const Icon = info.icon;
+  return { key, title: info.title, icon: <Icon size={15} /> };
+}
+
+/** The body of a page tab (tree, favorites, recent, trash), in whichever sidebar shows it. */
+export function LeftTabBody({ tabKey }: { tabKey: string }) {
+  if (tabKey === "tree") return <PageTree />;
+  if (tabKey === "favorites") return <FavoritesList />;
+  if (tabKey === "recent") return <RecentList />;
+  if (tabKey === "trash") return <TrashView />;
+  return null;
+}
+
+function FavoritesList() {
+  const favorites = useAppStore((state) => state.favorites);
   const pages = useAppStore((state) => state.pages);
+  return <PageList pages={pages.filter((page) => favorites.includes(page.id))} empty="Star pages you want close at hand." />;
+}
 
-  return (
-    <div className="left-sidebar-tabs" role="tablist" aria-label="Sidebar views">
-      {tabs.map((item) => {
-        const Icon = item.icon;
-        const selected = tab === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-label={item.label}
-            title={item.label}
-            className={`left-tab ${selected ? "active" : ""}`}
-            onClick={() => setTab(item.id)}
-          >
-            <Icon size={15} />
-          </button>
-        );
-      })}
-      <div className="left-tab-spacer" />
-      <span className="left-tab-count" title="Pages in workspace">{pages.length}</span>
-    </div>
-  );
+function RecentList() {
+  const recent = useAppStore((state) => state.recent);
+  return <PageList pages={recent} empty="Pages you open will appear here." />;
 }

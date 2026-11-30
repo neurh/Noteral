@@ -6,6 +6,8 @@
  */
 import { mergeStatusBar, normalizeStatusBar } from "./statusLayout";
 import type { StatusBarLayout } from "./statusLayout";
+import { mergeRailLayout, normalizeRailLayout } from "./railLayout";
+import type { RailLayout } from "./railLayout";
 import { useMemo, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { contributions, emptySet, normalizeSet } from "./contributions";
@@ -55,11 +57,13 @@ export interface Layer extends Look, ContributionSet {
   pluginId?: string;
   /** Status bar layout changes; merged over earlier layers, under the user's own. */
   statusBar?: StatusBarLayout;
+  /** Rail button layout changes; merged over earlier layers, under the user's own. */
+  rail?: RailLayout;
 }
 
 export interface SidebarGroup {
   id: string;
-  /** Tab ids: "outline", "backlinks", "info", "assistant" or a contribution key. */
+  /** Tab ids: "outline", "blocks", "backlinks", "graph", "info", "assistant" or a contribution key. */
   tabs: string[];
   active: string;
   /** Share of the sidebar height (flex-grow). */
@@ -68,19 +72,25 @@ export interface SidebarGroup {
 
 export interface SidebarLayout {
   groups: SidebarGroup[];
+  /** Tabs the user hid (from the tab menu). Asking for one, e.g. "open the assistant", shows it again. */
+  hidden?: string[];
 }
 
 export interface Customizations extends Look {
   version: 2;
   layers: Layer[];
   sidebar?: SidebarLayout;
+  /** Left sidebar layout (page tree, favorites, recent, trash): panels, order and hidden tabs. */
+  leftSidebar?: SidebarLayout;
   /** Status bar layout (items shown, sides, order, widths, separators). */
   statusBar?: StatusBarLayout;
+  /** Rail layout (which buttons show, in which group, in what order). */
+  rail?: RailLayout;
 }
 
 export const LAYER_ID = /^[a-z0-9][a-z0-9:._-]{0,79}$/;
 export const MAX_LAYERS = 40;
-export const BUILTIN_SIDEBAR_TABS = ["outline", "backlinks", "info", "assistant"] as const;
+export const BUILTIN_SIDEBAR_TABS = ["outline", "blocks", "backlinks", "graph", "info", "assistant"] as const;
 /** What a layer's HTML views may do when the layer sets no permissions of its own. */
 export const DEFAULT_LAYER_PERMISSIONS = ["editor.read", "pages.read", "databases.read", "navigation", "search.read", "workspaces.read", "ui.notify", "ui.modal"];
 
@@ -234,6 +244,8 @@ function normalizeLayer(raw: unknown): Layer | undefined {
   if (typeof value.pluginId === "string") layer.pluginId = value.pluginId.slice(0, 120);
   const statusBar = normalizeStatusBar(value.statusBar);
   if (statusBar) layer.statusBar = statusBar;
+  const rail = normalizeRailLayout(value.rail);
+  if (rail) layer.rail = rail;
   return layer;
 }
 
@@ -249,7 +261,10 @@ function normalizeSidebar(raw: unknown): SidebarLayout | undefined {
     const size = typeof item.size === "number" && Number.isFinite(item.size) ? Math.max(0.1, Math.min(10, item.size)) : 1;
     groups.push({ id: item.id.slice(0, 40), tabs, active: tabs.includes(item.active) ? item.active : tabs[0], size });
   }
-  return groups.length ? { groups } : undefined;
+  const rawHidden = (raw as SidebarLayout).hidden;
+  const hidden = [...new Set((Array.isArray(rawHidden) ? rawHidden : []).filter((tab): tab is string => typeof tab === "string" && tab.length <= 200))].slice(0, 100);
+  if (!groups.length && !hidden.length) return undefined;
+  return hidden.length ? { groups, hidden } : { groups };
 }
 
 export function normalizeCustomizations(raw: unknown): Customizations {
@@ -266,8 +281,12 @@ export function normalizeCustomizations(raw: unknown): Customizations {
   }
   const sidebar = normalizeSidebar(value.sidebar);
   if (sidebar) doc.sidebar = sidebar;
+  const leftSidebar = normalizeSidebar(value.leftSidebar);
+  if (leftSidebar) doc.leftSidebar = leftSidebar;
   const statusBar = normalizeStatusBar(value.statusBar);
   if (statusBar) doc.statusBar = statusBar;
+  const rail = normalizeRailLayout(value.rail);
+  if (rail) doc.rail = rail;
   return doc;
 }
 
@@ -380,6 +399,7 @@ function syncContributions() {
     const empty =
       !layer.sidebarTabs.length &&
       !layer.statusWidgets.length &&
+      !layer.railItems?.length &&
       !layer.blockTypes.length &&
       !layer.nodeTypes.length &&
       !layer.menuItems.length &&
@@ -392,6 +412,7 @@ function syncContributions() {
       permissions: layer.permissions.length ? layer.permissions : DEFAULT_LAYER_PERMISSIONS,
       sidebarTabs: layer.sidebarTabs,
       statusWidgets: layer.statusWidgets,
+      railItems: layer.railItems ?? [],
       blockTypes: layer.blockTypes,
       nodeTypes: layer.nodeTypes,
       menuItems: layer.menuItems,
@@ -484,6 +505,18 @@ export function effectiveStatusBar(doc: Customizations): StatusBarLayout | undef
 export function useStatusBarLayout(): StatusBarLayout | undefined {
   const doc = useCustomizations();
   return useMemo(() => effectiveStatusBar(doc), [doc]);
+}
+
+/** The rail layout in effect: live layers in order, then the user's own settings. */
+export function effectiveRail(doc: Customizations): RailLayout | undefined {
+  let out: RailLayout | undefined;
+  for (const layer of doc.layers) if (layer.rail && layerIsLive(layer)) out = mergeRailLayout(out, layer.rail);
+  return doc.rail ? mergeRailLayout(out, doc.rail) : out;
+}
+
+export function useRailLayout(): RailLayout | undefined {
+  const doc = useCustomizations();
+  return useMemo(() => effectiveRail(doc), [doc]);
 }
 
 export function useCustomizations(): Customizations {

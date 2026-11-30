@@ -23,7 +23,7 @@ function relative(value: string): string {
 const CREATE: { kind: ItemKind; name: string; icon: typeof FileText }[] = [
   { kind: "page", name: "New page", icon: FileText },
   { kind: "folder", name: "New folder", icon: Folder },
-  { kind: "database", name: "New database", icon: Table2 },
+  { kind: "database", name: "New collection", icon: Table2 },
 ];
 
 /** The contents of a folder: its pages, folders and databases. */

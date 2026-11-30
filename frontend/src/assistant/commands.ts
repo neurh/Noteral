@@ -63,7 +63,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "settings", icon: SlidersHorizontal, description: "Providers, models and behaviour", group: "Chat", run: (ctx) => ctx.setView("providers") },
 
   { name: "ask", icon: MessageCircleQuestion, description: "Ask mode: reads notes and the web, changes nothing", group: "Mode", run: (ctx) => ctx.setMode("ask") },
-  { name: "edit", icon: PencilLine, description: "Edit mode: writes pages and databases", group: "Mode", run: (ctx) => ctx.setMode("edit") },
+  { name: "edit", icon: PencilLine, description: "Edit mode: writes pages and collections", group: "Mode", run: (ctx) => ctx.setMode("edit") },
   { name: "creator", icon: Hammer, description: "Creator mode: also changes the app itself", group: "Mode", run: (ctx) => ctx.setMode("creator") },
 
   { name: "summarize", icon: AlignLeft, description: "Summarize the open page", group: "Prompt", prompt: "Summarize the open page in a few short bullet points. {input}" },
@@ -74,7 +74,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "rewrite", icon: Replace, args: "<how>", description: "Rewrite the selection", group: "Prompt", mode: "edit", prompt: "Rewrite my selection to be {input}. Keep the facts." },
   { name: "translate", icon: Languages, args: "<language>", description: "Translate the selection or page", group: "Prompt", mode: "edit", prompt: "Translate my selection (or the open page if nothing is selected) into {input}, keeping the formatting." },
   { name: "outline", icon: ListTree, args: "<topic>", description: "Draft an outline into the page", group: "Prompt", mode: "edit", prompt: "Write an outline for {input} and insert it at the cursor." },
-  { name: "table", icon: Table2, args: "<what>", description: "Create a database", group: "Prompt", mode: "edit", prompt: "Create a database for {input}, with sensible properties, a couple of useful views and a few example rows." },
+  { name: "table", icon: Table2, args: "<what>", description: "Create a collection", group: "Prompt", mode: "edit", prompt: "Create a collection (database) for {input}, with sensible properties, a couple of useful views and a few example rows." },
   { name: "theme", icon: Palette, args: "<look>", description: "Restyle the app", group: "Prompt", mode: "creator", prompt: "Restyle the app: {input}. Change colors, fonts and component styles so it looks consistent in light and dark." },
   { name: "plugin", icon: Puzzle, args: "<idea>", description: "Build and test a plugin", group: "Prompt", mode: "creator", prompt: "Build a plugin that {input}. Test it before installing and tell me how to use it." },
   { name: "widget", icon: LayoutPanelLeft, args: "<idea>", description: "Add a status bar widget or sidebar tab", group: "Prompt", mode: "creator", prompt: "Add {input} to the app as a status bar widget or a sidebar tab, whichever fits better." },

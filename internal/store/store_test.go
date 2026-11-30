@@ -661,6 +661,26 @@ func TestHomePrefsPersistAcrossTabSaves(t *testing.T) {
 	}
 }
 
+func TestGraphTabIsKept(t *testing.T) {
+	st, _ := openTestStore(t)
+	if err := st.SaveUITabs("ws_default", []string{"pg_welcome", "graph:main", "graph:BAD"}, "graph:main", nil, "", nil, nil); err != nil {
+		t.Fatalf("save tabs: %v", err)
+	}
+	snap, err := st.Snapshot("ws_default")
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if len(snap.Tabs) != 2 || snap.Tabs[1] != "graph:main" {
+		t.Fatalf("unexpected tabs: %#v", snap.Tabs)
+	}
+	if snap.ActiveTabID != "graph:main" || snap.ActivePageID != "" {
+		t.Fatalf("the graph tab is not a page: active=%q page=%q", snap.ActiveTabID, snap.ActivePageID)
+	}
+	if _, ok := snap.HomeTabs["graph:main"]; ok {
+		t.Fatal("the graph tab must not get Home settings")
+	}
+}
+
 func TestWebTabsAndBrowserState(t *testing.T) {
 	st, _ := openTestStore(t)
 	if err := st.SaveUITabs("ws_default", []string{"web:abc-1", "pg_welcome", "web:BAD", "web:"}, "web:abc-1", nil, "", nil, nil); err != nil {

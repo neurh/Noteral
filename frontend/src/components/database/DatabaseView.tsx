@@ -94,7 +94,7 @@ function InlineTitle({ databaseId, title, icon }: { databaseId: string; title: s
         className="db-inline-title-input"
         value={text}
         placeholder="Untitled"
-        aria-label="Database name"
+        aria-label="Collection name"
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
@@ -426,7 +426,7 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   if (!base.meta) {
     return (
       <div className="db-missing">
-        <Database size={16} /> This database was deleted or moved to trash.
+        <Database size={16} /> This collection was deleted or moved to trash.
       </div>
     );
   }
@@ -633,7 +633,7 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
                   className="db-search-input"
                   value={search}
                   placeholder="Type to search…"
-                  aria-label="Search this database"
+                  aria-label="Search this collection"
                   onChange={(event) => setSearch(event.target.value)}
                   onBlur={() => {
                     if (!search) setSearchOpen(false);
@@ -662,7 +662,7 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
               type="button"
               className="db-action db-locked-badge"
               title="Locked: properties can't be added, moved or resized. Click to unlock."
-              aria-label="Unlock database"
+              aria-label="Unlock collection"
               onClick={() => db.updateSchema((draft) => { delete draft.locked; })}
             >
               <Lock size={13} />

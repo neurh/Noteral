@@ -225,19 +225,6 @@ export interface StatusContribution {
 }
 
 /**
- * Update is an available update for an installed community plugin.
- */
-export interface Update {
-    "id": string;
-    "name": string;
-    "repo": string;
-    "current": string;
-    "latest": string;
-    "newPermissions"?: string[] | null;
-    "problem"?: string;
-}
-
-/**
  * StorageEntry describes one stored key.
  */
 export interface StorageEntry {
@@ -253,4 +240,17 @@ export interface StorageUsage {
     "keys": number;
     "bytes": number;
     "maxBytes": number;
+}
+
+/**
+ * Update is an available update for an installed community plugin.
+ */
+export interface Update {
+    "id": string;
+    "name": string;
+    "repo": string;
+    "current": string;
+    "latest": string;
+    "newPermissions"?: string[] | null;
+    "problem"?: string;
 }

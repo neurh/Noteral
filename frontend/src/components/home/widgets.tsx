@@ -292,7 +292,7 @@ interface QuickActionDef {
 
 export const QUICK_ACTION_INFO: Record<HomeQuickAction, QuickActionDef> = {
   page: { label: "New page", icon: FilePlus2, primary: true },
-  database: { label: "New database", icon: Database },
+  database: { label: "New collection", icon: Database },
   folder: { label: "New folder", icon: Folder },
   search: { label: "Search", icon: Search, hint: `${modKey} K` },
   library: { label: "Library", icon: Library },
@@ -593,7 +593,7 @@ export function StatsWidget({ size = "m", widget }: WidgetProps) {
   const { counts } = useHomeData();
   const stats = [
     { label: "Pages", value: counts.pages },
-    { label: "Databases", value: counts.databases },
+    { label: "Collections", value: counts.databases },
     { label: "Edited this week", value: counts.thisWeek },
     ...(size === "l" ? [{ label: "Edited today", value: counts.today }] : []),
   ];
@@ -897,7 +897,7 @@ export const BUTTON_ACTION_LABELS: Record<HomeButtonAction, string> = {
   page: "Open a page",
   url: "Open a link",
   "new-page": "New page",
-  "new-database": "New database",
+  "new-database": "New collection",
   "new-folder": "New folder",
   search: "Search",
   library: "Library",

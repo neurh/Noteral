@@ -79,13 +79,13 @@ export function assistantQuickActions(): PopupMenuItem[] {
     { id: "continue", label: "Continue writing", icon: "pen-line", disabled: !onPage, run: () => sendToAssistant("Continue writing the open page from where it ends, in the same voice. Add a few paragraphs at the end.", "edit") },
     ...(onDatabase
       ? [
-          { id: "db-insights", label: "Find patterns in this database", icon: "chart-no-axes-column", run: () => sendToAssistant("Look through the open database and tell me the notable patterns, outliers and totals.") },
+          { id: "db-insights", label: "Find patterns in this collection", icon: "chart-no-axes-column", run: () => sendToAssistant("Look through the open database and tell me the notable patterns, outliers and totals.") },
         ]
       : []),
     { type: "separator" },
     { type: "header", label: "Create" },
     { id: "outline", label: "Draft an outline…", icon: "list-tree", run: () => draftInAssistant("Draft an outline into the page about ", "edit") },
-    { id: "table", label: "Create a database…", icon: "table-2", run: () => draftInAssistant("Create a database for ", "edit") },
+    { id: "table", label: "Create a collection…", icon: "table-2", run: () => draftInAssistant("Create a collection for ", "edit") },
     { id: "widget", label: "Build a widget…", icon: "layout-panel-left", run: () => draftInAssistant("Add a widget that ", "creator") },
     { id: "theme", label: "Restyle the app…", icon: "palette", run: () => draftInAssistant("Restyle the app to look ", "creator") },
     { id: "background", label: "Give this page a background…", icon: "image", disabled: !page, run: () => draftInAssistant("Give the open page a background: ", "creator") },

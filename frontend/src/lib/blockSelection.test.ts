@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { BlockNoteEditor } from "@blocknote/core";
-import { EditorState } from "prosemirror-state";
+import { EditorState, TextSelection } from "prosemirror-state";
 import {
   createBlockSelection,
   isBlockSelection,
   moveBlockRange,
   rangeForBlocks,
+  selectEmbedNeighbor,
   selectedBlockIds,
 } from "./blockSelection";
 
@@ -68,5 +69,65 @@ describe("block selection ranges", () => {
     expect(selectedBlockIds(state.selection)).toEqual(["a", "b"]);
     // Nothing above the top block to move past.
     expect(moveBlockRange(state, rangeForBlocks(state.doc, ["c"])!, -1)).toBeNull();
+  });
+});
+
+describe("keys next to a block without text", () => {
+  function embedSetup() {
+    const editor = BlockNoteEditor.create({
+      initialContent: [
+        { id: "top", type: "paragraph", content: "Top" },
+        { id: "img", type: "image", props: { url: "" } },
+        { id: "below", type: "paragraph", content: "Below" },
+      ],
+    });
+    let state = EditorState.create({ doc: editor.prosemirrorState.doc });
+    const view = {
+      get state() {
+        return state;
+      },
+      dispatch(tr: import("prosemirror-state").Transaction) {
+        state = state.apply(tr);
+      },
+    };
+    const textPos = (id: string, end: boolean) => {
+      let found = -1;
+      state.doc.descendants((node, pos) => {
+        if (found >= 0) return false;
+        if (node.type.name === "blockContainer" && node.attrs.id === id) {
+          const content = node.firstChild!;
+          found = pos + 2 + (end ? content.content.size : 0);
+          return false;
+        }
+        return true;
+      });
+      return found;
+    };
+    const caret = (pos: number) => view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+    const press = (key: string) => selectEmbedNeighbor(view as never, ({ key, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false } as KeyboardEvent));
+    return { view, textPos, caret, press, get state() { return state; } };
+  }
+
+  it("Backspace at the start of the line below selects the block", () => {
+    const t = embedSetup();
+    t.caret(t.textPos("below", false));
+    expect(t.press("Backspace")).toBe(true);
+    expect(selectedBlockIds(t.state.selection)).toEqual(["img"]);
+    expect(t.state.doc.childCount).toBe(1);
+  });
+
+  it("Delete at the end of the line above selects the block", () => {
+    const t = embedSetup();
+    t.caret(t.textPos("top", true));
+    expect(t.press("Delete")).toBe(true);
+    expect(selectedBlockIds(t.state.selection)).toEqual(["img"]);
+  });
+
+  it("leaves ordinary Backspace alone", () => {
+    const t = embedSetup();
+    t.caret(t.textPos("below", true));
+    expect(t.press("Backspace")).toBe(false);
+    t.caret(t.textPos("top", false));
+    expect(t.press("Backspace")).toBe(false);
   });
 });

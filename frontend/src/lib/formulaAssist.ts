@@ -64,7 +64,7 @@ export function schemaGuide(schema: DatabaseSchema, rows: DatabaseRow[], propert
       .map((v) => JSON.stringify(v.length > 40 ? `${v.slice(0, 40)}…` : v));
     return `- ${describeProperty(property)}${samples.length ? `; e.g. ${samples.join(", ")}` : ""}`;
   });
-  return ["Properties of this database:", ...lines].join("\n");
+  return ["Properties of this collection:", ...lines].join("\n");
 }
 
 export const FORMULA_ASK_SYSTEM = `You write and explain formulas for database properties in the Noteral notes app.

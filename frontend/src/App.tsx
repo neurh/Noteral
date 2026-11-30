@@ -17,6 +17,7 @@ import { Toasts } from "./components/Toasts";
 import { CommandPalette } from "./components/CommandPalette";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { LibraryDialog } from "./components/LibraryDialog";
+import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
 import { HostDialogs } from "./components/HostDialogs";
 import { OverlayLayer } from "./components/OverlayLayer";
@@ -216,6 +217,22 @@ function makeCommands(): AppCommand[] {
       description: "Open, create, or rename a workspace",
       keywords: "library switch",
       run: () => store.getState().setOverlay("workspaces"),
+    },
+    {
+      id: "app.graph",
+      title: "Open graph view",
+      category: "Navigation",
+      description: "See how your pages link to each other",
+      keywords: "graph network links map connections",
+      run: () => openGraph(),
+    },
+    {
+      id: "app.graph.local",
+      title: "Show current page in graph",
+      category: "Navigation",
+      description: "Open the graph focused on this page",
+      keywords: "graph local links connections",
+      run: () => openGraph(store.getState().activePageId || undefined),
     },
     {
       id: "app.plugins",

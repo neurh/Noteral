@@ -67,6 +67,8 @@ interface AssistantState {
   newChat(): void;
   openChat(id: string): Promise<void>;
   deleteChat(id: string): Promise<void>;
+  /** Delete every saved chat (stopping any that are running) and start a fresh one. */
+  deleteAllChats(): Promise<void>;
   refreshChats(): Promise<void>;
   send(text: string, mentions?: Mention[], files?: Attachment[]): Promise<void>;
   /**
@@ -807,6 +809,24 @@ export const useAssistant = create<AssistantState>((set, get) => {
       allowedByChat.delete(id);
       if (get().chat.id === id) showChat(emptyChat(get().settings.mode));
       await get().refreshChats();
+    },
+
+    async deleteAllChats() {
+      const ids = new Set([...get().chats.map((chat) => chat.id), ...Object.keys(get().runs)]);
+      const failed: string[] = [];
+      for (const id of ids) {
+        if (get().runs[id]) get().stop(id);
+        try {
+          await api.deleteAIChat(id);
+        } catch {
+          failed.push(id);
+        }
+        live.delete(id);
+        allowedByChat.delete(id);
+      }
+      if (ids.has(get().chat.id) || get().chat.messages.length) showChat(emptyChat(get().settings.mode));
+      await get().refreshChats();
+      if (failed.length) useAppStore.getState().notify(`${failed.length} chat${failed.length === 1 ? "" : "s"} could not be deleted.`, "error");
     },
 
     async refreshChats() {

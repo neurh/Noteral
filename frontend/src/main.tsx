@@ -13,8 +13,13 @@ import "./styles/assistant.css";
 import "./styles/browser.css";
 import "./styles/editor-toolbars.css";
 import "./styles/blocks.css";
+import "./styles/rail.css";
 import App from "./App";
+import { customizations } from "./lib/customizations";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Noteral root element is missing");
+// Apply the saved appearance and layout (themes, layers, status bar and rail layouts) at
+// startup rather than on the first SDK call that happens to read them.
+void customizations.load();
 createRoot(root).render(<App />);

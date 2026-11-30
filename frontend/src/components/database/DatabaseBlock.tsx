@@ -8,13 +8,13 @@ function DatabaseEmbed({ databaseId, views, blockId, onRefsChange }: { databaseI
   const refs = useMemo(() => parseRefs(views), [views]);
   const exists = useAppStore((state) => state.pages.some((page) => page.id === databaseId || refs.some((ref) => ref.db === page.id)));
   if ((!databaseId && !refs.length) || !exists) {
-    return <div className="db-missing">This database no longer exists.</div>;
+    return <div className="db-missing">This collection no longer exists.</div>;
   }
   return <DatabaseView databaseId={databaseId || refs[0].db} inline stateKey={`${databaseId}:${blockId}`} refs={refs} onRefsChange={onRefsChange} ownerId={blockId} />;
 }
 
 function DatabaseExport({ databaseId }: { databaseId: string }) {
-  const title = useAppStore((state) => state.pages.find((page) => page.id === databaseId)?.title ?? "Database");
+  const title = useAppStore((state) => state.pages.find((page) => page.id === databaseId)?.title ?? "Collection");
   return <a href={`noteral-page://${databaseId}`}>{title}</a>;
 }
 

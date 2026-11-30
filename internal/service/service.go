@@ -213,6 +213,12 @@ func (s *AppService) GetBacklinks(workspaceID, pageID string) ([]store.PageMeta,
 	return s.store.GetBacklinks(workspaceID, pageID)
 }
 
+// GetLinkGraph returns every page-to-page link in the workspace, for the
+// graph view.
+func (s *AppService) GetLinkGraph(workspaceID string) (store.LinkGraph, error) {
+	return s.store.GetLinkGraph(workspaceID)
+}
+
 func (s *AppService) Search(workspaceID, query string, limit int) ([]store.SearchHit, error) {
 	return s.store.Search(workspaceID, query, limit)
 }

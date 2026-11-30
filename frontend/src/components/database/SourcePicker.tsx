@@ -46,7 +46,7 @@ interface SourcePickerProps {
 }
 
 /** A searchable list of databases, used to pick a view's source. */
-export function SourcePicker({ current, onPick, onNew, newLabel = "New database", label = "Select a source", footer }: SourcePickerProps) {
+export function SourcePicker({ current, onPick, onNew, newLabel = "New collection", label = "Select a source", footer }: SourcePickerProps) {
   const sources = useDatabaseSources();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -68,8 +68,8 @@ export function SourcePicker({ current, onPick, onNew, newLabel = "New database"
           className="db-input"
           autoFocus
           value={query}
-          placeholder="Search databases…"
-          aria-label="Search databases"
+          placeholder="Search collections…"
+          aria-label="Search collections"
           onChange={(event) => {
             setQuery(event.target.value);
             setActive(0);
@@ -88,7 +88,7 @@ export function SourcePicker({ current, onPick, onNew, newLabel = "New database"
           }}
         />
       </div>
-      <div className="db-menu-scroll" role="listbox" aria-label="Databases">
+      <div className="db-menu-scroll" role="listbox" aria-label="Collections">
         {onNew ? (
           <button type="button" role="option" aria-selected={active === 0} className={`db-menu-item ${active === 0 ? "is-active" : ""}`} onMouseEnter={() => setActive(0)} onClick={() => pick(0)}>
             <Plus size={14} />
@@ -118,7 +118,7 @@ export function SourcePicker({ current, onPick, onNew, newLabel = "New database"
             </button>
           );
         })}
-        {!items.length ? <div className="db-menu-empty">{q ? "No databases match" : "No databases yet"}</div> : null}
+        {!items.length ? <div className="db-menu-empty">{q ? "No collections match" : "No collections yet"}</div> : null}
       </div>
       {footer}
     </div>

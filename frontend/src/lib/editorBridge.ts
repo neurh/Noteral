@@ -90,17 +90,42 @@ export interface EditorHandle {
   focusTitle: () => void;
   /** Open the page's find bar (with the Replace row when `replace` is set). */
   openFind?: (replace?: boolean) => void;
+  /** The blocks the slash menu offers, for the Blocks sidebar tab. */
+  blockMenu?: () => BlockMenuEntry[];
+  /** Insert a block-menu entry at the cursor, or next to `target` (a drop). */
+  insertMenuBlock?: (key: string, target?: { blockId: string; placement: "before" | "after" }) => void;
 }
+
+export interface BlockMenuEntry {
+  key: string;
+  title: string;
+  subtext?: string;
+  group: string;
+  aliases?: string[];
+  icon?: import("react").ReactNode;
+}
+
+/** dataTransfer type for a block dragged from the Blocks tab; the value is the entry key. */
+export const BLOCK_MENU_MIME = "application/x-noteral-block";
 
 const handles = new Map<string, EditorHandle>();
 const selectionListeners = new Set<(pageId: string) => void>();
+const handleListeners = new Set<(pageId: string) => void>();
 
 export const editorBridge = {
   register(pageId: string, handle: EditorHandle): () => void {
     handles.set(pageId, handle);
+    for (const listener of handleListeners) listener(pageId);
     return () => {
-      if (handles.get(pageId) === handle) handles.delete(pageId);
+      if (handles.get(pageId) !== handle) return;
+      handles.delete(pageId);
+      for (const listener of handleListeners) listener(pageId);
     };
+  },
+  /** Called when an editor for some page appears or goes away. */
+  onHandlesChange(listener: (pageId: string) => void): () => void {
+    handleListeners.add(listener);
+    return () => handleListeners.delete(listener);
   },
   get(pageId: string): EditorHandle | undefined {
     return handles.get(pageId);

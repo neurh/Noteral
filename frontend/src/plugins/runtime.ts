@@ -101,7 +101,7 @@ export interface TrialResult {
   /** Errors and console output from the plugin while it ran. */
   logs: { level: string; message: string }[];
   commands: string[];
-  contributions: { sidebarTabs: string[]; statusWidgets: string[]; blockTypes: string[]; nodeTypes: string[]; menuItems: string[]; settings: string[]; overlays: string[]; propertyTypes: string[]; panels: string[]; statusItems: string[] };
+  contributions: { sidebarTabs: string[]; statusWidgets: string[]; railItems: string[]; blockTypes: string[]; nodeTypes: string[]; menuItems: string[]; settings: string[]; overlays: string[]; propertyTypes: string[]; panels: string[]; statusItems: string[] };
   /** App API calls the plugin made while loading. */
   calls: string[];
   /** Write calls that were not run during the test. */
@@ -109,7 +109,7 @@ export interface TrialResult {
 }
 
 /** During a test run these change only the throwaway frame, so they are allowed. */
-const TRIAL_SAFE = /^(ui\.(setStatus|setPanel|addStyles)|sidebar\.(setTab|removeTab|list)|statusBar\.(setWidget|removeWidget|list)|blocks\.(registerType|unregisterType|listTypes)|nodes\.(registerType|unregisterType|listTypes)|views\.post)$/;
+const TRIAL_SAFE = /^(ui\.(setStatus|setPanel|addStyles)|sidebar\.(setTab|removeTab|list)|statusBar\.(setWidget|removeWidget|list)|rail\.(setItem|updateItem|removeItem|list)|blocks\.(registerType|unregisterType|listTypes)|nodes\.(registerType|unregisterType|listTypes)|views\.post)$/;
 
 /** Largest message either side may post (JSON length). Keep in sync with ViewFrame's MAX_MESSAGE. */
 export const MESSAGE_LIMIT = 4 * 1024 * 1024;
@@ -390,7 +390,7 @@ class PluginRuntimeManager {
     } catch (error) {
       return {
         ok: false, status: "failed", error: errorMessage(error), logs: [], commands: [], calls: [], skipped: [],
-        contributions: { sidebarTabs: [], statusWidgets: [], blockTypes: [], nodeTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [], panels: [], statusItems: [] },
+        contributions: { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [], panels: [], statusItems: [] },
       };
     }
     if (!frame) throw new ApiError("Could not start the test frame.", "failed");
@@ -408,6 +408,7 @@ class PluginRuntimeManager {
       contributions: {
         sidebarTabs: frame.contrib.sidebarTabs.map((tab) => tab.id),
         statusWidgets: frame.contrib.statusWidgets.map((widget) => widget.id),
+        railItems: (frame.contrib.railItems ?? []).map((item) => item.id),
         blockTypes: frame.contrib.blockTypes.map((block) => block.type),
         nodeTypes: frame.contrib.nodeTypes.map((node) => node.type),
         menuItems: frame.contrib.menuItems.map((item) => `${item.menu}:${item.id}`),
