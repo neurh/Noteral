@@ -1,7 +1,8 @@
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { parseNodeData } from "./CustomNodeView";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Copy, Download, FilePlus2, History, Maximize2, MoreHorizontal, Pencil, Star, Trash2, Wallpaper } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Download, FilePlus2, History, LayoutTemplate, Maximize2, MoreHorizontal, Pencil, Star, Trash2, Wallpaper } from "lucide-react";
+import { isTemplate } from "../lib/templates";
 import { PageBackgroundDialog } from "./PageBackgroundDialog";
 import { PageHistoryDialog } from "./PageHistoryDialog";
 import { api, errorMessage } from "../lib/api";
@@ -23,6 +24,9 @@ export function PageHeader({ pageId }: { pageId?: string }) {
   const toggleFavorite = useAppStore((state) => state.toggleFavorite);
   const createPage = useAppStore((state) => state.createPage);
   const duplicatePage = useAppStore((state) => state.duplicatePage);
+  const saveAsTemplate = useAppStore((state) => state.saveAsTemplate);
+  const createFromTemplate = useAppStore((state) => state.createFromTemplate);
+  const template = useAppStore((state) => !!page && isTemplate(state.pages, state.pages.find((item) => item.id === page.id)));
   const trashPage = useAppStore((state) => state.trashPage);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const fullWidth = useAppStore((state) => state.settings.fullWidth);
@@ -145,6 +149,15 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void duplicatePage(page.id); }}>
                     <Copy size={14} /> Duplicate
                   </button>
+                  {page.kind === "page" ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => { setMenuOpen(false); void (template ? createFromTemplate(page.id) : saveAsTemplate(page.id)); }}
+                    >
+                      <LayoutTemplate size={14} /> {template ? "New page from this template" : "Save as template"}
+                    </button>
+                  ) : null}
                   <div className="menu-separator" />
                   <button
                     type="button"

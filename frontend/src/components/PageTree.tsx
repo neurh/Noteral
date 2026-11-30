@@ -1,6 +1,7 @@
 import { KindIcon } from "./KindIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Copy, CornerLeftUp, FileText, Folder, FolderInput, FolderOpen, MoreHorizontal, Plus, Star, Table2, Trash2, Pencil, Download, ArrowUpRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, CornerLeftUp, FileText, Folder, FolderInput, FolderOpen, LayoutTemplate, MoreHorizontal, Plus, Star, Table2, Trash2, Pencil, Download, ArrowUpRight } from "lucide-react";
+import { isTemplate } from "../lib/templates";
 import type { PageMeta } from "../lib/api";
 import { api, errorMessage } from "../lib/api";
 import { kindOf, useAppStore } from "../store";
@@ -44,6 +45,8 @@ export function PageTree() {
   const createItem = useAppStore((state) => state.createItem);
   const renamePage = useAppStore((state) => state.renamePage);
   const duplicatePage = useAppStore((state) => state.duplicatePage);
+  const saveAsTemplate = useAppStore((state) => state.saveAsTemplate);
+  const createFromTemplate = useAppStore((state) => state.createFromTemplate);
   const trashPage = useAppStore((state) => state.trashPage);
   const movePage = useAppStore((state) => state.movePage);
   const toggleFavorite = useAppStore((state) => state.toggleFavorite);
@@ -470,6 +473,13 @@ export function PageTree() {
           <button type="button" role="menuitem" onClick={() => { closeMenu(); void selectPage(page.id); }}><ArrowUpRight size={14} /> Open folder</button>
         ) : null}
         <button type="button" role="menuitem" onClick={() => { closeMenu(); void duplicatePage(page.id); }}><Copy size={14} /> Duplicate</button>
+        {kind === "page" ? (
+          isTemplate(pages, page) ? (
+            <button type="button" role="menuitem" onClick={() => { closeMenu(); void createFromTemplate(page.id); }}><LayoutTemplate size={14} /> New page from this template</button>
+          ) : (
+            <button type="button" role="menuitem" onClick={() => { closeMenu(); void saveAsTemplate(page.id); }}><LayoutTemplate size={14} /> Save as template</button>
+          )
+        ) : null}
         {inDatabase ? null : (
           <button type="button" role="menuitem" onClick={() => { closeMenu(); setMoveIds([page.id]); }}><FolderInput size={14} /> Move to…</button>
         )}

@@ -1,4 +1,6 @@
-import { FileText, Folder, Shapes, Table2 } from "lucide-react";
+import { FileText, Folder, LayoutTemplate, Shapes, Table2 } from "lucide-react";
+import { useMemo } from "react";
+import { templatePages } from "../lib/templates";
 import { useContributions } from "../lib/contributions";
 import { PageIcon } from "./PageIcon";
 import { useAppStore, type ItemKind } from "../store";
@@ -26,7 +28,15 @@ export function newItemData(kind: ItemKind): string {
 
 export function NewItemMenu({ anchor, parentId = "", onClose, onCreated }: NewItemMenuProps) {
   const createItem = useAppStore((state) => state.createItem);
+  const createFromTemplate = useAppStore((state) => state.createFromTemplate);
+  const pages = useAppStore((state) => state.pages);
+  const templates = useMemo(() => templatePages(pages).slice(0, 6), [pages]);
   const { nodeTypes } = useContributions();
+  async function fromTemplate(templateId: string) {
+    onClose();
+    const meta = await createFromTemplate(templateId, { parentId });
+    if (meta) onCreated?.(meta.id, "page");
+  }
   async function create(kind: ItemKind, data = newItemData(kind), title?: string) {
     onClose();
     const meta = await createItem(kind, parentId, { data, ...(title ? { title } : {}) });
@@ -44,6 +54,18 @@ export function NewItemMenu({ anchor, parentId = "", onClose, onCreated }: NewIt
             <span className="new-item-text">
               <span className="new-item-name">{name}</span>
               <span className="new-item-hint">{hint}</span>
+            </span>
+          </button>
+        ))}
+        {templates.length ? <div className="db-menu-label">From a template</div> : null}
+        {templates.map((template) => (
+          <button key={template.id} type="button" role="menuitem" className="db-menu-item new-item" onClick={() => void fromTemplate(template.id)}>
+            <span className="new-item-icon kind-page">
+              {template.icon ? <PageIcon value={template.icon} size={16} fallback={<LayoutTemplate size={16} />} /> : <LayoutTemplate size={16} />}
+            </span>
+            <span className="new-item-text">
+              <span className="new-item-name">{template.title || "Untitled"}</span>
+              <span className="new-item-hint">New page with this template's content</span>
             </span>
           </button>
         ))}

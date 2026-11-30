@@ -18,6 +18,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { ImportDialog } from "./components/ImportDialog";
+import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
 import { HostDialogs } from "./components/HostDialogs";
@@ -95,6 +96,26 @@ function makeCommands(): AppCommand[] {
       run: () => {
         const state = store.getState();
         void state.createPage(state.activePageId);
+      },
+    },
+    {
+      id: "app.new-from-template",
+      title: "New page from template…",
+      category: "Pages",
+      description: "Start a page from one in your Templates folder",
+      keywords: "template create copy reuse boilerplate",
+      run: () => store.getState().setOverlay("templates"),
+    },
+    {
+      id: "app.save-as-template",
+      title: "Save page as template",
+      category: "Pages",
+      description: "Copy the current page into the Templates folder",
+      keywords: "template reuse boilerplate",
+      run: () => {
+        const state = store.getState();
+        if (state.activePageId) void state.saveAsTemplate(state.activePageId);
+        else state.notify("Open a page first, then save it as a template.");
       },
     },
     {
@@ -602,6 +623,7 @@ export default function App() {
       <WorkspaceDialog />
       <LibraryDialog />
       <ImportDialog />
+      <TemplatePickerDialog />
       <PluginManager />
       <HostDialogs />
       <OverlayLayer />

@@ -635,3 +635,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: the page is a normal page titled `YYYY-MM-DD`; nothing new to learn. The Journal reads newest first.
 - 390: rail keeps the button visible (the tree toggle collapses as before); the page title fits on one line.
 - States: existing day opens without creating; double press creates once; "Next/Previous daily note" toasts at the ends and when the page in front isn't a daily note.
+
+## Page templates (`TemplatePickerDialog.tsx`, `NewItemMenu.tsx`, page/tree menus)
+
+- Gold: the existing page picker (`PagePickerDialog`) — same modal, search and list; the + New menu reuses its own row style for a "From a template" section; menus get one "Save as template" / "New page from this template" item with the LayoutTemplate icon.
+- Hierarchy: picker title → one line naming where templates live and which placeholders are filled → templates. The "Save … as a template" row appears only when there are no templates yet, so Enter always picks a template once you have one.
+- Checked on the server build at 1280×820 and 390×844 (`/tmp/shots/tpl-*.png`, `/tmp/shots/tpl2-*.png`; scripts `/tmp/shots/tpl.mjs`, `tpl2.mjs`): picker fits at both widths, the filled page ("Meeting 2026-11-30", "Agenda for Monday 2026-11-30") and the daily note template ("Journal for Monday · yesterday was 2026-11-29") came out right.
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

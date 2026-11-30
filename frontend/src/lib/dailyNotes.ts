@@ -32,11 +32,17 @@ export function addDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
-/** The top-level Journal folder (first by position when there are several), if any. */
-export function findJournalFolder(pages: readonly PageMeta[]): PageMeta | undefined {
+/** The top-level folder named `title` (any case; first by position when there are several), if any. */
+export function findTopLevelFolder(pages: readonly PageMeta[], title: string): PageMeta | undefined {
+  const wanted = title.toLowerCase();
   return pages
-    .filter((page) => page.kind === "folder" && !page.parentId && !page.deletedAt && page.title.trim().toLowerCase() === JOURNAL_FOLDER_TITLE.toLowerCase())
+    .filter((page) => page.kind === "folder" && !page.parentId && !page.deletedAt && page.title.trim().toLowerCase() === wanted)
     .sort((a, b) => a.position - b.position)[0];
+}
+
+/** The top-level Journal folder, if any. */
+export function findJournalFolder(pages: readonly PageMeta[]): PageMeta | undefined {
+  return findTopLevelFolder(pages, JOURNAL_FOLDER_TITLE);
 }
 
 function dailyNotes(pages: readonly PageMeta[], folderId: string): PageMeta[] {

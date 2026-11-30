@@ -6,6 +6,7 @@ import { sameOutline } from "./lib/docStats";
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
+import { TEMPLATES_FOLDER_TITLE, dailyNoteTemplate, fillTemplateDoc, findTemplatesFolder, isTemplate, templatePageTitle, templateValues } from "./lib/templates";
 import { JOURNAL_FOLDER_TITLE, addDays, adjacentDailyNote, dailyNoteInsertBefore, dailyNoteTitle, findDailyNote, findJournalFolder, isDailyNote } from "./lib/dailyNotes";
 import {
   addTab as addTabToPane,
@@ -32,7 +33,7 @@ import {
 } from "./lib/panes";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | null;
+export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | null;
 /** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
@@ -195,6 +196,16 @@ interface AppState {
   openDailyNote: (offsetDays?: number) => Promise<void>;
   /** From the daily note in front, open the nearest earlier (-1) or later (+1) existing one. */
   stepDailyNote: (direction: -1 | 1) => Promise<void>;
+  /**
+   * New page with a copy of a template's blocks (placeholders filled in). `day` is the date
+   * {{date}} names (defaults to today). Opens it unless `open` is false.
+   */
+  createFromTemplate: (
+    templateId: string,
+    options?: { parentId?: string; title?: string; day?: Date; open?: boolean },
+  ) => Promise<PageMeta | null>;
+  /** Copy a page (and its sub-pages) into the Templates folder, creating the folder if needed. */
+  saveAsTemplate: (pageId: string) => Promise<void>;
   /** Creates a page, folder or database. Pages and databases open in a tab unless `open` is false. */
   createItem: (
     kind: ItemKind,
@@ -1028,13 +1039,75 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (!folder) return;
       }
       const before = dailyNoteInsertBefore(get().pages, folder.id, title);
-      const created = await get().createItem("page", folder.id, { title });
+      const template = dailyNoteTemplate(get().pages);
+      const created = template
+        ? await get().createFromTemplate(template.id, { parentId: folder.id, title, day: addDays(new Date(), offsetDays) })
+        : await get().createItem("page", folder.id, { title });
       if (created && before) await get().movePage(created.id, folder.id, before);
     };
     dailyNoteInFlight = run().finally(() => {
       dailyNoteInFlight = null;
     });
     return dailyNoteInFlight;
+  },
+
+  createFromTemplate: async (templateId, options = {}) => {
+    const workspaceId = get().workspace?.id;
+    const template = get().pages.find((page) => page.id === templateId);
+    if (!workspaceId || !template) return null;
+    try {
+      // The template may be open with edits still in the save debounce.
+      await get().saveNow(templateId);
+      const source = await api.openPage(workspaceId, templateId);
+      if (get().workspace?.id !== workspaceId) return null;
+      const values = templateValues(new Date(), options.day);
+      const title = options.title ?? templatePageTitle(template, values);
+      const docJson = fillTemplateDoc(source.docJson, { ...values, title });
+      const created = await get().createItem("page", options.parentId ?? "", { title, open: false });
+      if (!created) return null;
+      if (docJson && docJson !== "[]") {
+        const revision = get().documents[created.id]?.revision ?? 1;
+        const result = await api.savePage(workspaceId, created.id, docJson, revision);
+        set((state) => {
+          const doc = state.documents[created.id];
+          if (!doc) return {};
+          const next = { ...doc, docJson, revision: result.revision, updatedAt: result.updatedAt, wordCount: result.wordCount, blockCount: result.blockCount };
+          return { documents: { ...state.documents, [created.id]: next } };
+        });
+      }
+      if (template.icon || template.cover) await get().setPageAppearance(created.id, template.icon, template.cover);
+      if (options.open !== false) await get().selectPage(created.id);
+      return get().pages.find((page) => page.id === created.id) ?? created;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return null;
+    }
+  },
+
+  saveAsTemplate: async (pageId) => {
+    const workspaceId = get().workspace?.id;
+    const page = get().pages.find((item) => item.id === pageId);
+    if (!workspaceId || !page || page.kind !== "page") return;
+    if (isTemplate(get().pages, page)) {
+      get().notify("This page is already a template.");
+      return;
+    }
+    try {
+      let folder = findTemplatesFolder(get().pages);
+      if (!folder) {
+        folder = (await get().createItem("folder", "", { title: TEMPLATES_FOLDER_TITLE, open: false })) ?? undefined;
+        if (!folder) return;
+      }
+      await get().saveNow(pageId);
+      const result = await api.duplicatePage(workspaceId, pageId);
+      if (get().workspace?.id !== workspaceId) return;
+      set(snapshotPatch(result.snapshot, get()));
+      await get().movePage(result.pageId, folder.id, "");
+      await get().renamePage(result.pageId, page.title);
+      get().notify(`Saved "${page.title || "Untitled"}" as a template. Use "New page from template" to start a page from it.`, "success");
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+    }
   },
 
   stepDailyNote: async (direction) => {
