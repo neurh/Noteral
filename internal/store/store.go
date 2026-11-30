@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -31,7 +32,10 @@ type Store struct {
 	workspaces map[string]*WorkspaceDB
 	closed     bool
 
-	backupMu sync.Mutex
+	backupMu     sync.Mutex
+	backupWG     sync.WaitGroup
+	backupCtx    context.Context
+	cancelBackup context.CancelFunc
 }
 
 // WorkspaceDB is one isolated workspace database. MaxOpenConns(1) serializes
@@ -44,6 +48,7 @@ type WorkspaceDB struct {
 // Open initializes the application registry and default workspace.
 func Open(info datadir.Info) (*Store, error) {
 	s := &Store{info: info, workspaces: map[string]*WorkspaceDB{}}
+	s.backupCtx, s.cancelBackup = context.WithCancel(context.Background())
 	db, err := openDB(info.AppDB)
 	if err != nil {
 		return nil, fmt.Errorf("open application database: %w", err)
@@ -57,7 +62,11 @@ func Open(info datadir.Info) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	go s.BackupIfNeeded()
+	s.backupWG.Add(1)
+	go func() {
+		defer s.backupWG.Done()
+		s.BackupIfNeeded()
+	}()
 	return s, nil
 }
 
@@ -192,6 +201,14 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.mu.Unlock()
+
+	// Stop an in-flight daily backup and wait for it to clean up its temp
+	// directory before the databases it reads from are closed.
+	s.cancelBackup()
+	s.backupWG.Wait()
+
+	s.mu.Lock()
 	workspaces := make([]*WorkspaceDB, 0, len(s.workspaces))
 	for _, ws := range s.workspaces {
 		workspaces = append(workspaces, ws)
