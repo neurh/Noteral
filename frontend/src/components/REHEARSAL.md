@@ -585,3 +585,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: group label + one-paragraph promise ("nothing you have now is overwritten") → one action row → the list. Rows collapse to date + summary; only the expanded snapshot shows per-workspace restore buttons, so seven days × N workspaces never becomes a wall of buttons.
 - States checked: loading, empty ("first one is written a few seconds after Noteral starts"), read error, backing up (spinner), restoring (spinner, other buttons disabled), restored (button becomes "Open copy", toast names the new workspace), workspace deleted since the backup ("deleted since").
 - At 390 the summary wraps under the date and restore buttons wrap under the workspace name; no horizontal scroll.
+
+## Import Markdown (`ImportDialog.tsx`)
+
+- Gold: the app's `Modal` (medium), raised cards on `--bg`, accent icons, `.primary-button`/`.secondary-button` footer — same family as the Backups and Page history dialogs. Tokens only (`styles/import.css`).
+- Hierarchy: two big choices (folder / files) → four short bullets saying what carries over and that nothing existing changes → review card (name + counts) with one primary action → progress → result card with counts and an "Open" action.
+- States checked against the server build with a real sample vault: pick, review (hidden `.obsidian` file noted), running (backup then progress), done with one unresolved link note, problems list (unit-tested path). Imported pages verified: page links, callout, image, properties panel showing front matter.
+- 1280×820 and 390×844 (`/tmp/shots/imp-*.png`); at 390 the choices stack and copy wraps without horizontal scroll. Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+

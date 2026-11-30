@@ -17,6 +17,7 @@ import { Toasts } from "./components/Toasts";
 import { CommandPalette } from "./components/CommandPalette";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { LibraryDialog } from "./components/LibraryDialog";
+import { ImportDialog } from "./components/ImportDialog";
 import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
 import { HostDialogs } from "./components/HostDialogs";
@@ -257,6 +258,13 @@ function makeCommands(): AppCommand[] {
       category: "Plugins",
       description: "Install, enable, or remove sandboxed extensions",
       run: () => store.getState().setOverlay("plugins"),
+    },
+    {
+      id: "app.import-markdown",
+      title: "Import Markdown or Obsidian vault…",
+      category: "Noteral",
+      description: "Bring in a folder of .md notes with links, images and front matter",
+      run: () => store.getState().setOverlay("import"),
     },
     {
       id: "app.settings",
@@ -538,6 +546,7 @@ export default function App() {
       <CommandPalette />
       <WorkspaceDialog />
       <LibraryDialog />
+      <ImportDialog />
       <PluginManager />
       <HostDialogs />
       <OverlayLayer />

@@ -1,0 +1,43 @@
+/* Import Markdown dialog (components/ImportDialog.tsx). App tokens only. */
+.import-pick { display: flex; flex-direction: column; gap: 14px; }
+.import-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.import-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 104px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
+.import-choice > svg { margin-bottom: 4px; color: var(--accent); }
+.import-choice:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.import-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.import-choice-title { font-size: 13px; font-weight: 580; }
+.import-choice-desc { color: var(--text-muted); font-size: 11.5px; line-height: 1.45; }
+.import-notes { margin: 0; padding: 0 0 0 16px; color: var(--text-soft); font-size: 12px; line-height: 1.5; }
+.import-notes li + li { margin-top: 5px; }
+.import-notes strong { color: var(--text); font-weight: 560; }
+.import-notes code { padding: 0 4px; border-radius: 4px; background: var(--bg-sunken); font-family: var(--font-mono); font-size: 11px; }
+
+.import-review, .import-done { display: flex; flex-direction: column; gap: 10px; }
+.import-summary { display: flex; align-items: center; gap: 11px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.import-summary > svg { flex: 0 0 auto; color: var(--accent); }
+.import-summary > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.import-summary-title { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 580; text-overflow: ellipsis; white-space: nowrap; }
+.import-summary-meta { color: var(--text-muted); font-size: 11.5px; }
+.import-summary > svg.import-ok { color: var(--success); }
+.import-summary > svg.import-warn { color: var(--warning); }
+.import-hint { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+
+.import-running { display: flex; align-items: flex-start; gap: 11px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.import-running > svg { flex: 0 0 auto; margin-top: 1px; color: var(--accent); }
+.import-running-copy { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.import-running-label { overflow: hidden; color: var(--text); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.import-running-meta { color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.import-bar { height: 4px; border-radius: 99px; background: var(--bg-sunken); overflow: hidden; }
+.import-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 160ms ease; }
+
+.import-failures { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.import-failures > summary { padding: 9px 12px; color: var(--text); font-size: 12px; font-weight: 540; cursor: pointer; }
+.import-failures ul { max-height: 180px; margin: 0; padding: 0 12px 8px; overflow: auto; list-style: none; }
+.import-failures li { display: flex; flex-direction: column; gap: 1px; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.import-failure-path { overflow-wrap: anywhere; color: var(--text); font-family: var(--font-mono); font-size: 11px; }
+.import-failure-msg { color: var(--text-muted); font-size: 11.5px; }
+
+@media (max-width: 520px) {
+  .import-choices { grid-template-columns: 1fr; }
+  .import-choice { min-height: 0; }
+}

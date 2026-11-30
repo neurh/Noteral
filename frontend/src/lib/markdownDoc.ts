@@ -126,3 +126,8 @@ export function appendMarkdown(docJson: string, markdown: string): string {
   const added = markdown.trim() ? parseMarkdown(markdown, existing) : [];
   return JSON.stringify([...kept, ...added]);
 }
+
+/** Markdown → BlockNote JSON blocks with the default schema (no marker handling). */
+export function markdownToBlocks(markdown: string): JsonBlock[] {
+  return markdown.trim() ? (editor().tryParseMarkdownToBlocks(markdown) as JsonBlock[]) : [];
+}

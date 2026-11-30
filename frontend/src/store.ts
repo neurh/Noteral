@@ -31,7 +31,7 @@ import {
 } from "./lib/panes";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | null;
+export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | null;
 /** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */

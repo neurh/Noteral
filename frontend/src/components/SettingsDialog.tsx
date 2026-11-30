@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   Check,
   Copy,
+  FolderInput,
   FolderOpen,
   Globe,
   HardDrive,
@@ -248,7 +249,7 @@ export function SettingsDialog() {
               <section className="settings-group">
                 <div className="settings-group-head">
                   <h4>Workspace tools</h4>
-                  <p>Jump to the library or manage the extensions that live beside your notes.</p>
+                  <p>Find pages, bring notes in from other apps, or manage the extensions that live beside your notes.</p>
                 </div>
                 <div className="settings-row">
                   <span className="settings-row-copy">
@@ -257,6 +258,15 @@ export function SettingsDialog() {
                   </span>
                   <button type="button" className="secondary-button" onClick={() => setOverlay("library")}>
                     <LibraryBig size={14} /> Open library
+                  </button>
+                </div>
+                <div className="settings-row">
+                  <span className="settings-row-copy">
+                    <span className="settings-row-title">Import Markdown</span>
+                    <span className="settings-row-desc">Bring in an Obsidian vault or a folder of .md notes as a new folder.</span>
+                  </span>
+                  <button type="button" className="secondary-button" onClick={() => setOverlay("import")}>
+                    <FolderInput size={14} /> Import…
                   </button>
                 </div>
                 <div className="settings-row">
