@@ -1,8 +1,9 @@
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { parseNodeData } from "./CustomNodeView";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Copy, Download, FilePlus2, Maximize2, MoreHorizontal, Pencil, Star, Trash2, Wallpaper } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Download, FilePlus2, History, Maximize2, MoreHorizontal, Pencil, Star, Trash2, Wallpaper } from "lucide-react";
 import { PageBackgroundDialog } from "./PageBackgroundDialog";
+import { PageHistoryDialog } from "./PageHistoryDialog";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { kindOf, useAppStore } from "../store";
@@ -28,6 +29,7 @@ export function PageHeader({ pageId }: { pageId?: string }) {
   const notify = useAppStore((state) => state.notify);
   const [menuOpen, setMenuOpen] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -158,6 +160,11 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                       <Wallpaper size={14} /> Background…
                     </button>
                   ) : null}
+                  {kindOf(page) === "page" ? (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setHistoryOpen(true); }}>
+                      <History size={14} /> Page history…
+                    </button>
+                  ) : null}
                   <div className="menu-separator" />
                   <button type="button" role="menuitem" onClick={() => void exportPage("markdown")}><Download size={14} /> Export Markdown</button>
                   <button type="button" role="menuitem" onClick={() => void exportPage("json")}><Download size={14} /> Export JSON</button>
@@ -178,6 +185,7 @@ export function PageHeader({ pageId }: { pageId?: string }) {
               ) : null}
             </div>
             {backgroundOpen ? <PageBackgroundDialog open onClose={() => setBackgroundOpen(false)} pageId={page.id} /> : null}
+            {historyOpen ? <PageHistoryDialog open onClose={() => setHistoryOpen(false)} pageId={page.id} /> : null}
           </>
         ) : null}
       </div>

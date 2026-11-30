@@ -193,6 +193,22 @@ func (s *AppService) SavePage(workspaceID, pageID, docJSON string, expectedRevis
 	return s.store.SavePage(workspaceID, pageID, docJSON, expectedRevision)
 }
 
+// ListPageVersions returns a page's history snapshots, newest first.
+func (s *AppService) ListPageVersions(workspaceID, pageID string) ([]store.PageVersion, error) {
+	return s.store.ListPageVersions(workspaceID, pageID)
+}
+
+// GetPageVersion returns one snapshot with its body and a Markdown preview.
+func (s *AppService) GetPageVersion(workspaceID, pageID string, versionID int64) (store.PageVersionDocument, error) {
+	return s.store.GetPageVersion(workspaceID, pageID, versionID)
+}
+
+// RestorePageVersion replaces the page body with a snapshot (after snapshotting
+// the current body) and returns the reloaded page.
+func (s *AppService) RestorePageVersion(workspaceID, pageID string, versionID int64) (store.PageDocument, error) {
+	return s.store.RestorePageVersion(workspaceID, pageID, versionID)
+}
+
 func (s *AppService) SaveUITabs(workspaceID string, tabs []string, activeTab string, homeTabs map[string]store.HomeTabSettings, layout string, homeViews json.RawMessage, homePrefs json.RawMessage) error {
 	return s.store.SaveUITabs(workspaceID, tabs, activeTab, homeTabs, layout, homeViews, homePrefs)
 }

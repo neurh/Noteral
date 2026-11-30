@@ -566,3 +566,15 @@ Frames → findings → fixes:
 - The show/hide switch in the list was a `<span>`: clicking the track did nothing (Settings' toggles sit in a `<label>`). Fix: the switch is a `<label className="switch">`.
 - Reload lost the layout: nothing loaded the customization document at startup (only the first SDK call did), so the rail started from defaults and a write before loading would have saved an empty document over the user's themes and layers. Fix: `main.tsx` calls `customizations.load()` at startup, and rail writes in `railActions.ts` load first when needed. Verified: moved Graph view up, reloaded, order kept.
 - Script log: move to bottom group, hide, re-show, Reset and reload all give the expected key order; no page or console errors.
+
+## Page history dialog (`PageHistoryDialog.tsx`)
+
+Gold: the app's own `Modal` (large), the sunken list / raised preview split already used by the Appearance dialog, `.primary-button`/`.secondary-button` footer, accent-soft selected row, reading font for the preview. No new tokens.
+
+States: populated list grouped Today / Yesterday, selected autosave, "Before a large deletion" row, restore → toast + editor reloaded (status bar word count changed 79 → 34) → reopened list shows the new "Before restoring an older version" row at the top; 390×844 stacks the list above the preview with the footer pinned. Empty and error states are text-only and use the same body.
+
+Captured: 1280×820 and 390×844 in `/tmp/shots/`: `hist-wide.png`, `hist-wide-2.png`, `hist-restored.png`, `hist-after.png`, `hist-narrow.png`. Harness: server build (`go build -tags server`), data seeded by a throwaway Go program that saved six bodies through `Store.SavePage` and aged the snapshots between saves; playwright script `/tmp/shots/hist.mjs`.
+
+Gate: real app screen, so the stageshow `film --gate` loop does not apply; rehearsed with exact-size stills.
+
+Frames → findings → fixes: none needed after the first pass; the list column (236px) fits "Before restoring an older version · 79 words" by wrapping to two lines, which reads fine.

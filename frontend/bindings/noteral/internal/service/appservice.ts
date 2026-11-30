@@ -213,6 +213,13 @@ export function GetPageTitles(workspaceID: string): $CancellablePromise<{ [_ in 
     return $Call.ByID(2452024722, workspaceID);
 }
 
+/**
+ * GetPageVersion returns one snapshot with its body and a Markdown preview.
+ */
+export function GetPageVersion(workspaceID: string, pageID: string, versionID: number): $CancellablePromise<store$0.PageVersionDocument> {
+    return $Call.ByID(451570819, workspaceID, pageID, versionID);
+}
+
 export function GetPluginEnvironment(): $CancellablePromise<$models.PluginEnvironment> {
     return $Call.ByID(3211158162);
 }
@@ -302,6 +309,13 @@ export function ListAIProviders(): $CancellablePromise<ai$0.ProviderView[] | nul
     return $Call.ByID(944546714);
 }
 
+/**
+ * ListPageVersions returns a page's history snapshots, newest first.
+ */
+export function ListPageVersions(workspaceID: string, pageID: string): $CancellablePromise<store$0.PageVersion[] | null> {
+    return $Call.ByID(721897312, workspaceID, pageID);
+}
+
 export function ListPluginCatalog(): $CancellablePromise<plugins$0.CatalogEntry[] | null> {
     return $Call.ByID(1234012736);
 }
@@ -370,6 +384,14 @@ export function RenameWorkspace(id: string, name: string): $CancellablePromise<s
 
 export function RestorePage(workspaceID: string, pageID: string): $CancellablePromise<store$0.WorkspaceSnapshot> {
     return $Call.ByID(1670290655, workspaceID, pageID);
+}
+
+/**
+ * RestorePageVersion replaces the page body with a snapshot (after snapshotting
+ * the current body) and returns the reloaded page.
+ */
+export function RestorePageVersion(workspaceID: string, pageID: string, versionID: number): $CancellablePromise<store$0.PageDocument> {
+    return $Call.ByID(3320347073, workspaceID, pageID, versionID);
 }
 
 export function RevealDataDir(): $CancellablePromise<void> {

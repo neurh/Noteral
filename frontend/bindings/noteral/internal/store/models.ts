@@ -164,6 +164,36 @@ export interface PageMeta {
 }
 
 /**
+ * PageVersion describes one saved snapshot (without its body).
+ */
+export interface PageVersion {
+    "id": number;
+    "pageId": string;
+    "revision": number;
+    "title": string;
+    "savedAt": string;
+    "createdAt": string;
+    "wordCount": number;
+    "reason": string;
+}
+
+/**
+ * PageVersionDocument is a snapshot with its body, for previewing.
+ */
+export interface PageVersionDocument {
+    "id": number;
+    "pageId": string;
+    "revision": number;
+    "title": string;
+    "savedAt": string;
+    "createdAt": string;
+    "wordCount": number;
+    "reason": string;
+    "docJson": string;
+    "markdown": string;
+}
+
+/**
  * SaveResult confirms a committed save.
  */
 export interface SaveResult {

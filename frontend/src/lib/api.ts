@@ -19,6 +19,8 @@ import type {
   AppSettings,
   PageDocument,
   PageMeta,
+  PageVersion,
+  PageVersionDocument,
   SaveResult,
   SearchHit,
   Workspace,
@@ -44,7 +46,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, Bootstrap, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, Bootstrap, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -71,6 +73,9 @@ export const api = {
     AppService.MovePage(workspaceId, pageId, newParentId, beforeId),
   savePage: (workspaceId: string, pageId: string, docJson: string, expectedRevision: number) =>
     AppService.SavePage(workspaceId, pageId, docJson, expectedRevision),
+  listPageVersions: (workspaceId: string, pageId: string) => AppService.ListPageVersions(workspaceId, pageId),
+  getPageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.GetPageVersion(workspaceId, pageId, versionId),
+  restorePageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.RestorePageVersion(workspaceId, pageId, versionId),
   saveTabs: (workspaceId: string, tabs: string[], activeTab: string, homeTabs: Record<string, HomeTabSettings>, layout: string, homeViews: HomeCustomView[], homePrefs: HomePrefs) =>
     AppService.SaveUITabs(workspaceId, tabs, activeTab, homeTabs, layout, homeViews, homePrefs),
   toggleFavorite: (workspaceId: string, pageId: string) => AppService.ToggleFavorite(workspaceId, pageId),

@@ -183,16 +183,21 @@ func (s *Store) SavePage(workspaceID, pageID, docJSON string, expectedRevision i
 		return SaveResult{}, err
 	}
 	defer tx.Rollback()
-	var current int64
-	err = tx.QueryRow(`SELECT revision FROM pages WHERE id=? AND deleted_at IS NULL`, pageID).Scan(&current)
+	var old pageBody
+	err = tx.QueryRow(`SELECT revision,title,doc_json,text_content,updated_at FROM pages WHERE id=? AND deleted_at IS NULL`, pageID).
+		Scan(&old.Revision, &old.Title, &old.DocJSON, &old.Text, &old.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SaveResult{}, fmt.Errorf("page not found")
 	}
 	if err != nil {
 		return SaveResult{}, err
 	}
+	current := old.Revision
 	if expectedRevision > 0 && current != expectedRevision {
 		return SaveResult{}, &ConflictError{Expected: expectedRevision, Current: current}
+	}
+	if err := maybeSnapshot(tx, pageID, old, normalized, analysis.Text); err != nil {
+		return SaveResult{}, err
 	}
 	now := nowString()
 	newRevision := current + 1
@@ -1289,6 +1294,7 @@ func deletePages(tx *sql.Tx, ids []string) error {
 		`DELETE FROM favorites WHERE page_id IN (` + marks + `)`,
 		`DELETE FROM recent WHERE page_id IN (` + marks + `)`,
 		`DELETE FROM tabs WHERE page_id IN (` + marks + `)`,
+		`DELETE FROM page_versions WHERE page_id IN (` + marks + `)`,
 	} {
 		if _, err := tx.Exec(stmt, args...); err != nil {
 			return err

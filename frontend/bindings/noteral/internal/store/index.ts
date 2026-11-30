@@ -11,6 +11,8 @@ export type {
     NewItem,
     PageDocument,
     PageMeta,
+    PageVersion,
+    PageVersionDocument,
     SaveResult,
     SearchHit,
     Workspace,

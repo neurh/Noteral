@@ -423,6 +423,10 @@ func (s *Store) openWorkspaceLocked(id string, seedWelcome bool) (*WorkspaceDB, 
 		_ = db.Close()
 		return nil, err
 	}
+	if err := ensureVersionTables(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if err := ensureWorkspaceSeed(ws); err != nil {
 		_ = db.Close()
 		return nil, err
