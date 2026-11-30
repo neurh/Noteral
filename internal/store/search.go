@@ -3,7 +3,6 @@ package store
 import (
 	"fmt"
 	"strings"
-	"unicode"
 )
 
 const (
@@ -11,8 +10,9 @@ const (
 	snipEnd   = "\uE001"
 )
 
-// Search queries the FTS5 index. If FTS is unavailable at runtime it falls
-// back to a bounded LIKE scan so search still works.
+// Search queries the FTS5 index (see parseSearchQuery for the syntax). If FTS
+// is unavailable at runtime it falls back to a bounded LIKE scan so search
+// still works.
 func (s *Store) Search(workspaceID, query string, limit int) ([]SearchHit, error) {
 	ws, err := s.workspace(workspaceID)
 	if err != nil {
@@ -21,32 +21,76 @@ func (s *Store) Search(workspaceID, query string, limit int) ([]SearchHit, error
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	match := ftsMatchQuery(query)
-	if match == "" {
+	q := parseSearchQuery(query)
+	match := q.match()
+	if match == "" && len(q.folders) == 0 {
 		return []SearchHit{}, nil
 	}
-	rows, err := ws.DB.Query(`SELECT p.id,p.title,snippet(pages_fts,1,?,?,'…',24),p.updated_at
-		FROM pages_fts JOIN pages p ON p.seq=pages_fts.rowid
-		WHERE pages_fts MATCH ? AND p.deleted_at IS NULL
-		ORDER BY bm25(pages_fts,8.0,1.0), p.updated_at DESC LIMIT ?`, snipStart, snipEnd, match, limit)
+	out, err := s.searchIndex(ws, q, limit)
 	if err == nil {
-		defer rows.Close()
-		var out []SearchHit
-		for rows.Next() {
-			var h SearchHit
-			if err := rows.Scan(&h.PageID, &h.Title, &h.Snippet, &h.UpdatedAt); err != nil {
-				return nil, err
-			}
-			out = append(out, h)
-		}
-		if err := rows.Err(); err == nil {
-			if out == nil {
-				out = []SearchHit{}
-			}
-			return out, nil
+		return out, nil
+	}
+	if match == "" {
+		return nil, err
+	}
+	return s.searchFallback(ws, q.plain(), limit)
+}
+
+// searchIndex runs a parsed query against pages_fts. With only in:Folder and
+// no words it lists that folder's pages, most recently edited first.
+func (s *Store) searchIndex(ws *WorkspaceDB, q searchQuery, limit int) ([]SearchHit, error) {
+	var sql strings.Builder
+	var args []any
+	if len(q.folders) > 0 {
+		marks := strings.TrimSuffix(strings.Repeat("?,", len(q.folders)), ",")
+		sql.WriteString(`WITH RECURSIVE scope(id, depth) AS (
+			SELECT id, 0 FROM pages WHERE deleted_at IS NULL AND lower(trim(title)) IN (` + marks + `)
+			UNION SELECT p.id, s.depth+1 FROM pages p JOIN scope s ON p.parent_id = s.id
+				WHERE p.deleted_at IS NULL AND s.depth < 64
+		) `)
+		for _, f := range q.folders {
+			args = append(args, strings.ToLower(strings.TrimSpace(f)))
 		}
 	}
-	return s.searchFallback(ws, query, limit)
+	match := q.match()
+	if match != "" {
+		sql.WriteString(`SELECT p.id,p.title,snippet(pages_fts,1,?,?,'…',24),p.updated_at,p.doc_json
+			FROM pages_fts JOIN pages p ON p.seq=pages_fts.rowid
+			WHERE pages_fts MATCH ? AND p.deleted_at IS NULL`)
+		args = append(args, snipStart, snipEnd, match)
+	} else {
+		sql.WriteString(`SELECT p.id,p.title,substr(p.text_content,1,180),p.updated_at,''
+			FROM pages p WHERE p.deleted_at IS NULL AND p.kind <> 'folder'`)
+	}
+	if len(q.folders) > 0 {
+		sql.WriteString(` AND p.id IN (SELECT id FROM scope WHERE depth > 0)`)
+	}
+	if exclude := q.exclude(); exclude != "" {
+		sql.WriteString(` AND p.seq NOT IN (SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?)`)
+		args = append(args, exclude)
+	}
+	if match != "" {
+		sql.WriteString(` ORDER BY bm25(pages_fts,8.0,1.0), p.updated_at DESC LIMIT ?`)
+	} else {
+		sql.WriteString(` ORDER BY p.updated_at DESC LIMIT ?`)
+	}
+	args = append(args, limit)
+	rows, err := ws.DB.Query(sql.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SearchHit{}
+	for rows.Next() {
+		var h SearchHit
+		var doc string
+		if err := rows.Scan(&h.PageID, &h.Title, &h.Snippet, &h.UpdatedAt, &doc); err != nil {
+			return nil, err
+		}
+		h.BlockID = firstMatchingBlock(doc, q)
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) searchFallback(ws *WorkspaceDB, query string, limit int) ([]SearchHit, error) {
@@ -113,38 +157,6 @@ func makeSnippet(text, query string) string {
 }
 
 func isRuneBoundary(b byte) bool { return b&0xC0 != 0x80 }
-
-// ftsMatchQuery turns arbitrary user text into safe FTS5 prefix terms.
-func ftsMatchQuery(query string) string {
-	var terms []string
-	var b strings.Builder
-	flush := func() {
-		if b.Len() == 0 {
-			return
-		}
-		t := b.String()
-		b.Reset()
-		if len([]rune(t)) < 1 {
-			return
-		}
-		terms = append(terms, `"`+strings.ReplaceAll(t, `"`, `""`)+`"*`)
-	}
-	for _, r := range query {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
-			b.WriteRune(r)
-		} else {
-			flush()
-		}
-		if len(terms) >= 8 {
-			break
-		}
-	}
-	flush()
-	if len(terms) > 8 {
-		terms = terms[:8]
-	}
-	return strings.Join(terms, " ")
-}
 
 // SearchStatus is used by diagnostics/tests to confirm the index is usable.
 func (s *Store) SearchStatus(workspaceID string) error {

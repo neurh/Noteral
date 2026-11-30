@@ -2,8 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { FileText, LoaderCircle, Search } from "lucide-react";
 import { api, list, type SearchHit } from "../lib/api";
 import { splitSnippet } from "../lib/format";
+import { openPageAtBlock } from "../lib/mentions";
 import { useAppStore } from "../store";
 import { Modal } from "./Modal";
+
+/** The search operators, shown under the results so they can be discovered. */
+const SEARCH_SYNTAX: [string, string][] = [
+  ['"exact words"', "phrase"],
+  ["-word", "leave out"],
+  ["a OR b", "either"],
+  ["title:word", "titles only"],
+  ["in:Folder", "inside a folder"],
+];
 
 export function LibraryDialog() {
   const open = useAppStore((state) => state.overlay === "library");
@@ -21,7 +31,7 @@ export function LibraryDialog() {
     () =>
       [...pages]
         .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
-        .map((page) => ({ pageId: page.id, title: page.title, snippet: "", updatedAt: page.updatedAt })),
+        .map((page): SearchHit => ({ pageId: page.id, title: page.title, snippet: "", updatedAt: page.updatedAt, blockId: "" })),
     [pages],
   );
 
@@ -66,9 +76,9 @@ export function LibraryDialog() {
   }, [open, query, workspace]);
 
   const results = query.trim() ? hits : localPages;
-  function choose(pageId: string) {
+  function choose(hit: SearchHit) {
     setOverlay(null);
-    void selectPage(pageId);
+    void openPageAtBlock(selectPage, hit.pageId, hit.blockId);
   }
 
   return (
@@ -98,7 +108,7 @@ export function LibraryDialog() {
               setSelected((current) => Math.max(0, current - 1));
             } else if (event.key === "Enter" && results[selected]) {
               event.preventDefault();
-              choose(results[selected].pageId);
+              choose(results[selected]);
             }
           }}
         />
@@ -120,7 +130,7 @@ export function LibraryDialog() {
             aria-selected={index === selected}
             className={`library-result ${index === selected ? "active" : ""}`}
             onMouseEnter={() => setSelected(index)}
-            onClick={() => choose(hit.pageId)}
+            onClick={() => choose(hit)}
           >
             <span className="library-result-icon" aria-hidden="true"><FileText size={16} /></span>
             <span className="library-result-copy">
@@ -138,7 +148,16 @@ export function LibraryDialog() {
           </button>
         ))}
       </div>
-      <p className="library-footnote">Search is local, indexed on save, and scoped to this workspace.</p>
+      <p className="library-footnote">
+        <span className="library-syntax" aria-label="Search syntax">
+          {SEARCH_SYNTAX.map(([example, meaning]) => (
+            <span key={example} className="library-syntax-item" title={meaning}>
+              <code>{example}</code> {meaning}
+            </span>
+          ))}
+        </span>
+        <span>Search is local and scoped to this workspace.</span>
+      </p>
     </Modal>
   );
 }

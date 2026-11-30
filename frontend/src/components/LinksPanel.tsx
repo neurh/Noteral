@@ -4,7 +4,7 @@ import { KindIcon } from "./KindIcon";
 import { PageIcon } from "./PageIcon";
 import { useLiveLinks } from "../lib/liveLinks";
 import { api, errorMessage, type MentionSnippet, type PageMention } from "../lib/api";
-import { mentionTotal, moreMentionsLabel, scrollToBlockWhenReady, snippetKey } from "../lib/mentions";
+import { mentionTotal, moreMentionsLabel, openPageAtBlock, snippetKey } from "../lib/mentions";
 import { useAppStore } from "../store";
 import "../styles/mentions.css";
 
@@ -60,10 +60,7 @@ export function LinksPanel({ pageId, backlinks }: { pageId: string; backlinks: L
   // A page can be in both lists: it links once and names this page elsewhere.
   const unlinked = current?.unlinked ?? [];
 
-  async function openAt(id: string, blockId: string) {
-    await selectPage(id);
-    if (blockId) void scrollToBlockWhenReady(id, blockId);
-  }
+  const openAt = (id: string, blockId: string) => openPageAtBlock(selectPage, id, blockId);
 
   async function linkMention(source: PageMention, snippet: MentionSnippet, index: number) {
     const key = snippetKey(source.page.id, snippet, index);

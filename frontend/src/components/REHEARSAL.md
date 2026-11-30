@@ -649,3 +649,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: Links to → Linked from (page, then its lines) → Unlinked mentions, collapsed by default with a count, so the tab doesn't grow loud on pages with many mentions. One small outlined "Link" button per line, on the right; it is the only action.
 - Checked on the server build at 1280×820 (`/tmp/shots/men-1280-{a,b,c,d}.png`, script `/tmp/shots/men.mjs`): lines clamp to 3, long lines wrap, Link moves the page up into Linked from and a toast confirms. At 390 the app shows no inspector (unchanged), so there is nothing to check there.
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Search: operators and jump to the match
+
+- Gold: the existing Library dialog (`.library-result` rows, `<mark>` snippets) and its footnote. The operator cheat sheet sits in that footnote as small `code` chips with a plain word after each (phrase, leave out, either, titles only, inside a folder), so it is there to discover but quieter than the results.
+- Hierarchy: query → results → syntax hints → "Search is local…". The footnote stacks (column) so the hints wrap cleanly at 390 instead of fighting the sentence for a row.
+- Opening a result (Library or Ctrl+K) now scrolls to the first block that holds a searched word and flashes it (the TOC block's `.is-flash`), instead of dropping you at the top of a long page.
+- Checked on the server build with seeded pages (`/tmp/shots/srch.mjs`) at 1280×820 and 390×844: `ferry -tram` drops the timetable page, `ferry in:Trips` keeps only the Trips folder, `"river ferry" OR sunset` works; Enter on "Lisbon week" opened it scrolled to the ferry line 25 blocks down.
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

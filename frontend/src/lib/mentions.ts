@@ -44,3 +44,9 @@ export function scrollToBlockWhenReady(pageId: string, blockId: string, timeoutM
     attempt();
   });
 }
+
+/** Opens a page and, once its editor is up, scrolls to (and flashes) a block. */
+export async function openPageAtBlock(selectPage: (pageId: string) => Promise<unknown> | unknown, pageId: string, blockId?: string): Promise<void> {
+  await selectPage(pageId);
+  if (blockId) void scrollToBlockWhenReady(pageId, blockId);
+}

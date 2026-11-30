@@ -328,6 +328,12 @@ export interface SearchHit {
     "title": string;
     "snippet": string;
     "updatedAt": string;
+
+    /**
+     * BlockID is the first block containing a searched word, so opening the
+     * result can scroll to it ("" when only the title matched).
+     */
+    "blockId": string;
 }
 
 /**

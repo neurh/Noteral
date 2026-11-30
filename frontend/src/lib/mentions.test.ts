@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { editorBridge } from "./editorBridge";
-import { mentionTotal, moreMentionsLabel, scrollToBlockWhenReady, snippetKey } from "./mentions";
+import { mentionTotal, moreMentionsLabel, openPageAtBlock, scrollToBlockWhenReady, snippetKey } from "./mentions";
 
 const snippet = { blockId: "b1", before: "See ", match: "Lisbon", after: " soon", linkable: true };
 
@@ -35,5 +35,18 @@ describe("mentions helpers", () => {
   it("gives up when the editor never shows", async () => {
     vi.spyOn(editorBridge, "get").mockReturnValue(undefined);
     await expect(scrollToBlockWhenReady("p1", "b9", 100)).resolves.toBe(false);
+  });
+
+  it("opens a page and scrolls to the hit's block, or just opens it", async () => {
+    const scrollToBlock = vi.fn();
+    vi.spyOn(editorBridge, "get").mockReturnValue({ scrollToBlock } as never);
+    const selectPage = vi.fn(async () => undefined);
+    await openPageAtBlock(selectPage, "p2", "b3");
+    expect(selectPage).toHaveBeenCalledWith("p2");
+    await vi.waitFor(() => expect(scrollToBlock).toHaveBeenCalledWith("b3"));
+    scrollToBlock.mockClear();
+    await openPageAtBlock(selectPage, "p4", "");
+    expect(selectPage).toHaveBeenLastCalledWith("p4");
+    expect(scrollToBlock).not.toHaveBeenCalled();
   });
 });

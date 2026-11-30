@@ -4,6 +4,7 @@ import { CornerDownLeft, FileText, Search, Terminal } from "lucide-react";
 import { api } from "../lib/api";
 import { useCommands } from "../lib/commands";
 import { plainSnippet } from "../lib/format";
+import { openPageAtBlock } from "../lib/mentions";
 import { useAppStore } from "../store";
 
 interface PaletteItem {
@@ -25,7 +26,7 @@ export function CommandPalette() {
   const commands = useCommands();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
-  const [hits, setHits] = useState<Array<{ pageId: string; title: string; snippet: string }>>([]);
+  const [hits, setHits] = useState<Array<{ pageId: string; title: string; snippet: string; blockId?: string }>>([]);
   const [searching, setSearching] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -79,7 +80,7 @@ export function CommandPalette() {
           subtitle: plainSnippet(hit.snippet) || "Open page",
           group: "Pages",
           icon: "page",
-          run: () => void selectPage(page.id),
+          run: () => void openPageAtBlock(selectPage, page.id, hit.blockId),
         });
       }
       for (const page of pages) {

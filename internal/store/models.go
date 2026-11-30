@@ -62,6 +62,9 @@ type SearchHit struct {
 	Title     string `json:"title"`
 	Snippet   string `json:"snippet"`
 	UpdatedAt string `json:"updatedAt"`
+	// BlockID is the first block containing a searched word, so opening the
+	// result can scroll to it ("" when only the title matched).
+	BlockID string `json:"blockId"`
 }
 
 // LinkEdge is one page-to-page link in the workspace link graph.

@@ -519,6 +519,9 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
           : undefined;
         if (!target) return;
         target.scrollIntoView({ behavior: "smooth", block: "center" });
+        // A short flash shows which block a link, search hit or outline entry meant.
+        target.classList.add("is-flash");
+        window.setTimeout(() => target.classList.remove("is-flash"), 1200);
         const block = editor.getBlock(blockId);
         if (block && editor.isEditable) {
           try {
