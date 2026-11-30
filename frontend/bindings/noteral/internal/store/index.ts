@@ -6,6 +6,7 @@ export type {
     BackupInfo,
     BackupWorkspace,
     DeletedWorkspace,
+    ExternalBackup,
     HomeASCII,
     HomeGradient,
     HomeTabSettings,

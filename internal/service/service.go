@@ -418,6 +418,39 @@ func (s *AppService) RestoreWorkspaceBackup(backupID, workspaceID string) (store
 	return s.store.RestoreWorkspaceBackup(backupID, workspaceID)
 }
 
+// ChooseBackupFolder asks for a folder to save a library copy into (a USB
+// drive or a synced folder). A cancelled dialog returns "" with no error.
+func (s *AppService) ChooseBackupFolder() (string, error) {
+	if s.app == nil {
+		return "", fmt.Errorf("dialogs are unavailable")
+	}
+	return s.app.Dialog.OpenFile().
+		SetTitle("Choose where to save a backup").
+		SetButtonText("Save backup here").
+		CanChooseFiles(false).
+		CanChooseDirectories(true).
+		CanCreateDirectories(true).
+		PromptForSingleSelection()
+}
+
+// SaveBackupCopy writes a complete, verified copy of the library (every
+// workspace and attachment) into a new folder inside parent.
+func (s *AppService) SaveBackupCopy(parent string) (store.ExternalBackup, error) {
+	return s.store.SaveBackupCopy(parent)
+}
+
+// RevealBackupCopy shows a folder written by SaveBackupCopy in the file manager.
+func (s *AppService) RevealBackupCopy(path string) error {
+	if s.app == nil {
+		return fmt.Errorf("file manager is unavailable")
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.IsDir() || !filepath.IsAbs(path) || !strings.HasPrefix(filepath.Base(path), store.ExternalBackupPrefix) {
+		return fmt.Errorf("that backup folder is not available")
+	}
+	return s.app.Env.OpenFileManager(path, false)
+}
+
 // DeleteWorkspace moves a workspace (database and attachments) into Deleted
 // workspaces. Nothing is erased until PurgeDeletedWorkspace is called.
 func (s *AppService) DeleteWorkspace(id string) (store.DeletedWorkspace, error) {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArchiveRestore, ChevronRight, DatabaseBackup, FolderOpen, LoaderCircle } from "lucide-react";
-import { api, errorMessage, type BackupInfo, type Workspace } from "../lib/api";
-import { attachmentCountLabel, backupSummary, backupWhen, pageCountLabel } from "../lib/backups";
+import { ArchiveRestore, ChevronRight, DatabaseBackup, FolderOpen, HardDriveDownload, LoaderCircle } from "lucide-react";
+import { api, errorMessage, type BackupInfo, type ExternalBackup, type Workspace } from "../lib/api";
+import { attachmentCountLabel, backupSummary, backupWhen, externalBackupSummary, pageCountLabel } from "../lib/backups";
 import { useAppStore } from "../store";
 
 /**
@@ -21,6 +21,8 @@ export function BackupSettings() {
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restored, setRestored] = useState<Record<string, Workspace>>({});
+  const [copying, setCopying] = useState(false);
+  const [copied, setCopied] = useState<ExternalBackup | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -52,6 +54,36 @@ export function BackupSettings() {
       notify(`Backup failed: ${errorMessage(error)}`, "error");
     } finally {
       setBackingUp(false);
+    }
+  }
+
+  async function saveCopy() {
+    let parent = "";
+    try {
+      parent = await api.chooseBackupFolder();
+    } catch (error) {
+      notify(`Could not open the folder picker: ${errorMessage(error)}`, "error");
+      return;
+    }
+    if (!parent) return;
+    setCopying(true);
+    try {
+      await saveAll();
+      const result = await api.saveBackupCopy(parent);
+      setCopied(result);
+      notify("Backup copy saved", "success");
+    } catch (error) {
+      notify(`Backup copy failed: ${errorMessage(error)}`, "error");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  async function revealCopy(path: string) {
+    try {
+      await api.revealBackupCopy(path);
+    } catch (error) {
+      notify(errorMessage(error), "error");
     }
   }
 
@@ -95,6 +127,33 @@ export function BackupSettings() {
           {backingUp ? "Backing up…" : "Back up now"}
         </button>
       </div>
+
+      <div className="settings-row">
+        <span className="settings-row-copy">
+          <span className="settings-row-title">Keep a copy off this computer</span>
+          <span className="settings-row-desc">
+            Copies every workspace and attachment to a folder you choose — a USB drive or a synced folder — so a lost
+            or broken disk doesn’t take your notes with it.
+          </span>
+        </span>
+        <button type="button" className="secondary-button" disabled={copying} onClick={() => void saveCopy()}>
+          {copying ? <LoaderCircle size={14} className="spin" /> : <HardDriveDownload size={14} />}
+          {copying ? "Saving copy…" : "Save a copy to…"}
+        </button>
+      </div>
+      {copied ? (
+        <div className="backup-copy-result" role="status">
+          <span className="backup-copy-text">
+            <span className="backup-copy-title">Saved {externalBackupSummary(copied)}</span>
+            <code className="backup-copy-path" title={copied.path}>
+              <bdi dir="ltr">{copied.path}</bdi>
+            </code>
+          </span>
+          <button type="button" className="secondary-button" onClick={() => void revealCopy(copied.path)}>
+            <FolderOpen size={14} /> Show
+          </button>
+        </div>
+      ) : null}
 
       {loadError ? <p className="backup-empty" role="alert">Could not read backups: {loadError}</p> : null}
       {backups === null ? <p className="backup-empty">Loading backups…</p> : null}

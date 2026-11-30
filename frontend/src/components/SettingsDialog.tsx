@@ -239,7 +239,7 @@ export function SettingsDialog() {
                   <LockKeyhole size={16} />
                   <div>
                     <strong>No account. No sync. No telemetry.</strong>
-                    <p>Daily backups stay inside this folder. For a copy off this machine, back up the whole folder while Noteral is closed.</p>
+                    <p>Daily backups stay inside this folder. For a copy off this machine, use “Save a copy to…” under Backups.</p>
                   </div>
                 </div>
               </section>

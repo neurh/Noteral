@@ -1,4 +1,4 @@
-import type { BackupInfo } from "./api";
+import type { BackupInfo, ExternalBackup } from "./api";
 
 /** 1536 → "1.5 KB". Uses decimal-ish steps people expect in a file manager. */
 export function formatBytes(bytes: number): string {
@@ -57,4 +57,12 @@ export function pageCountLabel(count: number): string {
 export function attachmentCountLabel(count: number | undefined): string {
   if (count === undefined || count <= 0) return "";
   return `${count} attachment${count === 1 ? "" : "s"}`;
+}
+
+/** "2 workspaces · 14 pages · 3 attachments · 4.1 MB" for a saved library copy. */
+export function externalBackupSummary(copy: Pick<ExternalBackup, "workspaces" | "pages" | "attachments" | "sizeBytes">): string {
+  const workspaces = `${copy.workspaces} workspace${copy.workspaces === 1 ? "" : "s"}`;
+  return [workspaces, pageCountLabel(copy.pages), attachmentCountLabel(copy.attachments), formatBytes(copy.sizeBytes)]
+    .filter(Boolean)
+    .join(" · ");
 }

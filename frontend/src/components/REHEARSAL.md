@@ -605,3 +605,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 
 - Only change is the expanded workspace row's meta line: "1 page · 1 attachment" (hidden for none or for old backups that don't know). Same muted meta style, no new tokens.
 - Checked on the server build at 1280×820 and 390×844 (`/tmp/shots/bka-*.png`, script `/tmp/shots/bka.mjs`): fits on one line at both widths; restore flow unchanged.
+
+## Backups: save a copy off this computer (`BackupSettings.tsx`)
+
+- Gold: the existing Backups settings rows ("Take a snapshot" → "Keep a copy off this computer"), same title/description/secondary-button pattern; result card uses `--success` tint and `--font-mono` path, tokens only.
+- Hierarchy: copy names the risk ("so a lost or broken disk doesn't take your notes with it"); result card says what was saved (workspaces · pages · attachments · size) and where, with Show. Path truncates at the start (`direction: rtl` + `<bdi dir="ltr">`, so the slash stays put).
+- Checked on the server build at 1280×820 and 390×844 (`/tmp/shots/ext-*.png`, script `/tmp/shots/ext.mjs`, folder picker stubbed by intercepting the runtime call). At 390 the button wraps under the copy and the card keeps Show on the right; the global toast overlaps the card's corner briefly (app-wide toast placement).
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

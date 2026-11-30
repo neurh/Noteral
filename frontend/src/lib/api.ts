@@ -20,6 +20,7 @@ import type {
   BackupInfo,
   BackupWorkspace,
   DeletedWorkspace,
+  ExternalBackup,
   PageDocument,
   PageMeta,
   PageVersion,
@@ -49,7 +50,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -85,6 +86,10 @@ export const api = {
   restorePageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.RestorePageVersion(workspaceId, pageId, versionId),
   listBackups: () => AppService.ListBackups(),
   backupNow: () => AppService.BackupNow(),
+  /** Folder picker for an off-machine backup; "" when cancelled. */
+  chooseBackupFolder: () => AppService.ChooseBackupFolder(),
+  saveBackupCopy: (parent: string) => AppService.SaveBackupCopy(parent),
+  revealBackupCopy: (path: string) => AppService.RevealBackupCopy(path),
   restoreWorkspaceBackup: (backupId: string, workspaceId: string) => AppService.RestoreWorkspaceBackup(backupId, workspaceId),
   saveTabs: (workspaceId: string, tabs: string[], activeTab: string, homeTabs: Record<string, HomeTabSettings>, layout: string, homeViews: HomeCustomView[], homePrefs: HomePrefs) =>
     AppService.SaveUITabs(workspaceId, tabs, activeTab, homeTabs, layout, homeViews, homePrefs),

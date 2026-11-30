@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachmentCountLabel, backupSummary, backupWhen, formatBytes, pageCountLabel } from "./backups";
+import { attachmentCountLabel, backupSummary, backupWhen, externalBackupSummary, formatBytes, pageCountLabel } from "./backups";
 
 describe("formatBytes", () => {
   it("rounds to readable units", () => {
@@ -44,5 +44,16 @@ describe("attachmentCountLabel", () => {
     expect(attachmentCountLabel(0)).toBe("");
     expect(attachmentCountLabel(-1)).toBe("");
     expect(attachmentCountLabel(undefined)).toBe("");
+  });
+});
+
+describe("externalBackupSummary", () => {
+  it("lists what the copy holds", () => {
+    expect(externalBackupSummary({ workspaces: 2, pages: 14, attachments: 3, sizeBytes: 2048 })).toBe(
+      "2 workspaces · 14 pages · 3 attachments · 2 KB",
+    );
+    expect(externalBackupSummary({ workspaces: 1, pages: 1, attachments: 0, sizeBytes: 2048 })).toBe(
+      "1 workspace · 1 page · 2 KB",
+    );
   });
 });

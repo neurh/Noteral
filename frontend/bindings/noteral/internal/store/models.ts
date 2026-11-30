@@ -99,6 +99,18 @@ export interface DeletedWorkspace {
 }
 
 /**
+ * ExternalBackup describes a complete library copy written outside the data
+ * folder (a USB drive, a synced cloud folder) by SaveBackupCopy.
+ */
+export interface ExternalBackup {
+    "path": string;
+    "workspaces": number;
+    "pages": number;
+    "attachments": number;
+    "sizeBytes": number;
+}
+
+/**
  * HomeASCII tunes animated ASCII backgrounds.
  */
 export interface HomeASCII {

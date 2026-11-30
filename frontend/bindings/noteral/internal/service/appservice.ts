@@ -70,6 +70,14 @@ export function CheckPluginUpdates(): $CancellablePromise<plugins$0.Update[] | n
 }
 
 /**
+ * ChooseBackupFolder asks for a folder to save a library copy into (a USB
+ * drive or a synced folder). A cancelled dialog returns "" with no error.
+ */
+export function ChooseBackupFolder(): $CancellablePromise<string> {
+    return $Call.ByID(1568925485);
+}
+
+/**
  * ClearPluginStorage removes the keys in a scope that start with prefix.
  */
 export function ClearPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<number> {
@@ -445,6 +453,13 @@ export function RestoreWorkspaceBackup(backupID: string, workspaceID: string): $
     return $Call.ByID(3568192659, backupID, workspaceID);
 }
 
+/**
+ * RevealBackupCopy shows a folder written by SaveBackupCopy in the file manager.
+ */
+export function RevealBackupCopy(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1979715248, path);
+}
+
 export function RevealDataDir(): $CancellablePromise<void> {
     return $Call.ByID(1392811090);
 }
@@ -468,6 +483,14 @@ export function SaveAISettings(doc: string): $CancellablePromise<void> {
  */
 export function SaveAsset(workspaceID: string, pageID: string, filename: string, base64Data: string): $CancellablePromise<assets$0.Asset> {
     return $Call.ByID(4138504709, workspaceID, pageID, filename, base64Data);
+}
+
+/**
+ * SaveBackupCopy writes a complete, verified copy of the library (every
+ * workspace and attachment) into a new folder inside parent.
+ */
+export function SaveBackupCopy(parent: string): $CancellablePromise<store$0.ExternalBackup> {
+    return $Call.ByID(1833265608, parent);
 }
 
 /**
