@@ -20,7 +20,9 @@ import {
   Home,
   Image as ImageIcon,
   LoaderCircle,
+  MessageCircleQuestion,
   PanelRight,
+  PencilLine,
   Plus,
   Rows3,
   Settings2,
@@ -28,6 +30,7 @@ import {
   Square,
   TextCursorInput,
   TextQuote,
+  WandSparkles,
   X,
 } from "lucide-react";
 import { useAppStore } from "../store";
@@ -43,7 +46,7 @@ import { MODES } from "./tools";
 import { contextBreakdown, contextUsage } from "./context";
 import { ACCEPT, MAX_FILES, formatBytes, readAttachment } from "./attachments";
 import type { ContextSlice } from "./context";
-import type { Attachment } from "./types";
+import type { AssistantMode, Attachment } from "./types";
 
 // ── shared composer state (the panel's drop zone adds mentions too) ─────────
 
@@ -320,6 +323,64 @@ function ThinkingPicker({ offered, value, onChange, disabled }: { offered: Think
               {level === current ? <Check size={12} /> : null}
             </button>
           ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ── mode picker ─────────────────────────────────────────────────────────────
+
+const MODE_ICONS: Record<AssistantMode, typeof PencilLine> = { ask: MessageCircleQuestion, edit: PencilLine, creator: WandSparkles };
+
+/** One icon for the current mode; the menu above it switches mode. */
+function ModePicker({ value, onChange, disabled }: { value: AssistantMode; onChange: (mode: AssistantMode) => void; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+  const close = useMemo(() => () => setOpen(false), []);
+  useDismiss(open, close, root);
+  const current = MODES.find((item) => item.id === value) ?? MODES[0];
+  const Icon = MODE_ICONS[current.id];
+  return (
+    <div className="assistant-mode-picker" ref={root}>
+      <button
+        type="button"
+        className={`assistant-toggle assistant-mode-button mode-${current.id}${open ? " open" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Mode: ${current.label}`}
+        title={`${current.label} mode — ${current.summary}`}
+      >
+        <Icon size={14} aria-hidden />
+      </button>
+      {open ? (
+        <div className="assistant-popover assistant-mode-menu" role="listbox" aria-label="Mode">
+          <div className="assistant-popover-title">Mode</div>
+          {MODES.map((item) => {
+            const ItemIcon = MODE_ICONS[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={item.id === current.id}
+                className={`assistant-menu-option mode-${item.id}${item.id === current.id ? " active" : ""}`}
+                onClick={() => {
+                  onChange(item.id);
+                  setOpen(false);
+                }}
+              >
+                <span className="assistant-mode-icon" aria-hidden="true"><ItemIcon size={14} /></span>
+                <span className="assistant-menu-text">
+                  <span>{item.label}</span>
+                  <small>{item.summary}</small>
+                </span>
+                {item.id === current.id ? <Check size={12} /> : null}
+              </button>
+            );
+          })}
         </div>
       ) : null}
     </div>
@@ -752,22 +813,7 @@ export function Composer() {
           disabled={!hasProvider}
         />
         <div className="assistant-input-bar">
-          <div className="assistant-modes" role="radiogroup" aria-label="Mode">
-            {MODES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.mode === item.id}
-                className={`assistant-mode${settings.mode === item.id ? " active" : ""} mode-${item.id}`}
-                onClick={() => setMode(item.id)}
-                title={item.summary}
-                disabled={running}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <ModePicker value={settings.mode} onChange={setMode} disabled={running} />
           <div className="assistant-input-tools">
             <input
               ref={filePicker}

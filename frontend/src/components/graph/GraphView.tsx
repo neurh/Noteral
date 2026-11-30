@@ -310,7 +310,6 @@ export function GraphView({ paneId, active }: GraphViewProps) {
 
   const activeTitle = activePageId ? byId.get(activePageId)?.title : undefined;
   const empty = loaded && model.nodes.length === 0;
-  const noLinks = loaded && !error && model.nodes.length > 0 && model.linkCount === 0 && !focusPage;
   // Folders are structure, not pages; collections count as pages.
   const pageCount = model.nodes.filter((node) => node.kind !== "folder").length;
   const filtersOff = (showOrphans ? 0 : 1) + (showFolders ? 1 : 0) + (showCollections ? 0 : 1) + (scopeId ? 1 : 0);
@@ -526,10 +525,6 @@ export function GraphView({ paneId, active }: GraphViewProps) {
                     : "No page links yet. Turn on orphans to see every page."}
               </p>
             </div>
-          ) : noLinks ? (
-            <p className="graph-hint" role="status">
-              No links yet. Type <kbd>@</kbd> or <kbd>/link</kbd> in a page to connect it to another.
-            </p>
           ) : null}
 
           {help ? <ShortcutSheet onClose={() => setHelp(false)} /> : null}

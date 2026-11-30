@@ -362,3 +362,34 @@
 @media (prefers-reduced-motion: reduce) {
   .fx-ai-dots, .fx-ai-card, .fx-spin, .fx-side-dot { animation: none; }
 }
+
+/* Ask AI: model and effort pickers in the composer row */
+.fx-ai-choices { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.ai-choice-button {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 24px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 11.5px; font-weight: 520;
+}
+.ai-choice-button:hover:not(:disabled), .ai-choice-button.open { background: var(--bg-hover); color: var(--text); }
+.ai-choice-button.on { color: var(--accent); }
+.ai-choice-button:disabled { opacity: 0.55; cursor: default; }
+.ai-choice-button svg { flex: 0 0 auto; }
+.ai-choice-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-ai-choices .ai-choice-button:first-child { flex: 0 1 auto; }
+.ai-choice-menu .db-menu { padding: 4px; }
+.ai-choice-filter {
+  width: 100%; height: 28px; margin: 0 0 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); color: var(--text); font-size: 12.5px;
+}
+.ai-choice-filter:focus { outline: none; border-color: var(--accent); }
+.ai-choice-option {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); text-align: left; font-size: 12.5px;
+}
+.ai-choice-option:hover { background: var(--bg-hover); }
+.ai-choice-option.active { color: var(--accent); }
+.ai-choice-option svg { flex: 0 0 auto; margin-left: auto; }
+.ai-choice-text { display: grid; gap: 1px; min-width: 0; }
+.ai-choice-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-choice-text small { font-size: 11px; color: var(--text-faint); }
+.ai-choice-group + .ai-choice-group, .ai-choice-option + .ai-choice-group { margin-top: 4px; }
+.ai-choice-empty { padding: 8px; font-size: 12px; color: var(--text-faint); }

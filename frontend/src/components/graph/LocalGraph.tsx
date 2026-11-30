@@ -1,7 +1,7 @@
 // A small graph of one page and its neighbours, for the right sidebar.
 
 import { useRef } from "react";
-import { ArrowLeft, ArrowRight, Scan, Waypoints } from "lucide-react";
+import { ArrowLeft, ArrowRight, Scan } from "lucide-react";
 import { GraphCanvas, useGraphModel, type GraphCanvasHandle } from "./GraphCanvas";
 import { toggleDirection } from "./graphData";
 import { openGraph, useGraphUi } from "./graphState";
@@ -77,7 +77,7 @@ export function LocalGraph({ pageId, height = 240, fill = false }: LocalGraphPro
           <Scan size={13} />
         </button>
       </div>
-      <div className={`local-graph-stage${(unlinked || noneThisWay) && !error ? " is-unlinked" : ""}`} style={fill ? undefined : { height }}>
+      <div className={`local-graph-stage${noneThisWay && !error ? " is-unlinked" : ""}`} style={fill ? undefined : { height }}>
         <GraphCanvas
           ref={canvas}
           model={model}
@@ -91,14 +91,6 @@ export function LocalGraph({ pageId, height = 240, fill = false }: LocalGraphPro
         {error ? (
           <div className="local-graph-empty" role="status">
             <p>Couldn’t load links.</p>
-          </div>
-        ) : unlinked ? (
-          <div className="local-graph-empty" role="status">
-            <Waypoints size={18} aria-hidden="true" />
-            <p className="local-graph-empty-title">No links yet</p>
-            <p>
-              Type <kbd>@</kbd> or <kbd>/link</kbd> to connect pages.
-            </p>
           </div>
         ) : noneThisWay ? (
           <div className="local-graph-empty" role="status">

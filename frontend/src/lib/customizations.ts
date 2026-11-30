@@ -6,6 +6,8 @@
  */
 import { mergeStatusBar, normalizeStatusBar } from "./statusLayout";
 import type { StatusBarLayout } from "./statusLayout";
+import { normalizeAppearance, renderAppearance } from "./appearance";
+import type { Appearance } from "./appearance";
 import { mergeRailLayout, normalizeRailLayout } from "./railLayout";
 import type { RailLayout } from "./railLayout";
 import { useMemo, useSyncExternalStore } from "react";
@@ -86,6 +88,8 @@ export interface Customizations extends Look {
   statusBar?: StatusBarLayout;
   /** Rail layout (which buttons show, in which group, in what order). */
   rail?: RailLayout;
+  /** Settings → Appearance picks (accent, palettes, font, corners, spacing…); absent at defaults. */
+  appearance?: Appearance;
 }
 
 export const LAYER_ID = /^[a-z0-9][a-z0-9:._-]{0,79}$/;
@@ -287,6 +291,8 @@ export function normalizeCustomizations(raw: unknown): Customizations {
   if (statusBar) doc.statusBar = statusBar;
   const rail = normalizeRailLayout(value.rail);
   if (rail) doc.rail = rail;
+  const appearance = normalizeAppearance(value.appearance);
+  if (appearance) doc.appearance = appearance;
   return doc;
 }
 
@@ -320,7 +326,7 @@ export function layerIsLive(layer: Layer): boolean {
 }
 
 export function renderCustomizations(doc: Customizations): string {
-  const parts = [renderLook(doc)];
+  const parts = [renderAppearance(doc.appearance), renderLook(doc)];
   for (const layer of doc.layers) {
     if (!layerIsLive(layer)) continue;
     const css = renderLook(layer);

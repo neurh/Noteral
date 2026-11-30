@@ -7,6 +7,8 @@
 import { Events } from "@wailsio/runtime";
 import { api, errorMessage, list } from "../lib/api";
 import type { ProviderView } from "../lib/api";
+import { effectiveThinking, resolveModel } from "./models";
+import type { ThinkingLevel } from "./models";
 import { buildBody, newId, StreamParser } from "./protocol";
 import { presetFor } from "./providers";
 import type { ProviderKind } from "./providers";
@@ -41,8 +43,15 @@ function listen() {
   }
 }
 
-/** The assistant's provider + model, loading settings if the panel was never opened. */
-async function target(): Promise<{ provider: ProviderView; model: string; settings: AssistantSettings } | { error: string }> {
+/** A model picked for one helper instead of the assistant's: unset fields follow the assistant. */
+export interface OneShotChoice {
+  providerId?: string;
+  model?: string;
+  thinking?: ThinkingLevel;
+}
+
+/** The chosen (or the assistant's) provider + model, loading settings if the panel was never opened. */
+async function target(choice: OneShotChoice = {}): Promise<{ provider: ProviderView; model: string; settings: AssistantSettings } | { error: string }> {
   const state = useAssistant.getState();
   let settings = state.settings;
   let providers = state.providers;
@@ -55,6 +64,8 @@ async function target(): Promise<{ provider: ProviderView; model: string; settin
     }
     providers = list<ProviderView>(await api.listAIProviders().catch((): ProviderView[] => []));
   }
+  const picked = choice.providerId && choice.model ? providers.find((p) => p.id === choice.providerId && p.enabled) : undefined;
+  if (picked && choice.model) return { provider: picked, model: choice.model, settings };
   const provider = providers.find((p) => p.id === settings.providerId && p.enabled) ?? providers.find((p) => p.enabled);
   if (!provider) return { error: "Set up an AI provider in the assistant panel first." };
   const model =
@@ -73,16 +84,25 @@ export interface OneShot {
   cancel(): void;
 }
 
-/** Ask the configured model once. `onText` gets the text so far while it streams. */
-export function askOnce(options: { system: string; prompt: string; maxTokens?: number; onText?: (text: string) => void }): OneShot {
+/**
+ * Ask a model once: the assistant's, or the one in `choice`. `onText` gets the text so far
+ * while it streams. With `choice.thinking` the model reasons first at that level (when it can).
+ */
+export function askOnce(options: { system: string; prompt: string; maxTokens?: number; onText?: (text: string) => void; choice?: OneShotChoice }): OneShot {
   let requestId = "";
   let cancelled = false;
   const result = (async () => {
     listen();
-    const chosen = await target();
+    const chosen = await target(options.choice);
     if ("error" in chosen) return { text: "", error: chosen.error };
     if (cancelled) return { text: "", cancelled: true };
     const kind = chosen.provider.kind as ProviderKind;
+    const resolved = resolveModel(chosen.settings.models, chosen.settings.discovered, chosen.provider.id, kind, chosen.model);
+    const level = options.choice?.thinking;
+    const thinking = level ? effectiveThinking(level, resolved.thinking) : null;
+    // Reasoning spends output tokens before the answer starts, so leave room for both.
+    const thinks = thinking !== null && thinking !== "off";
+    const wanted = thinks ? Math.max(options.maxTokens ?? 2048, 16000) : (options.maxTokens ?? 2048);
     const message: ChatMessage = { id: newId("msg"), role: "user", createdAt: Date.now(), parts: [{ type: "text", text: options.prompt }] };
     const body = buildBody({
       kind,
@@ -90,9 +110,10 @@ export function askOnce(options: { system: string; prompt: string; maxTokens?: n
       system: options.system,
       messages: [message],
       tools: [],
-      maxTokens: Math.min(options.maxTokens ?? 2048, chosen.settings.maxTokens || 8192),
+      maxTokens: Math.min(wanted, Math.max(resolved.maxOutput ?? 0, chosen.settings.maxTokens || 8192)),
       temperature: null,
       preset: chosen.provider.preset,
+      thinking,
     });
     return await new Promise<{ text: string; error?: string; cancelled?: boolean }>((resolve) => {
       requestId = newId("req");

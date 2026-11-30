@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowUp, BookOpen, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CornerDownLeft, Loader2, Redo2, Search, Sparkles, Square, Undo2, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useAppStore } from "../../store";
+import { EffortChoicePicker, ModelChoicePicker, useModelChoice } from "../../assistant/ModelChoice";
 import { askOnce, type OneShot } from "../../assistant/oneshot";
 import { toggleAssistant } from "../../assistant/open";
 import { useAssistant } from "../../assistant/store";
@@ -595,6 +596,7 @@ export function FormulaEditor({ db, property, previewRowId, onClose }: FormulaEd
 
   // ── Ask AI ────────────────────────────────────────────────────────────
   const hasProvider = useAssistant((state) => !state.ready || state.providers.some((p) => p.enabled));
+  const ai = useModelChoice("formula");
 
   const runAsk = async (mode: FormulaAskMode) => {
     if (ask.phase === "running") return;
@@ -614,6 +616,7 @@ export function FormulaEditor({ db, property, previewRowId, onClose }: FormulaEd
         system: FORMULA_ASK_SYSTEM,
         prompt,
         maxTokens: 1500,
+        choice: ai.choice,
         onText: (text) => setAsk((state) => (state.phase === "running" ? { ...state, text, retrying } : state)),
       });
       call.current = shot;
@@ -1170,7 +1173,10 @@ export function FormulaEditor({ db, property, previewRowId, onClose }: FormulaEd
                 onKeyDown={onAskKeyDown}
               />
               <div className="fx-ai-composer-row">
-                <span className="fx-faint">Enter to send · Shift+Enter for a new line</span>
+                <div className="fx-ai-choices" title="Enter to send · Shift+Enter for a new line">
+                  <ModelChoicePicker choice={ai.choice} onChange={ai.update} disabled={ask.phase === "running" || !hasProvider} />
+                  <EffortChoicePicker choice={ai.choice} onChange={ai.update} disabled={ask.phase === "running" || !hasProvider} />
+                </div>
                 {ask.phase === "running" ? (
                   <button type="button" className="secondary-button fx-ai-button" onClick={stopAsk}>
                     <Square size={11} aria-hidden /> Stop

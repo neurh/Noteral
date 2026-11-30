@@ -367,7 +367,7 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
         ) : null}
         {view.type === "chart" ? <NavRow icon={BarChart3} label="Chart options" value={chartKindName(view)} onClick={() => setPage("chart")} /> : null}
         {view.type === "custom" ? (
-          <button type="button" className="db-menu-item db-settings-nav" onClick={() => setEditingCode(true)}>
+          <button type="button" className="db-menu-item db-settings-nav" onClick={() => { commitName(); setEditingCode(true); }}>
             <Code2 size={14} />
             <span className="db-settings-nav-label">Edit view code</span>
             <ChevronRight size={14} className="db-settings-nav-chevron" />
@@ -407,12 +407,24 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
 
   return (
     <>
-      <Popover anchor={anchor} onClose={() => { commitName(); onClose(); }} width={PAGE_WIDTH[page] ?? 300} placement="bottom-end" label="View settings">
-        <div className={`db-menu db-settings is-${page}`} key={page}>
-          {body}
-        </div>
-      </Popover>
-      {editingCode ? <CustomViewEditor db={db} view={view} onClose={() => setEditingCode(false)} /> : null}
+      {/* The code editor replaces the settings menu, so the menu never sits on top of it. */}
+      {editingCode ? null : (
+        <Popover anchor={anchor} onClose={() => { commitName(); onClose(); }} width={PAGE_WIDTH[page] ?? 300} placement="bottom-end" label="View settings">
+          <div className={`db-menu db-settings is-${page}`} key={page}>
+            {body}
+          </div>
+        </Popover>
+      )}
+      {editingCode ? (
+        <CustomViewEditor
+          db={db}
+          view={view}
+          onClose={() => {
+            setEditingCode(false);
+            onClose();
+          }}
+        />
+      ) : null}
     </>
   );
 }

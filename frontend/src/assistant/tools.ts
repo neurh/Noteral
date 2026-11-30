@@ -23,7 +23,7 @@ export interface ModeInfo {
 
 export const MODES: ModeInfo[] = [
   { id: "ask", label: "Ask", summary: "Reads your notes and the web. Changes nothing." },
-  { id: "edit", label: "Edit", summary: "Writes and reorganizes pages and databases." },
+  { id: "edit", label: "Edit", summary: "Writes and reorganizes pages and collections." },
   { id: "creator", label: "Creator", summary: "Also changes the app: appearance, layout, settings and plugins." },
 ];
 

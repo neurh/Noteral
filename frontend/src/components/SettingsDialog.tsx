@@ -9,24 +9,16 @@ import {
   Keyboard,
   LibraryBig,
   LockKeyhole,
-  Monitor,
-  Moon,
   Palette,
   Puzzle,
   RotateCcw,
-  Sun,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { defaultSettings, useAppStore } from "../store";
 import { BrowserSettings } from "../browser/BrowserSettings";
 import { Modal } from "./Modal";
-import { RailCustomizer, RailResetButton } from "./RailCustomizer";
-
-const themes = [
-  { id: "light", label: "Light", icon: Sun },
-  { id: "dark", label: "Dark", icon: Moon },
-  { id: "system", label: "System", icon: Monitor },
-] as const;
+import { AppearanceSettings } from "./AppearanceSettings";
+import { customizations } from "../lib/customizations";
 
 const sections = [
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -47,17 +39,6 @@ export function openSettings(section?: SectionId) {
   useAppStore.getState().setOverlay("settings");
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
-  return (
-    <span className="switch">
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} aria-label={label} />
-      <span className="switch-track">
-        <span className="switch-thumb" />
-      </span>
-    </span>
-  );
-}
-
 function SettingsPane({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
     <div className="settings-pane">
@@ -73,8 +54,6 @@ function SettingsPane({ title, description, children }: { title: string; descrip
 export function SettingsDialog() {
   const open = useAppStore((state) => state.overlay === "settings");
   const setOverlay = useAppStore((state) => state.setOverlay);
-  const settings = useAppStore((state) => state.settings);
-  const setTheme = useAppStore((state) => state.setTheme);
   const updateSettings = useAppStore((state) => state.updateSettings);
   const persistSettings = useAppStore((state) => state.persistSettingsNow);
   const bootstrap = useAppStore((state) => state.bootstrap);
@@ -123,6 +102,9 @@ export function SettingsDialog() {
     }
     updateSettings({ ...defaultSettings });
     void persistSettings();
+    customizations.update((draft) => {
+      delete draft.appearance;
+    });
     setConfirmReset(false);
     notify("Settings restored to defaults", "success");
   }
@@ -214,94 +196,8 @@ export function SettingsDialog() {
 
         <div className="settings-page" role="region" aria-label={`${activeSection.label} settings`}>
           {section === "appearance" ? (
-            <SettingsPane title="Appearance" description="Set the mood. Noteral can follow your system theme or stay in one place.">
-              <section className="settings-group" aria-labelledby="settings-theme-label">
-                <div className="settings-group-head">
-                  <h4 id="settings-theme-label">Theme</h4>
-                  <p>Warm paper for daylight, a low-light page for late sessions.</p>
-                </div>
-                <div className="theme-cards" role="group" aria-label="Theme">
-                  {themes.map((item) => {
-                    const Icon = item.icon;
-                    const selected = settings.theme === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`theme-card ${selected ? "selected" : ""}`}
-                        aria-pressed={selected}
-                        onClick={() => setTheme(item.id)}
-                      >
-                        <span className={`theme-thumb theme-thumb-${item.id}`} aria-hidden="true">
-                          <span className="theme-thumb-rail" />
-                          <span className="theme-thumb-side" />
-                          <span className="theme-thumb-page">
-                            <span className="theme-thumb-title" />
-                            <span className="theme-thumb-line" />
-                            <span className="theme-thumb-line short" />
-                            <span className="theme-thumb-line" />
-                          </span>
-                        </span>
-                        <span className="theme-card-label">
-                          <Icon size={14} />
-                          <span>{item.label}</span>
-                          {selected ? <Check size={14} className="theme-card-check" /> : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="settings-group">
-                <div className="settings-group-head">
-                  <h4>Comfort</h4>
-                  <p>Small adjustments that make long writing sessions easier.</p>
-                </div>
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <span className="settings-row-title">Reduce motion</span>
-                    <span className="settings-row-desc">Skip interface transitions and modal easing.</span>
-                  </span>
-                  <Toggle checked={settings.reduceMotion} onChange={(value) => updateSettings({ reduceMotion: value })} label="Reduce motion" />
-                </label>
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <span className="settings-row-title">Show writing stats</span>
-                    <span className="settings-row-desc">Display word and block counts in the status bar.</span>
-                  </span>
-                  <Toggle checked={settings.showStats} onChange={(value) => updateSettings({ showStats: value })} label="Show writing stats" />
-                </label>
-              </section>
-
-              <section className="settings-group">
-                <div className="settings-row">
-                  <span className="settings-row-copy">
-                    <span className="settings-row-title">Panel layout</span>
-                    <span className="settings-row-desc">Restore the sidebar and inspector to their original widths.</span>
-                  </span>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    onClick={() => updateSettings({ leftWidth: 272, rightWidth: 296, leftOpen: true, rightOpen: true })}
-                  >
-                    <RotateCcw size={14} /> Reset panel widths
-                  </button>
-                </div>
-              </section>
-
-              <section className="settings-group" aria-labelledby="settings-rail-label">
-                <div className="settings-group-head settings-group-head-row">
-                  <div>
-                    <h4 id="settings-rail-label">Rail</h4>
-                    <p>Choose which buttons the left rail shows, in which group and in what order. Drag a row, or right-click the rail.</p>
-                  </div>
-                  <RailResetButton />
-                </div>
-                <div className="settings-rail-customizer">
-                  <RailCustomizer />
-                </div>
-              </section>
+            <SettingsPane title="Appearance" description="Theme, colour, type and shape: make Noteral look the way you like. Changes apply right away.">
+              <AppearanceSettings />
             </SettingsPane>
           ) : null}
 
