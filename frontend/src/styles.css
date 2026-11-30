@@ -1276,6 +1276,7 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .library-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; height: 38px; background: var(--bg); color: var(--text-muted); }
 .library-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-softer); }
 .library-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font-size: 13px; }
+.library-search input:focus-visible { box-shadow: none; }
 .library-results { margin-top: 9px; max-height: 53vh; overflow: auto; padding: 2px; }
 .library-result { display: flex; align-items: flex-start; gap: 9px; width: 100%; border: 0; background: transparent; color: var(--text-soft); text-align: left; padding: 8px; border-radius: 6px; }
 .library-result:hover, .library-result.active { background: var(--bg-hover); color: var(--text); }

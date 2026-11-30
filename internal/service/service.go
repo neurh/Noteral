@@ -241,6 +241,17 @@ func (s *AppService) LinkMention(workspaceID, sourcePageID, blockID, targetPageI
 	return s.store.LinkMention(workspaceID, sourcePageID, blockID, targetPageID)
 }
 
+// ListTasks returns every page with checklist items, most recently edited
+// first, for the Tasks view.
+func (s *AppService) ListTasks(workspaceID string) ([]store.PageTasks, error) {
+	return s.store.ListTasks(workspaceID)
+}
+
+// SetTaskChecked ticks or unticks one checklist block on a page.
+func (s *AppService) SetTaskChecked(workspaceID, pageID, blockID string, checked bool) (store.SaveResult, error) {
+	return s.store.SetTaskChecked(workspaceID, pageID, blockID, checked)
+}
+
 // GetLinkGraph returns every page-to-page link in the workspace, for the
 // graph view.
 func (s *AppService) GetLinkGraph(workspaceID string) (store.LinkGraph, error) {

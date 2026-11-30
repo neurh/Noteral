@@ -657,3 +657,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Opening a result (Library or Ctrl+K) now scrolls to the first block that holds a searched word and flashes it (the TOC block's `.is-flash`), instead of dropping you at the top of a long page.
 - Checked on the server build with seeded pages (`/tmp/shots/srch.mjs`) at 1280×820 and 390×844: `ferry -tram` drops the timetable page, `ferry in:Trips` keeps only the Trips folder, `"river ferry" OR sunset` works; Enter on "Lisbon week" opened it scrolled to the ferry line 25 blocks down.
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Tasks view
+
+- Gold: the Library dialog's search field and the Page history `.segmented` toggle; task rows reuse the editor's checklist checkbox (accent fill, white tick) at a smaller size and the reading font for task text, so a task looks like it does on its page.
+- Hierarchy: summary in the modal subtitle → filter + Open/All → page header rows (title, parent, done/total) → tasks. Page rows are quiet (12px, soft) so the tasks carry the weight.
+- Ticked tasks stay in the Open list, struck, until the dialog closes — a mis-click is undone in place instead of the row vanishing.
+- Checked on the server build with seeded pages (`/tmp/shots/tasks.mjs`, `tasks390.mjs`) at 1280×820 and 390×844; long task text wraps under its own text, not under the checkbox. Found and fixed a doubled focus ring in the filter field (also in the Library dialog).
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

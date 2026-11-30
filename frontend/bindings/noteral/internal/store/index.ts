@@ -19,10 +19,12 @@ export type {
     PageMention,
     PageMentions,
     PageMeta,
+    PageTasks,
     PageVersion,
     PageVersionDocument,
     SaveResult,
     SearchHit,
+    TaskItem,
     Workspace,
     WorkspaceSnapshot
 } from "./models.js";

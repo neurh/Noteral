@@ -18,6 +18,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { ImportDialog } from "./components/ImportDialog";
+import { TasksDialog } from "./components/TasksDialog";
 import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
@@ -281,6 +282,14 @@ function makeCommands(): AppCommand[] {
       keywords: "ai chat llm agent ask edit creator",
       shortcut: "Ctrl/⌘ J",
       run: () => toggleAssistant(),
+    },
+    {
+      id: "app.tasks",
+      title: "Open tasks",
+      category: "Navigation",
+      description: "Every checklist item in this workspace, by page",
+      keywords: "todo to-do checklist checkbox tasks done",
+      run: () => store.getState().setOverlay("tasks"),
     },
     {
       id: "app.library",
@@ -624,6 +633,7 @@ export default function App() {
       <LibraryDialog />
       <ImportDialog />
       <TemplatePickerDialog />
+      <TasksDialog />
       <PluginManager />
       <HostDialogs />
       <OverlayLayer />

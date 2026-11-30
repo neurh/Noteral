@@ -400,6 +400,14 @@ export function ListPlugins(): $CancellablePromise<plugins$0.Info[] | null> {
     return $Call.ByID(1643609738);
 }
 
+/**
+ * ListTasks returns every page with checklist items, most recently edited
+ * first, for the Tasks view.
+ */
+export function ListTasks(workspaceID: string): $CancellablePromise<store$0.PageTasks[] | null> {
+    return $Call.ByID(2559098676, workspaceID);
+}
+
 export function ListWorkspaces(): $CancellablePromise<store$0.Workspace[] | null> {
     return $Call.ByID(1182610096);
 }
@@ -593,6 +601,13 @@ export function SetPageData(workspaceID: string, pageID: string, data: string): 
  */
 export function SetPluginStorage(id: string, scope: string, key: string, value: string): $CancellablePromise<void> {
     return $Call.ByID(3802978786, id, scope, key, value);
+}
+
+/**
+ * SetTaskChecked ticks or unticks one checklist block on a page.
+ */
+export function SetTaskChecked(workspaceID: string, pageID: string, blockID: string, checked: boolean): $CancellablePromise<store$0.SaveResult> {
+    return $Call.ByID(3170258844, workspaceID, pageID, blockID, checked);
 }
 
 /**

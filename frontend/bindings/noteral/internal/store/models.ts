@@ -248,7 +248,8 @@ export interface PageMention {
 
 /**
  * PageMentions lists the pages that link to a page (with the sentence around
- * each link) and the pages that name it in their text without linking.
+ * each link) and every place its title is written without a link — a page
+ * that links once can still have unlinked mentions elsewhere.
  */
 export interface PageMentions {
     "linked": PageMention[] | null;
@@ -272,6 +273,16 @@ export interface PageMeta {
     "kind": string;
     "data": string;
     "createdAt": string;
+}
+
+/**
+ * PageTasks is a page with the checklist items written on it, in page order.
+ */
+export interface PageTasks {
+    "page": PageMeta;
+    "tasks": TaskItem[] | null;
+    "open": number;
+    "done": number;
 }
 
 /**
@@ -334,6 +345,15 @@ export interface SearchHit {
      * result can scroll to it ("" when only the title matched).
      */
     "blockId": string;
+}
+
+/**
+ * TaskItem is one checklist block on a page.
+ */
+export interface TaskItem {
+    "blockId": string;
+    "text": string;
+    "checked": boolean;
 }
 
 /**
