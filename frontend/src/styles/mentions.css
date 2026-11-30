@@ -1,0 +1,27 @@
+/* Links tab: context lines under "Linked from" and "Unlinked mentions". */
+.mention-page { display: flex; flex-direction: column; }
+.mention-snippets { display: flex; flex-direction: column; gap: 2px; margin: 0 0 6px 33px; }
+.mention-snippet { display: flex; align-items: flex-start; gap: 4px; }
+.mention-snippet-text {
+  flex: 1; min-width: 0; padding: 4px 7px; border: 0; border-left: 2px solid var(--border);
+  border-radius: 0 5px 5px 0; background: transparent; color: var(--text-muted);
+  font-size: 11.5px; line-height: 1.45; text-align: left; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mention-snippet-text:hover, .mention-snippet-text:focus-visible { background: var(--bg-hover); color: var(--text-soft); border-left-color: var(--accent); }
+.mention-snippet-text mark { background: transparent; color: var(--text); font-weight: 600; }
+.mention-link-button {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; height: 22px; margin-top: 2px; padding: 0 7px;
+  border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text-soft); font-size: 11px;
+}
+.mention-link-button:hover:not(:disabled), .mention-link-button:focus-visible { border-color: var(--accent); color: var(--accent); }
+.mention-link-button:disabled { opacity: 0.55; }
+.mention-more { padding: 1px 9px; font-size: 10.5px; color: var(--text-faint); }
+.mention-toggle {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent;
+  color: inherit; font: inherit; letter-spacing: 0.08em !important; text-transform: uppercase !important;
+}
+.mention-toggle:hover { color: var(--text-muted); }
+.mention-toggle-chevron { transition: transform 120ms ease; }
+.mention-toggle[aria-expanded="true"] .mention-toggle-chevron { transform: rotate(90deg); }
+.mention-hint { margin: 0 12px 6px; font-size: 11px; color: var(--text-faint); }

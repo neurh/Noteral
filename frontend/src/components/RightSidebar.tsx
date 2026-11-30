@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { ArrowUpRight, Blocks, ChevronRight, Copy, ExternalLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Link2, List, MessagesSquare, RefreshCw, SlidersHorizontal, Waypoints } from "lucide-react";
+import { Blocks, ChevronRight, Copy, ExternalLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Link2, List, MessagesSquare, RefreshCw, SlidersHorizontal, Waypoints } from "lucide-react";
 import { AssistantPanel } from "../assistant/AssistantPanel";
 import { BlocksPanel } from "./BlocksPanel";
-import { KindIcon } from "./KindIcon";
-import { useLiveLinks } from "../lib/liveLinks";
+import { LinksPanel } from "./LinksPanel";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { formatDate } from "../lib/format";
@@ -280,75 +279,6 @@ function BuiltinPanel({ tab }: { tab: string }) {
         </div>
       ) : null}
     </>
-  );
-}
-
-interface LinkedPage {
-  id: string;
-  title: string;
-  icon?: string;
-  kind?: string;
-  data?: string;
-  parentId?: string;
-}
-
-function LinksPanel({ pageId, backlinks }: { pageId: string; backlinks: LinkedPage[] }) {
-  const pages = useAppStore((state) => state.pages);
-  const selectPage = useAppStore((state) => state.selectPage);
-  const outgoingIds = useLiveLinks(pageId);
-  const byId = useMemo(() => new Map(pages.map((item) => [item.id, item])), [pages]);
-  const outgoing = outgoingIds.map((id) => byId.get(id)).filter((item): item is (typeof pages)[number] => Boolean(item) && item?.id !== pageId);
-  const incoming = backlinks.filter((item) => item.id !== pageId).map((item) => byId.get(item.id) ?? item);
-  const parentTitle = (id?: string) => (id ? byId.get(id)?.title || "Untitled" : "");
-
-  const list = (items: LinkedPage[], direction: "to" | "from") => (
-    <div className="link-list" role="list">
-      {items.map((item) => {
-        const parent = parentTitle(item.parentId);
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="listitem"
-            className="link-item"
-            onClick={() => void selectPage(item.id)}
-            title={direction === "to" ? `Open ${item.title || "Untitled"}` : `${item.title || "Untitled"} links here`}
-          >
-            <span className="link-item-icon" aria-hidden="true">
-              <PageIcon value={item.icon ?? ""} size={14} fallback={<KindIcon page={item} size={14} />} />
-            </span>
-            <span className="link-item-text">
-              <span className="link-item-title">{item.title || "Untitled"}</span>
-              {parent ? <span className="link-item-parent">{parent}</span> : null}
-            </span>
-            <ArrowUpRight className="link-item-go" size={13} aria-hidden="true" />
-          </button>
-        );
-      })}
-    </div>
-  );
-
-  return (
-    <div className="backlinks-panel">
-      <section className="link-section" aria-label="Links to">
-        <div className="sidebar-section-heading">
-          <span>Links to</span>
-          <span className="link-count" aria-label={`${outgoing.length} pages`}>{outgoing.length}</span>
-        </div>
-        {outgoing.length ? list(outgoing, "to") : (
-          <div className="empty-hint small"><p>This page doesn’t mention other pages. Type @ to link one.</p></div>
-        )}
-      </section>
-      <section className="link-section" aria-label="Linked from">
-        <div className="sidebar-section-heading">
-          <span>Linked from</span>
-          <span className="link-count" aria-label={`${incoming.length} pages`}>{incoming.length}</span>
-        </div>
-        {incoming.length ? list(incoming, "from") : (
-          <div className="empty-hint small"><p>No pages link here yet.</p></div>
-        )}
-      </section>
-    </div>
   );
 }
 

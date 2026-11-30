@@ -642,3 +642,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: picker title → one line naming where templates live and which placeholders are filled → templates. The "Save … as a template" row appears only when there are no templates yet, so Enter always picks a template once you have one.
 - Checked on the server build at 1280×820 and 390×844 (`/tmp/shots/tpl-*.png`, `/tmp/shots/tpl2-*.png`; scripts `/tmp/shots/tpl.mjs`, `tpl2.mjs`): picker fits at both widths, the filled page ("Meeting 2026-11-30", "Agenda for Monday 2026-11-30") and the daily note template ("Journal for Monday · yesterday was 2026-11-29") came out right.
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Links tab: context and unlinked mentions
+
+- Gold: the existing Links tab rows (`.link-item`) and section headings; context lines sit indented under the page row like a quote (2px left rule, muted text, the matched title in bold, not highlighted, so the panel stays quiet).
+- Hierarchy: Links to → Linked from (page, then its lines) → Unlinked mentions, collapsed by default with a count, so the tab doesn't grow loud on pages with many mentions. One small outlined "Link" button per line, on the right; it is the only action.
+- Checked on the server build at 1280×820 (`/tmp/shots/men-1280-{a,b,c,d}.png`, script `/tmp/shots/men.mjs`): lines clamp to 3, long lines wrap, Link moves the page up into Linked from and a toast confirms. At 390 the app shows no inspector (unchanged), so there is nothing to check there.
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

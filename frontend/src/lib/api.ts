@@ -22,7 +22,10 @@ import type {
   DeletedWorkspace,
   ExternalBackup,
   MarkdownExport,
+  MentionSnippet,
   PageDocument,
+  PageMention,
+  PageMentions,
   PageMeta,
   PageVersion,
   PageVersionDocument,
@@ -51,7 +54,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -101,6 +104,9 @@ export const api = {
   getFavorites: (workspaceId: string) => AppService.GetFavorites(workspaceId),
   getRecent: (workspaceId: string) => AppService.GetRecent(workspaceId),
   getBacklinks: (workspaceId: string, pageId: string) => AppService.GetBacklinks(workspaceId, pageId),
+  getPageMentions: (workspaceId: string, pageId: string) => AppService.GetPageMentions(workspaceId, pageId),
+  linkMention: (workspaceId: string, sourcePageId: string, blockId: string, targetPageId: string) =>
+    AppService.LinkMention(workspaceId, sourcePageId, blockId, targetPageId),
   getLinkGraph: (workspaceId: string) => AppService.GetLinkGraph(workspaceId),
   search: (workspaceId: string, query: string, limit = 20) => AppService.Search(workspaceId, query, limit),
   getPageTitles: (workspaceId: string) => AppService.GetPageTitles(workspaceId),

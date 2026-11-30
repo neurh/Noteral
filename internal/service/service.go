@@ -229,6 +229,18 @@ func (s *AppService) GetBacklinks(workspaceID, pageID string) ([]store.PageMeta,
 	return s.store.GetBacklinks(workspaceID, pageID)
 }
 
+// GetPageMentions returns the pages that link to pageID, with the sentence
+// around each link, and the pages that name it without linking.
+func (s *AppService) GetPageMentions(workspaceID, pageID string) (store.PageMentions, error) {
+	return s.store.GetPageMentions(workspaceID, pageID)
+}
+
+// LinkMention turns an unlinked mention of targetPageID in one block of
+// sourcePageID into a page link.
+func (s *AppService) LinkMention(workspaceID, sourcePageID, blockID, targetPageID string) (store.SaveResult, error) {
+	return s.store.LinkMention(workspaceID, sourcePageID, blockID, targetPageID)
+}
+
 // GetLinkGraph returns every page-to-page link in the workspace, for the
 // graph view.
 func (s *AppService) GetLinkGraph(workspaceID string) (store.LinkGraph, error) {

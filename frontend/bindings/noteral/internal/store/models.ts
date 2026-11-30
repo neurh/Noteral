@@ -189,6 +189,24 @@ export interface MarkdownExport {
 }
 
 /**
+ * MentionSnippet is one block that mentions a page, cut down to the words
+ * around the mention. Match is the mention itself (the linked title, or the
+ * title as written for an unlinked mention).
+ */
+export interface MentionSnippet {
+    "blockId": string;
+    "before": string;
+    "match": string;
+    "after": string;
+
+    /**
+     * Linkable is set on an unlinked mention that sits inside one plain run of
+     * text, so LinkMention can turn it into a page link.
+     */
+    "linkable": boolean;
+}
+
+/**
  * NewItem is one item for CreateItems.
  */
 export interface NewItem {
@@ -213,6 +231,28 @@ export interface PageDocument {
     "createdAt": string;
     "docJson": string;
     "revision": number;
+}
+
+/**
+ * PageMention is a page that mentions another page, with where it does.
+ */
+export interface PageMention {
+    "page": PageMeta;
+    "snippets": MentionSnippet[] | null;
+
+    /**
+     * Count is every mention on the page; Snippets holds at most mentionSnippetCap.
+     */
+    "count": number;
+}
+
+/**
+ * PageMentions lists the pages that link to a page (with the sentence around
+ * each link) and the pages that name it in their text without linking.
+ */
+export interface PageMentions {
+    "linked": PageMention[] | null;
+    "unlinked": PageMention[] | null;
 }
 
 /**

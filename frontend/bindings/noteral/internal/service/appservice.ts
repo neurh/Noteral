@@ -248,6 +248,14 @@ export function GetLinkGraph(workspaceID: string): $CancellablePromise<store$0.L
     return $Call.ByID(2013232354, workspaceID);
 }
 
+/**
+ * GetPageMentions returns the pages that link to pageID, with the sentence
+ * around each link, and the pages that name it without linking.
+ */
+export function GetPageMentions(workspaceID: string, pageID: string): $CancellablePromise<store$0.PageMentions> {
+    return $Call.ByID(2673476854, workspaceID, pageID);
+}
+
 export function GetPageTitles(workspaceID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
     return $Call.ByID(2452024722, workspaceID);
 }
@@ -334,6 +342,14 @@ export function InstallGeneratedPlugin(manifest: plugins$0.Manifest, code: strin
  */
 export function InstallPluginBundle(token: string, approved: string[] | null): $CancellablePromise<plugins$0.Info> {
     return $Call.ByID(1853986474, token, approved);
+}
+
+/**
+ * LinkMention turns an unlinked mention of targetPageID in one block of
+ * sourcePageID into a page link.
+ */
+export function LinkMention(workspaceID: string, sourcePageID: string, blockID: string, targetPageID: string): $CancellablePromise<store$0.SaveResult> {
+    return $Call.ByID(26972496, workspaceID, sourcePageID, blockID, targetPageID);
 }
 
 export function ListAIChats(): $CancellablePromise<ai$0.ChatSummary[] | null> {
