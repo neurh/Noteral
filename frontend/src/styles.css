@@ -832,25 +832,20 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .noteral-editor .bn-side-menu button:hover { background: var(--bg-hover); }
 .noteral-editor .bn-side-menu { overflow: visible; }
 
-/* The "+" rides the hovered block's top or bottom edge, whichever the pointer is
-   nearer; hovering it draws the line where the new block will land. */
-.block-insert-anchor { display: contents; }
-.block-insert-button {
-  position: fixed; z-index: 40;
+/* The "+" sits beside the six dots; hovering it draws the line where the new
+   block will land (above or below, by the pointer's half of the block). */
+.noteral-editor .bn-side-menu .block-insert-button {
   display: grid; place-items: center;
-  width: 18px; height: 18px; padding: 0; margin-top: -9px;
-  border: 1px solid transparent; border-radius: 999px;
+  width: 22px; height: 24px; padding: 0; margin: 0;
+  border: 0; border-radius: 6px;
   background: transparent; color: var(--text-faint);
   cursor: pointer;
-  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
-.block-insert-button:hover,
-.block-insert-button:focus-visible {
+.noteral-editor .bn-side-menu .block-insert-button:hover,
+.noteral-editor .bn-side-menu .block-insert-button:focus-visible {
   color: var(--accent-deep, var(--accent));
-  background: var(--bg-raised);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.08));
-  transform: scale(1.06);
+  background: var(--bg-hover);
   outline: none;
 }
 .block-insert-line {
@@ -868,9 +863,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 @keyframes block-insert-line-in { from { opacity: 0; transform: scaleX(0.6); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .block-insert-line { animation: none; }
-  .block-insert-button { transition: none; }
+  .noteral-editor .block-insert-button { transition: none; }
 }
-@media (hover: none) { .block-insert-button { display: none; } }
+@media (hover: none) { .noteral-editor .block-insert-button { display: none; } }
 
 /* Blocks sidebar tab: a searchable palette of block tiles to click or drag into the page. */
 .block-palette { display: flex; flex-direction: column; padding: 10px 10px 16px; }
@@ -1535,6 +1530,18 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .palette-card-label > small { color: var(--text-faint); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .palette-card.selected .palette-card-label > span { color: var(--text); }
 .settings-mini-button { height: 26px; padding: 0 9px; font-size: 11px; gap: 5px; }
+.zoom-control {
+  display: inline-flex; align-items: center; flex: 0 0 auto;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg-sunken); padding: 2px; gap: 2px;
+}
+.zoom-control button {
+  height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted);
+  display: inline-grid; place-items: center; font: 500 12px/1 var(--font-ui); font-variant-numeric: tabular-nums;
+}
+.zoom-control .zoom-step { width: 28px; }
+.zoom-control .zoom-value { min-width: 52px; padding: 0 6px; color: var(--text); }
+.zoom-control button:hover:not(:disabled) { background: var(--bg); color: var(--text); box-shadow: var(--shadow-sm); }
+.zoom-control button:disabled { opacity: 0.4; cursor: default; }
 .settings-note { margin: 8px 0 0; padding: 8px 10px; border-radius: 7px; background: var(--bg-sunken); color: var(--text-muted); font-size: 11.5px; line-height: 1.45; }
 @media (max-width: 640px) {
   .palette-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }

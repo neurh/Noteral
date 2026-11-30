@@ -135,6 +135,9 @@ export function SettingsDialog() {
       items: [
         { label: "Toggle sidebar", keys: [mod, "B"] },
         { label: "Toggle inspector", keys: [mod, "⇧", "B"] },
+        { label: "Zoom in", keys: [mod, "+"] },
+        { label: "Zoom out", keys: [mod, "−"] },
+        { label: "Reset zoom", keys: [mod, "0"] },
       ],
     },
     {

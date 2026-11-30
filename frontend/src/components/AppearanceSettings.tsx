@@ -4,7 +4,7 @@
  * that plugins and the assistant added. Picks live in the customizations document.
  */
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Check, Monitor, Moon, Pipette, RotateCcw, Sun } from "lucide-react";
+import { Check, Minus, Monitor, Moon, Pipette, Plus, RotateCcw, Sun } from "lucide-react";
 import { useAppStore } from "../store";
 import {
   ACCENTS,
@@ -20,6 +20,7 @@ import {
 } from "../lib/appearance";
 import { customizations, layerIsLive, useCustomizations, type Layer } from "../lib/customizations";
 import { RailCustomizer, RailResetButton } from "./RailCustomizer";
+import { MAX_ZOOM, MIN_ZOOM, isNativeWebview, resetZoom, useZoom, zoomIn, zoomOut } from "../lib/zoom";
 
 const THEMES = [
   { id: "light", label: "Light", icon: Sun },
@@ -69,6 +70,26 @@ function Row({ title, desc, children }: { title: string; desc: string; children:
       </span>
       {children}
     </div>
+  );
+}
+
+/** Whole-interface zoom, the same as Ctrl/⌘ + plus, minus and 0. */
+function ZoomRow() {
+  const zoom = useZoom();
+  return (
+    <Row title="Zoom" desc="Scale the whole interface. Ctrl/⌘ + plus or minus, Ctrl/⌘ 0 to reset.">
+      <span className="zoom-control" role="group" aria-label="Zoom">
+        <button type="button" className="zoom-step" onClick={zoomOut} disabled={zoom <= MIN_ZOOM} aria-label="Zoom out">
+          <Minus size={14} />
+        </button>
+        <button type="button" className="zoom-value" onClick={resetZoom} title="Reset to 100%" aria-label={`Zoom ${Math.round(zoom * 100)}%, reset to 100%`}>
+          {Math.round(zoom * 100)}%
+        </button>
+        <button type="button" className="zoom-step" onClick={zoomIn} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in">
+          <Plus size={14} />
+        </button>
+      </span>
+    </Row>
   );
 }
 
@@ -386,6 +407,7 @@ export function AppearanceSettings() {
           </span>
           <Toggle checked={settings.railOpen} onChange={(railOpen) => updateSettings({ railOpen })} label="Show the rail" />
         </label>
+        {isNativeWebview() ? <ZoomRow /> : null}
         <Row title="Panel layout" desc="Restore the sidebar and inspector to their original widths.">
           <button type="button" className="secondary-button" onClick={() => updateSettings({ leftWidth: 272, rightWidth: 296, leftOpen: true, rightOpen: true })}>
             <RotateCcw size={14} /> Reset panel widths

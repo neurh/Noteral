@@ -99,6 +99,11 @@ func main() {
 	window := app.Window.NewWithOptions(windowOptions)
 
 	setupCloseFlush(app, window, svc)
+	app.Event.On(zoomEvent, func(event *application.CustomEvent) {
+		if zoom, ok := event.Data.(float64); ok {
+			setWindowZoom(window, zoom)
+		}
+	})
 	go maybeStartDevAssetServer(assetManager)
 
 	if err := app.Run(); err != nil {

@@ -29,6 +29,16 @@ import { editorBridge } from "./lib/editorBridge";
 import { toggleAssistant } from "./assistant/open";
 import { startBrowser, useBrowserStore } from "./browser/store";
 import { newBrowserTab, routeWindowOpen, showBrowser } from "./browser/open";
+import { isNativeWebview, resetZoom, startZoom, zoomIn, zoomOut } from "./lib/zoom";
+import { startContextMenuGuard } from "./lib/contextMenuGuard";
+
+/** A short "Zoom 110%" note after the zoom changes. */
+function showZoom(zoom: number) {
+  const state = useAppStore.getState();
+  // One note at a time, however fast the keys are pressed.
+  for (const toast of state.toasts) if (/^Zoom \d+%$/.test(toast.message)) state.dismissToast(toast.id);
+  state.notify(`Zoom ${Math.round(zoom * 100)}%`, "info");
+}
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -159,6 +169,13 @@ function makeCommands(): AppCommand[] {
         state.toggleMaximize(state.focusedPaneId);
       },
     },
+    ...(isNativeWebview()
+      ? [
+          { id: "app.zoom-in", title: "Zoom in", category: "View", description: "Make the whole interface larger", keywords: "bigger scale larger text size", shortcut: "Ctrl/⌘ +", run: () => showZoom(zoomIn()) },
+          { id: "app.zoom-out", title: "Zoom out", category: "View", description: "Make the whole interface smaller", keywords: "smaller scale text size", shortcut: "Ctrl/⌘ −", run: () => showZoom(zoomOut()) },
+          { id: "app.zoom-reset", title: "Reset zoom", category: "View", description: "Back to 100%", keywords: "actual size 100 scale", shortcut: "Ctrl/⌘ 0", run: () => showZoom(resetZoom()) },
+        ]
+      : []),
     {
       id: "app.save",
       title: "Save now",
@@ -334,6 +351,12 @@ export default function App() {
   useEffect(() => {
     startBrowser();
     routeWindowOpen();
+    const stopZoom = startZoom(showZoom);
+    const stopGuard = startContextMenuGuard(import.meta.env.DEV);
+    return () => {
+      stopZoom();
+      stopGuard();
+    };
   }, []);
 
   useEffect(() => {
