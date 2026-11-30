@@ -25,7 +25,7 @@ import { OverlayLayer } from "./components/OverlayLayer";
 import { HostPopups } from "./components/HostPopups";
 import { PluginConfigureDialog } from "./components/PluginConfigureDialog";
 import { RowPeekHost } from "./components/database/RowPeek";
-import { SettingsDialog } from "./components/SettingsDialog";
+import { SettingsDialog, openSettings } from "./components/SettingsDialog";
 import { editorBridge } from "./lib/editorBridge";
 import { toggleAssistant } from "./assistant/open";
 import { startBrowser, useBrowserStore } from "./browser/store";
@@ -265,6 +265,17 @@ function makeCommands(): AppCommand[] {
       category: "Noteral",
       description: "Bring in a folder of .md notes with links, images and front matter",
       run: () => store.getState().setOverlay("import"),
+    },
+    {
+      id: "app.export-workspace-markdown",
+      title: "Export workspace as Markdown…",
+      category: "Noteral",
+      description: "Write every page as .md files with folders, links and attachments",
+      keywords: "obsidian backup download folder md",
+      run: () => {
+        openSettings("data");
+        store.getState().setOverlay("settings");
+      },
     },
     {
       id: "app.settings",

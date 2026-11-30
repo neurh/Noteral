@@ -66,3 +66,12 @@ export function externalBackupSummary(copy: Pick<ExternalBackup, "workspaces" | 
     .filter(Boolean)
     .join(" · ");
 }
+
+/**
+ * "14 pages · 3 attachments" for a Markdown export, plus "· 1 attachment
+ * missing" when a page referred to a file that was no longer on disk.
+ */
+export function markdownExportSummary(result: { pages: number; attachments: number; missing: number }): string {
+  const missing = result.missing > 0 ? `${result.missing} attachment${result.missing === 1 ? "" : "s"} missing` : "";
+  return [pageCountLabel(result.pages), attachmentCountLabel(result.attachments), missing].filter(Boolean).join(" · ");
+}

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { markdownToBlocks } from "./markdownDoc";
 import {
+  dropTitleHeading,
   buildImportPlan,
   finishBlocks,
   frontMatterToPage,
@@ -242,5 +243,19 @@ describe("runImport", () => {
     expect(created.map((c) => c.title)).toEqual(["V", "good"]);
     expect(saved.size).toBe(1);
     expect(result.failures).toEqual([{ path: "bad.md", message: "Could not read the file: denied" }]);
+  });
+});
+
+describe("dropTitleHeading", () => {
+  it("drops a leading H1 that repeats the title", () => {
+    expect(dropTitleHeading("# Lisbon trip\n\nFour days.", "Lisbon trip")).toBe("Four days.");
+    expect(dropTitleHeading("\n#  lisbon   TRIP  #\nFour days.", "Lisbon trip")).toBe("Four days.");
+    expect(dropTitleHeading("# Q1 \\*plan\\*\n\nBody", "Q1 *plan*")).toBe("Body");
+  });
+
+  it("keeps headings that say something else", () => {
+    expect(dropTitleHeading("# Day 1\n\nCastle.", "Lisbon trip")).toBe("# Day 1\n\nCastle.");
+    expect(dropTitleHeading("Intro\n# Lisbon trip", "Lisbon trip")).toBe("Intro\n# Lisbon trip");
+    expect(dropTitleHeading("## Lisbon trip\nBody", "Lisbon trip")).toBe("## Lisbon trip\nBody");
   });
 });

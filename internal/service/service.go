@@ -451,6 +451,40 @@ func (s *AppService) RevealBackupCopy(path string) error {
 	return s.app.Env.OpenFileManager(path, false)
 }
 
+// ChooseExportFolder asks where a Markdown export should be written.
+func (s *AppService) ChooseExportFolder() (string, error) {
+	if s.app == nil {
+		return "", fmt.Errorf("dialogs are unavailable")
+	}
+	return s.app.Dialog.OpenFile().
+		SetTitle("Choose where to export").
+		SetButtonText("Export here").
+		CanChooseFiles(false).
+		CanChooseDirectories(true).
+		CanCreateDirectories(true).
+		PromptForSingleSelection()
+}
+
+// ExportWorkspaceMarkdown writes every page of a workspace as Markdown files
+// (folders, links, attachments, properties as front matter) into a new
+// folder inside parent.
+func (s *AppService) ExportWorkspaceMarkdown(workspaceID, parent string) (store.MarkdownExport, error) {
+	return s.store.ExportWorkspaceMarkdown(workspaceID, parent)
+}
+
+// RevealMarkdownExport shows a folder written by ExportWorkspaceMarkdown in
+// the file manager.
+func (s *AppService) RevealMarkdownExport(path string) error {
+	if s.app == nil {
+		return fmt.Errorf("file manager is unavailable")
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.IsDir() || !filepath.IsAbs(path) || !strings.HasPrefix(filepath.Base(path), store.MarkdownExportPrefix) {
+		return fmt.Errorf("that export folder is not available")
+	}
+	return s.app.Env.OpenFileManager(path, false)
+}
+
 // DeleteWorkspace moves a workspace (database and attachments) into Deleted
 // workspaces. Nothing is erased until PurgeDeletedWorkspace is called.
 func (s *AppService) DeleteWorkspace(id string) (store.DeletedWorkspace, error) {

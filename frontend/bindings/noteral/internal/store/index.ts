@@ -12,6 +12,7 @@ export type {
     HomeTabSettings,
     LinkEdge,
     LinkGraph,
+    MarkdownExport,
     NewItem,
     PageDocument,
     PageMeta,

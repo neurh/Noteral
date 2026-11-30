@@ -175,6 +175,20 @@ export interface LinkGraph {
 }
 
 /**
+ * MarkdownExport describes a finished workspace export.
+ */
+export interface MarkdownExport {
+    "path": string;
+    "pages": number;
+    "attachments": number;
+
+    /**
+     * Missing counts attachments the pages refer to that were not on disk.
+     */
+    "missing": number;
+}
+
+/**
  * NewItem is one item for CreateItems.
  */
 export interface NewItem {

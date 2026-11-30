@@ -20,6 +20,7 @@ import { BrowserSettings } from "../browser/BrowserSettings";
 import { Modal } from "./Modal";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { BackupSettings } from "./BackupSettings";
+import { MarkdownExportRow } from "./MarkdownExportRow";
 import "../styles/backups.css";
 import { customizations } from "../lib/customizations";
 
@@ -249,7 +250,7 @@ export function SettingsDialog() {
               <section className="settings-group">
                 <div className="settings-group-head">
                   <h4>Workspace tools</h4>
-                  <p>Find pages, bring notes in from other apps, or manage the extensions that live beside your notes.</p>
+                  <p>Find pages, move notes in and out as Markdown, or manage the extensions that live beside your notes.</p>
                 </div>
                 <div className="settings-row">
                   <span className="settings-row-copy">
@@ -269,6 +270,7 @@ export function SettingsDialog() {
                     <FolderInput size={14} /> Import…
                   </button>
                 </div>
+                <MarkdownExportRow />
                 <div className="settings-row">
                   <span className="settings-row-copy">
                     <span className="settings-row-title">Plugins</span>

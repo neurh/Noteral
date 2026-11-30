@@ -245,6 +245,17 @@ function scalar(raw: string): FrontValue | null {
   return unquote(raw.trim());
 }
 
+/**
+ * Drops a leading `# Heading` that only repeats the page title (Noteral's own
+ * export and many notes start that way), so the title is not shown twice.
+ */
+export function dropTitleHeading(body: string, title: string): string {
+  const match = /^\s*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\n+|$)/.exec(body);
+  if (!match) return body;
+  const plain = (text: string) => text.replace(/\\(.)/g, "$1").replace(/\s+/g, " ").trim().toLowerCase();
+  return plain(match[1]) === plain(title) ? body.slice(match[0].length) : body;
+}
+
 /** Splits `---` front matter off the top. Handles the YAML people actually write in notes. */
 export function parseFrontMatter(markdown: string): { body: string; fields: [string, FrontValue][] } {
   const match = /^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(markdown);
@@ -655,7 +666,8 @@ export async function runImport(plan: ImportPlan, deps: ImportDeps, onProgress: 
       const { body, fields } = parseFrontMatter(raw.replace(/\r\n?/g, "\n"));
       const page = frontMatterToPage(fields);
       for (const alias of page.aliases) resolver.addAlias(alias, note);
-      info.set(note, { body, title: page.title?.trim() || note.name, data: page.data });
+      const title = page.title?.trim() || note.name;
+      info.set(note, { body: dropTitleHeading(body, title), title, data: page.data });
     } catch (error) {
       failures.push({ path: note.path, message: `Could not read the file: ${message(error)}` });
     }

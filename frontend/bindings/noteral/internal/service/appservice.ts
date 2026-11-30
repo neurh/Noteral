@@ -78,6 +78,13 @@ export function ChooseBackupFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * ChooseExportFolder asks where a Markdown export should be written.
+ */
+export function ChooseExportFolder(): $CancellablePromise<string> {
+    return $Call.ByID(4084908117);
+}
+
+/**
  * ClearPluginStorage removes the keys in a scope that start with prefix.
  */
 export function ClearPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<number> {
@@ -155,6 +162,15 @@ export function ExportPageJSON(workspaceID: string, pageID: string): $Cancellabl
 
 export function ExportPageMarkdown(workspaceID: string, pageID: string): $CancellablePromise<$models.ExportResult> {
     return $Call.ByID(4156178810, workspaceID, pageID);
+}
+
+/**
+ * ExportWorkspaceMarkdown writes every page of a workspace as Markdown files
+ * (folders, links, attachments, properties as front matter) into a new
+ * folder inside parent.
+ */
+export function ExportWorkspaceMarkdown(workspaceID: string, parent: string): $CancellablePromise<store$0.MarkdownExport> {
+    return $Call.ByID(3549786072, workspaceID, parent);
 }
 
 /**
@@ -462,6 +478,14 @@ export function RevealBackupCopy(path: string): $CancellablePromise<void> {
 
 export function RevealDataDir(): $CancellablePromise<void> {
     return $Call.ByID(1392811090);
+}
+
+/**
+ * RevealMarkdownExport shows a folder written by ExportWorkspaceMarkdown in
+ * the file manager.
+ */
+export function RevealMarkdownExport(path: string): $CancellablePromise<void> {
+    return $Call.ByID(2505538124, path);
 }
 
 export function SaveAIChat(doc: string): $CancellablePromise<void> {

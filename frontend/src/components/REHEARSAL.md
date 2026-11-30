@@ -619,3 +619,11 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: date → toggle + one-line summary → legend → rows. "−" means only in this version (what restoring brings back), "+" means added since; edited lines show the changed words highlighted, so a one-word edit is one glance. Unchanged stretches fold to "N unchanged lines".
 - Checked on the server build with a page seeded with three drafts, at 1280×820 and 390×844 (`/tmp/shots/hdiff-*.png`, scripts `/tmp/shots/hdiff.mjs`, `hdiff2.mjs`). At 390 the list sits above the preview, the summary wraps under the toggle, long lines wrap inside the rows; no horizontal scroll.
 - Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
+
+## Export as Markdown (Settings → Data → Workspace tools)
+
+- Real app stills at 1280 and 390 (server build, Garden vault imported, folder picker stubbed to /tmp/mdexp). Reached from the palette ("Export workspace as Markdown…" opens Settings on Data) and from Settings directly.
+- Framing: sits right under "Import Markdown" so in and out read as a pair; group intro now says "move notes in and out as Markdown".
+- Hierarchy: same settings-row as its neighbours; the result reuses the backup-copy card (summary line + LTR path in `<bdi>` + Show), so it matches "Save a copy to…".
+- 390: button wraps beside the copy, path truncates from the left keeping the folder name readable; toast sits above the card, nothing overflows.
+- States: idle "Export…", busy spinner "Exporting…" (button disabled), done card, failure toast "Export failed: …"; cancelling the picker does nothing.

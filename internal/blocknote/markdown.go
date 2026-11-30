@@ -12,6 +12,21 @@ type RenderOptions struct {
 	Title            string
 	ResolvePageTitle func(pageID string) string
 	AssetURL         func(relative string) string
+	// PageHref, when set, replaces noteral-page:// links (a folder export
+	// links pages by relative file path). An empty result renders the title
+	// as plain text, for links to pages that are not part of the export.
+	PageHref func(pageID string) string
+}
+
+// pageLink renders a link to another page.
+func pageLink(title, id string, opts RenderOptions) string {
+	if opts.PageHref != nil {
+		if href := opts.PageHref(id); href != "" {
+			return "[" + escapeInline(title) + "](" + href + ")"
+		}
+		return escapeInline(title)
+	}
+	return "[" + escapeInline(title) + "](noteral-page://" + escapeURL(id) + ")"
 }
 
 // RenderMarkdown converts a BlockNote document into readable Markdown. Custom
@@ -146,7 +161,7 @@ func renderBlock(block map[string]any, depth int, opts RenderOptions) string {
 				title = t
 			}
 		}
-		body = "[" + escapeInline(title) + "](noteral-page://" + escapeURL(id) + ")"
+		body = pageLink(title, id, opts)
 	default:
 		body = renderInline(content, opts)
 	}
@@ -250,7 +265,7 @@ func renderInline(content any, opts RenderOptions) string {
 					title = t
 				}
 			}
-			return "[" + escapeInline(title) + "](noteral-page://" + escapeURL(id) + ")"
+			return pageLink(title, id, opts)
 		case "hardBreak":
 			return "  \n"
 		}

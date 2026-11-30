@@ -67,6 +67,23 @@ func TestRenderMarkdown(t *testing.T) {
 			t.Fatalf("markdown missing %q:\n%s", want, md)
 		}
 	}
+
+	// A folder export links pages by file path, and drops links to pages
+	// that are not in it down to their title.
+	md, err = RenderMarkdown(doc, RenderOptions{
+		ResolvePageTitle: func(id string) string { return "Target" },
+		PageHref:         func(id string) string { return "sub/Target.md" },
+	})
+	if err != nil || !strings.Contains(md, "[Target](sub/Target.md)") {
+		t.Fatalf("PageHref not used: %v\n%s", err, md)
+	}
+	md, _ = RenderMarkdown(doc, RenderOptions{
+		ResolvePageTitle: func(id string) string { return "Target" },
+		PageHref:         func(id string) string { return "" },
+	})
+	if strings.Contains(md, "](") && strings.Contains(md, "Target]") || !strings.Contains(md, "Target") {
+		t.Fatalf("missing page should render as plain text:\n%s", md)
+	}
 }
 
 func TestParseAcceptsWrappedDocument(t *testing.T) {
