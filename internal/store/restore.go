@@ -220,7 +220,14 @@ func (s *Store) RestoreWorkspaceBackup(backupID, workspaceID string) (Workspace,
 		}
 		return fail(fmt.Errorf("backup is damaged: %w", err))
 	}
-	if n, err := linkOrCopyTree(s.info.AssetsDir(workspaceID), s.info.AssetsDir(id)); err != nil {
+	assetsSrc := s.info.AssetsDir(workspaceID)
+	if _, err := os.Stat(assetsSrc); errors.Is(err, fs.ErrNotExist) {
+		// The original was deleted since; its attachments wait in Deleted workspaces.
+		if alt := s.deletedAssetsDir(workspaceID); alt != "" {
+			assetsSrc = alt
+		}
+	}
+	if n, err := linkOrCopyTree(assetsSrc, s.info.AssetsDir(id)); err != nil {
 		return fail(fmt.Errorf("copy attachments: %w", err))
 	} else if n > 0 {
 		log.Printf("noteral: restored workspace %s with %d attachments from %s", id, n, workspaceID)

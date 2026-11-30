@@ -31,6 +31,9 @@ type Store struct {
 	mu         sync.Mutex
 	workspaces map[string]*WorkspaceDB
 	closed     bool
+	// gone holds workspaces moved to Deleted workspaces this session, so a
+	// late save cannot lazily recreate an empty database in their place.
+	gone map[string]bool
 
 	backupMu     sync.Mutex
 	backupWG     sync.WaitGroup
@@ -47,7 +50,7 @@ type WorkspaceDB struct {
 
 // Open initializes the application registry and default workspace.
 func Open(info datadir.Info) (*Store, error) {
-	s := &Store{info: info, workspaces: map[string]*WorkspaceDB{}}
+	s := &Store{info: info, workspaces: map[string]*WorkspaceDB{}, gone: map[string]bool{}}
 	s.backupCtx, s.cancelBackup = context.WithCancel(context.Background())
 	db, err := openDB(info.AppDB)
 	if err != nil {
@@ -420,6 +423,9 @@ func (s *Store) workspace(id string) (*WorkspaceDB, error) {
 	}
 	if ws, ok := s.workspaces[id]; ok {
 		return ws, nil
+	}
+	if s.gone[id] {
+		return nil, errors.New("workspace not found")
 	}
 	return s.openWorkspaceLocked(id, false)
 }

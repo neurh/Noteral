@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Layers, Pencil, Plus } from "lucide-react";
-import type { Workspace } from "../lib/api";
+import { ArrowRight, Check, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { api, type DeletedWorkspace, type Workspace } from "../lib/api";
+import { formatBytes } from "../lib/backups";
 import { useAppStore } from "../store";
 import { Modal } from "./Modal";
 
@@ -31,6 +32,13 @@ export function WorkspaceDialog() {
   const createWorkspace = useAppStore((state) => state.createWorkspace);
   const renameWorkspace = useAppStore((state) => state.renameWorkspace);
   const refreshWorkspaces = useAppStore((state) => state.refreshWorkspaces);
+  const deleteWorkspace = useAppStore((state) => state.deleteWorkspace);
+  const notify = useAppStore((state) => state.notify);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<DeletedWorkspace[]>([]);
+  const [purging, setPurging] = useState<string | null>(null);
+  const [trashBusy, setTrashBusy] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -40,8 +48,57 @@ export function WorkspaceDialog() {
   const newButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (open) void refreshWorkspaces();
+    if (!open) return;
+    void refreshWorkspaces();
+    void loadDeleted();
   }, [open, refreshWorkspaces]);
+
+  async function loadDeleted() {
+    try {
+      setDeleted((await api.listDeletedWorkspaces()) ?? []);
+    } catch (error) {
+      console.warn("Could not list deleted workspaces", error);
+    }
+  }
+
+  async function remove(item: Workspace) {
+    if (removing) return;
+    setRemoving(item.id);
+    const ok = await deleteWorkspace(item.id);
+    setRemoving(null);
+    setConfirming(null);
+    if (ok) {
+      await loadDeleted();
+      requestAnimationFrame(() => newButton.current?.focus());
+    }
+  }
+
+  async function restoreDeleted(item: DeletedWorkspace) {
+    if (trashBusy) return;
+    setTrashBusy(item.id);
+    try {
+      const restored = await api.restoreDeletedWorkspace(item.id);
+      notify(`Restored “${restored.name}”.`, "success");
+      await Promise.all([refreshWorkspaces(), loadDeleted()]);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), "error");
+    }
+    setTrashBusy(null);
+  }
+
+  async function purgeDeleted(item: DeletedWorkspace) {
+    if (trashBusy) return;
+    setTrashBusy(item.id);
+    try {
+      await api.purgeDeletedWorkspace(item.id);
+      notify(`Deleted “${item.name}” forever.`, "success");
+      await loadDeleted();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), "error");
+    }
+    setPurging(null);
+    setTrashBusy(null);
+  }
 
   useEffect(() => {
     if (!open) {
@@ -50,6 +107,8 @@ export function WorkspaceDialog() {
       setEditing(null);
       setDraft("");
       setOpening(null);
+      setConfirming(null);
+      setPurging(null);
     }
   }, [open]);
 
@@ -235,8 +294,25 @@ export function WorkspaceDialog() {
             </div>
             <ul className="workspace-list">
               {others.map((item) => (
-                <li key={item.id} className={`workspace-item ${opening === item.id ? "is-opening" : ""}`}>
-                  {editing === item.id ? (
+                <li key={item.id} className={`workspace-item ${opening === item.id ? "is-opening" : ""} ${confirming === item.id ? "is-confirming" : ""}`}>
+                  {confirming === item.id ? (
+                    <div className="workspace-confirm" role="group" aria-label={`Delete ${item.name}`}>
+                      <span className="workspace-confirm-copy">
+                        <span className="workspace-item-name">Delete “{item.name}”?</span>
+                        <span className="workspace-confirm-note">
+                          Its {pagesLabel(item.pageCount)} and attachments move to Deleted workspaces. You can restore it from there.
+                        </span>
+                      </span>
+                      <span className="workspace-confirm-actions">
+                        <button type="button" className="text-button" autoFocus disabled={removing === item.id} onClick={() => setConfirming(null)}>
+                          Cancel
+                        </button>
+                        <button type="button" className="secondary-button danger" disabled={removing === item.id} onClick={() => void remove(item)}>
+                          {removing === item.id ? "Deleting…" : "Delete"}
+                        </button>
+                      </span>
+                    </div>
+                  ) : editing === item.id ? (
                     <div className="workspace-item-editing">
                       <span className="workspace-avatar" aria-hidden="true">
                         {item.name.slice(0, 1).toUpperCase()}
@@ -291,7 +367,73 @@ export function WorkspaceDialog() {
                       >
                         <Pencil size={14} />
                       </button>
+                      <button
+                        type="button"
+                        className="icon-button workspace-pencil workspace-delete"
+                        aria-label={`Delete ${item.name}`}
+                        title="Delete workspace"
+                        onClick={() => setConfirming(item.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {deleted.length > 0 ? (
+          <section className="workspace-section" aria-labelledby="workspace-deleted-label">
+            <div className="workspace-section-head">
+              <h3 id="workspace-deleted-label" className="workspace-section-label">
+                Deleted workspaces
+              </h3>
+              <span className="workspace-count" aria-hidden="true">
+                {deleted.length.toLocaleString()}
+              </span>
+            </div>
+            <ul className="workspace-list">
+              {deleted.map((item) => (
+                <li key={item.id} className="workspace-item workspace-deleted">
+                  <span className="workspace-avatar" aria-hidden="true">
+                    {item.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="workspace-item-copy">
+                    <span className="workspace-item-name">{purging === item.id ? `Delete “${item.name}” forever?` : item.name}</span>
+                    <span className="workspace-item-meta">
+                      {purging === item.id
+                        ? "Its pages and attachments are erased from this device. This can't be undone."
+                        : `${pagesLabel(item.pageCount)} · ${formatBytes(item.size)} · Deleted ${relativeTime(item.deletedAt)}`}
+                    </span>
+                  </span>
+                  {purging === item.id ? (
+                    <span className="workspace-confirm-actions">
+                      <button type="button" className="text-button" autoFocus disabled={trashBusy === item.id} onClick={() => setPurging(null)}>
+                        Cancel
+                      </button>
+                      <button type="button" className="secondary-button danger" disabled={trashBusy === item.id} onClick={() => void purgeDeleted(item)}>
+                        {trashBusy === item.id ? "Deleting…" : "Delete forever"}
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="workspace-confirm-actions">
+                      <button type="button" className="secondary-button" disabled={trashBusy !== null} onClick={() => void restoreDeleted(item)}>
+                        <RotateCcw size={13} />
+                        {trashBusy === item.id ? "Restoring…" : "Restore"}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button workspace-delete"
+                        aria-label={`Delete ${item.name} forever`}
+                        title="Delete forever"
+                        disabled={trashBusy !== null}
+                        onClick={() => setPurging(item.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </span>
                   )}
                 </li>
               ))}

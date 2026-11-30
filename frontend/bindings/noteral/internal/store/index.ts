@@ -5,6 +5,7 @@ export type {
     AppSettings,
     BackupInfo,
     BackupWorkspace,
+    DeletedWorkspace,
     HomeASCII,
     HomeGradient,
     HomeTabSettings,

@@ -19,6 +19,7 @@ import type {
   AppSettings,
   BackupInfo,
   BackupWorkspace,
+  DeletedWorkspace,
   PageDocument,
   PageMeta,
   PageVersion,
@@ -48,13 +49,17 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, DuplicateResult, ExportResult, Info, Manifest, PageDocument, PageMeta, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
   listWorkspaces: () => AppService.ListWorkspaces(),
   createWorkspace: (name: string) => AppService.CreateWorkspace(name),
   renameWorkspace: (id: string, name: string) => AppService.RenameWorkspace(id, name),
+  deleteWorkspace: (id: string) => AppService.DeleteWorkspace(id),
+  listDeletedWorkspaces: () => AppService.ListDeletedWorkspaces(),
+  restoreDeletedWorkspace: (entryId: string) => AppService.RestoreDeletedWorkspace(entryId),
+  purgeDeletedWorkspace: (entryId: string) => AppService.PurgeDeletedWorkspace(entryId),
   openWorkspace: (id: string) => AppService.OpenWorkspace(id),
   openPage: (workspaceId: string, pageId: string) => AppService.OpenPage(workspaceId, pageId),
   createPage: (workspaceId: string, parentId: string) => AppService.CreatePage(workspaceId, parentId),

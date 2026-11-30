@@ -155,6 +155,8 @@ interface AppState {
   openWorkspace: (id: string) => Promise<void>;
   createWorkspace: (name: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => Promise<void>;
+  /** Moves a workspace other than the open one to Deleted workspaces. */
+  deleteWorkspace: (id: string) => Promise<boolean>;
   refreshWorkspaces: () => Promise<void>;
   /** Opens a page in a tab. `replace` swaps it into the current tab instead of adding one. */
   selectPage: (pageId: string, options?: { recordHistory?: boolean; replace?: boolean }) => Promise<void>;
@@ -737,6 +739,22 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     } catch (error) {
       get().notify(errorMessage(error), "error");
+    }
+  },
+
+  deleteWorkspace: async (id) => {
+    if (get().workspace?.id === id) {
+      get().notify("Switch to another workspace before deleting this one.", "error");
+      return false;
+    }
+    try {
+      const deleted = await api.deleteWorkspace(id);
+      set({ workspaces: get().workspaces.filter((item) => item.id !== id) });
+      get().notify(`Moved “${deleted.name}” to Deleted workspaces.`, "success");
+      return true;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return false;
     }
   },
 

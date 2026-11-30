@@ -1345,6 +1345,17 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .workspace-item-action svg { color: var(--accent); }
 .workspace-item:hover .workspace-item-action, .workspace-item:focus-within .workspace-item-action,
 .workspace-item.is-opening .workspace-item-action { opacity: 1; transform: none; }
+.workspace-delete:hover { color: var(--danger); }
+.workspace-item.is-confirming, .workspace-item.is-confirming:hover { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.workspace-confirm { display: flex; align-items: center; gap: 12px; width: 100%; padding: 7px 4px 7px 10px; }
+.workspace-confirm-copy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.workspace-confirm-note { color: var(--text-muted); font-size: 11px; line-height: 1.45; }
+.workspace-confirm-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.workspace-confirm-actions .secondary-button { height: 28px; padding: 0 10px; font-size: 11.5px; gap: 5px; }
+.workspace-confirm-actions .text-button { height: 28px; font-size: 11.5px; }
+.workspace-deleted { gap: 11px; padding: 7px 8px 7px 11px; }
+.workspace-deleted .workspace-item-name { color: var(--text-soft); }
+.workspace-deleted .workspace-item-meta { white-space: normal; }
 .workspace-item-editing { display: flex; align-items: center; gap: 11px; width: 100%; padding: 4px 2px 4px 8px; }
 .workspace-name-input {
   width: 100%; min-width: 0; height: 30px; padding: 0 8px;
@@ -1385,6 +1396,11 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
   .workspace-create .workspace-create-input { flex: 1 1 100%; width: 100%; height: 36px; }
   .workspace-create .text-button { height: 36px; margin-left: auto; }
   .workspace-create .primary-button { height: 36px; }
+  .workspace-confirm { flex-wrap: wrap; gap: 8px; }
+  .workspace-confirm-actions { margin-left: auto; }
+  .workspace-deleted { flex-wrap: wrap; }
+  .workspace-deleted .workspace-item-copy { flex: 1 1 calc(100% - 50px); }
+  .workspace-deleted .workspace-confirm-actions { margin-left: 45px; }
 }
 @media (hover: none) {
   .workspace-pencil { opacity: 0.65; }

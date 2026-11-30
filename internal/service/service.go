@@ -418,6 +418,27 @@ func (s *AppService) RestoreWorkspaceBackup(backupID, workspaceID string) (store
 	return s.store.RestoreWorkspaceBackup(backupID, workspaceID)
 }
 
+// DeleteWorkspace moves a workspace (database and attachments) into Deleted
+// workspaces. Nothing is erased until PurgeDeletedWorkspace is called.
+func (s *AppService) DeleteWorkspace(id string) (store.DeletedWorkspace, error) {
+	return s.store.DeleteWorkspace(id)
+}
+
+// ListDeletedWorkspaces returns workspaces that can still be restored.
+func (s *AppService) ListDeletedWorkspaces() ([]store.DeletedWorkspace, error) {
+	return s.store.ListDeletedWorkspaces()
+}
+
+// RestoreDeletedWorkspace puts a deleted workspace back in the workspace list.
+func (s *AppService) RestoreDeletedWorkspace(entryID string) (store.Workspace, error) {
+	return s.store.RestoreDeletedWorkspace(entryID)
+}
+
+// PurgeDeletedWorkspace erases a deleted workspace's files for good.
+func (s *AppService) PurgeDeletedWorkspace(entryID string) error {
+	return s.store.PurgeDeletedWorkspace(entryID)
+}
+
 func (s *AppService) GetDataDir() string { return s.info.Root }
 
 func (s *AppService) RevealDataDir() error {

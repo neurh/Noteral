@@ -593,3 +593,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - States checked against the server build with a real sample vault: pick, review (hidden `.obsidian` file noted), running (backup then progress), done with one unresolved link note, problems list (unit-tested path). Imported pages verified: page links, callout, image, properties panel showing front matter.
 - 1280×820 and 390×844 (`/tmp/shots/imp-*.png`); at 390 the choices stack and copy wraps without horizontal scroll. Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.
 
+
+## Delete workspace (`WorkspaceDialog.tsx`)
+
+- Gold: the existing Workspaces modal rows; trash sits beside the rename pencil with the same fade-in; confirm is inline in the row (`--danger-soft` fill, `.danger` button), not a second modal. Tokens only.
+- Hierarchy: current workspace (no delete — switch first) → Switch workspace list → "Deleted workspaces" section only when something is there. Copy says where things go ("move to Deleted workspaces. You can restore it from there."); "Delete forever" is a second, separate confirm with "This can't be undone".
+- States checked on the server build at 1280×820 and 390×844 (`/tmp/shots/wsdel-*.png`, script `/tmp/shots/wsdel.mjs`): list with trash, confirm row, deleted section with size/pages/age, delete-forever confirm, restored back into the list with toast. At 390 the confirm actions wrap under the copy and the Restore/trash pair wraps under the name; no horizontal scroll.
+- Real app screen, so the stageshow film gate does not apply; rehearsed with exact-size stills.

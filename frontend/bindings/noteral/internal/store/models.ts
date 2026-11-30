@@ -80,6 +80,19 @@ export interface BackupWorkspace {
 }
 
 /**
+ * DeletedWorkspace is one workspace waiting in Deleted workspaces.
+ */
+export interface DeletedWorkspace {
+    "id": string;
+    "workspaceId": string;
+    "name": string;
+    "createdAt": string;
+    "deletedAt": string;
+    "pageCount": number;
+    "size": number;
+}
+
+/**
  * HomeASCII tunes animated ASCII backgrounds.
  */
 export interface HomeASCII {

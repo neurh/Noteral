@@ -125,6 +125,14 @@ export function DeletePluginStorage(id: string, scope: string, key: string): $Ca
     return $Call.ByID(3891214115, id, scope, key);
 }
 
+/**
+ * DeleteWorkspace moves a workspace (database and attachments) into Deleted
+ * workspaces. Nothing is erased until PurgeDeletedWorkspace is called.
+ */
+export function DeleteWorkspace(id: string): $CancellablePromise<store$0.DeletedWorkspace> {
+    return $Call.ByID(4275124082, id);
+}
+
 export function DuplicatePage(workspaceID: string, pageID: string): $CancellablePromise<$models.DuplicateResult> {
     return $Call.ByID(973964764, workspaceID, pageID);
 }
@@ -324,6 +332,13 @@ export function ListBackups(): $CancellablePromise<store$0.BackupInfo[] | null> 
 }
 
 /**
+ * ListDeletedWorkspaces returns workspaces that can still be restored.
+ */
+export function ListDeletedWorkspaces(): $CancellablePromise<store$0.DeletedWorkspace[] | null> {
+    return $Call.ByID(4184180601);
+}
+
+/**
  * ListPageVersions returns a page's history snapshots, newest first.
  */
 export function ListPageVersions(workspaceID: string, pageID: string): $CancellablePromise<store$0.PageVersion[] | null> {
@@ -382,6 +397,13 @@ export function PluginHTTP(pluginID: string, req: web$0.Request): $CancellablePr
 }
 
 /**
+ * PurgeDeletedWorkspace erases a deleted workspace's files for good.
+ */
+export function PurgeDeletedWorkspace(entryID: string): $CancellablePromise<void> {
+    return $Call.ByID(131517679, entryID);
+}
+
+/**
  * ReadPluginFile returns a file from a plugin's installed bundle as text or base64.
  */
 export function ReadPluginFile(id: string, path: string, encoding: string): $CancellablePromise<string> {
@@ -394,6 +416,13 @@ export function RenamePage(workspaceID: string, pageID: string, title: string): 
 
 export function RenameWorkspace(id: string, name: string): $CancellablePromise<store$0.Workspace> {
     return $Call.ByID(3670673901, id, name);
+}
+
+/**
+ * RestoreDeletedWorkspace puts a deleted workspace back in the workspace list.
+ */
+export function RestoreDeletedWorkspace(entryID: string): $CancellablePromise<store$0.Workspace> {
+    return $Call.ByID(1729298354, entryID);
 }
 
 export function RestorePage(workspaceID: string, pageID: string): $CancellablePromise<store$0.WorkspaceSnapshot> {
