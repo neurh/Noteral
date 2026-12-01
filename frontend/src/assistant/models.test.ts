@@ -42,6 +42,14 @@ describe("models", () => {
     const legacy = thinkingPatch("anthropic", "claude-sonnet-4-5", "medium", 4096);
     expect(legacy.body).toEqual({ thinking: { type: "enabled", budget_tokens: 8192 } });
     expect(legacy.maxTokens).toBeGreaterThan(8192);
+    expect(thinkingPatch("anthropic", "claude-opus-5-5", "off", 8192).body).toEqual({});
+    expect(thinkingPatch("anthropic", "claude-sonnet-5-5", "off", 8192).body).toEqual({ thinking: { type: "between_tools" } });
+    expect(thinkingPatch("anthropic", "claude-sonnet-4-6", "off", 8192).body).toEqual({ thinking: { type: "disabled" } });
+    // Opus 4.7+ reject sampling params even with thinking off; 4.6 and older keep them.
+    expect(thinkingPatch("anthropic", "claude-opus-5-5", null, 8192).dropTemperature).toBe(true);
+    expect(thinkingPatch("anthropic", "claude-opus-4-7", "off", 8192).dropTemperature).toBe(true);
+    expect(thinkingPatch("anthropic", "claude-sonnet-4-6", null, 8192).dropTemperature).toBe(false);
+    expect(thinkingPatch("openai", "gpt-4o", null, 8192).dropTemperature).toBe(false);
     expect(thinkingPatch("openai", "o3", "high", 4096).body).toEqual({ reasoning_effort: "high" });
     expect(thinkingPatch("openai", "o3", "high", 4096, "openrouter").body).toEqual({ reasoning: { effort: "high" } });
     expect(thinkingPatch("gemini", "gemini-2.5-pro", "off", 4096).body).toEqual({ thinkingConfig: { includeThoughts: false, thinkingBudget: 0 } });

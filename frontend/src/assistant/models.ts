@@ -55,6 +55,17 @@ export function claudeAdaptive(model: string): boolean {
   return major >= 5 || (major === 4 && minor >= 6 && minor < 100);
 }
 
+/** Claude models that reject temperature/top_p/top_k outright (Opus 4.7 and later, Fable, Mythos). */
+export function claudeNoSampling(model: string): boolean {
+  const id = displayModel(model).toLowerCase();
+  if (/fable|mythos/.test(id)) return true;
+  const match = /claude-(?:opus|sonnet|haiku)-(\d+)(?:[-.](\d+))?/.exec(id);
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2] ?? 0);
+  return major >= 5 || (major === 4 && minor >= 7 && minor < 100);
+}
+
 const REASONING = /(^|[/-])(o[1-9]|gpt-5|gpt-oss|r1|qwq|qwen3|deepseek-(?:r|reason)|reason|think|magistral|grok-[3-9]|phi-4-reasoning|kimi-k2-thinking)/i;
 
 export function defaultContextWindow(kind: ProviderKind | string, model: string): number {
@@ -145,13 +156,18 @@ export function thinkingPatch(
   maxTokens: number,
   preset?: string,
 ): { body: Record<string, unknown>; dropTemperature: boolean; maxTokens: number } {
-  const none = { body: {}, dropTemperature: false, maxTokens };
+  const none = { body: {}, dropTemperature: kind === "anthropic" && claudeNoSampling(model), maxTokens };
   if (!level) return none;
   const id = displayModel(model).toLowerCase();
 
   if (kind === "anthropic") {
     if (claudeAdaptive(model)) {
-      if (level === "off") return /opus-5-5|fable|mythos/.test(id) ? none : { ...none, body: { thinking: { type: "disabled" } } };
+      // Opus 5.5 / Fable / Mythos reject thinking "disabled"; Sonnet 5.5 turns it off with "between_tools".
+      if (level === "off") {
+        if (/opus-5-5|fable|mythos/.test(id)) return none;
+        if (/sonnet-5-5/.test(id)) return { ...none, body: { thinking: { type: "between_tools" } } };
+        return { ...none, body: { thinking: { type: "disabled" } } };
+      }
       const body: Record<string, unknown> = { thinking: { type: "adaptive", display: "summarized" } };
       if (level !== "auto") body.output_config = { effort: level };
       return { body, dropTemperature: true, maxTokens };
