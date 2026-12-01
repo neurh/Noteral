@@ -33,7 +33,7 @@ import {
 } from "./lib/panes";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | null;
+export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | null;
 /** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
@@ -194,6 +194,8 @@ interface AppState {
   createPage: (parentId?: string) => Promise<void>;
   /** Open the daily note `offsetDays` from today, creating it (and the Journal folder) if needed. */
   openDailyNote: (offsetDays?: number) => Promise<void>;
+  /** Open (creating if needed) the daily note for a calendar day. */
+  openDailyNoteFor: (day: Date) => Promise<void>;
   /** From the daily note in front, open the nearest earlier (-1) or later (+1) existing one. */
   stepDailyNote: (direction: -1 | 1) => Promise<void>;
   /**
@@ -1027,11 +1029,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().createItem("page", parentId);
   },
 
-  openDailyNote: async (offsetDays = 0) => {
+  openDailyNote: (offsetDays = 0) => get().openDailyNoteFor(addDays(new Date(), offsetDays)),
+
+  openDailyNoteFor: async (day) => {
     if (dailyNoteInFlight) return dailyNoteInFlight;
     const run = async () => {
       if (!get().workspace) return;
-      const title = dailyNoteTitle(addDays(new Date(), offsetDays));
+      const title = dailyNoteTitle(day);
       let folder = findJournalFolder(get().pages);
       if (folder) {
         const existing = findDailyNote(get().pages, folder.id, title);
@@ -1046,7 +1050,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const before = dailyNoteInsertBefore(get().pages, folder.id, title);
       const template = dailyNoteTemplate(get().pages);
       const created = template
-        ? await get().createFromTemplate(template.id, { parentId: folder.id, title, day: addDays(new Date(), offsetDays) })
+        ? await get().createFromTemplate(template.id, { parentId: folder.id, title, day })
         : await get().createItem("page", folder.id, { title });
       if (created && before) await get().movePage(created.id, folder.id, before);
     };

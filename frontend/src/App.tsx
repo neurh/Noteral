@@ -19,6 +19,7 @@ import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { LibraryDialog } from "./components/LibraryDialog";
 import { ImportDialog } from "./components/ImportDialog";
 import { TasksDialog } from "./components/TasksDialog";
+import { CalendarDialog } from "./components/CalendarDialog";
 import { TagsDialog } from "./components/TagsDialog";
 import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
@@ -128,6 +129,14 @@ function makeCommands(): AppCommand[] {
       keywords: "daily journal today diary date",
       shortcut: "Ctrl/⌘ Shift D",
       run: () => void store.getState().openDailyNote(0),
+    },
+    {
+      id: "app.calendar",
+      title: "Open calendar",
+      category: "Navigation",
+      description: "A month of days: daily notes, tasks due and pages started on each day",
+      keywords: "calendar month journal daily notes dates due agenda",
+      run: () => store.getState().setOverlay("calendar"),
     },
     {
       id: "app.daily-note-yesterday",
@@ -643,6 +652,7 @@ export default function App() {
       <ImportDialog />
       <TemplatePickerDialog />
       <TasksDialog />
+      <CalendarDialog />
       <TagsDialog />
       <PluginManager />
       <HostDialogs />

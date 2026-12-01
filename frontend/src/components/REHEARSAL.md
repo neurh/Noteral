@@ -696,3 +696,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Framing: in the Open view, dated tasks lift out of their pages into Overdue / Today / Upcoming; undated ones follow under a ruled "No date" heading, grouped by page as before. The page moves into a quiet meta line under each dated task, beside the chip.
 - Hierarchy: Overdue title and chip in `--danger`, Today chip in `--accent`, other chips `--text-muted`; section counts in `--text-faint`. The task text stays the reading face; meta is UI face 11.5px.
 - States checked: ticking a dated task keeps it in place, struck through (undo by unticking); All view keeps page groups and shows chips; tip line only when no open task has a date. 1280 and 390 (no horizontal scroll), en-US locale.
+
+## Calendar view (CalendarDialog)
+
+- Framing: a large modal; month grid left (1.25fr), selected-day panel right in a raised card. At ≤640px the panel stacks under the grid; 390 checked — no horizontal scroll, the 7 columns fit with 42px cells.
+- Hierarchy: month title in the reading font, quiet Today/◀/▶ controls; today = filled accent number, selected = accent border on accent-softer; marks are small (6px dot for a daily note, a 14px count pill for tasks due) so the numbers stay readable. Legend under the grid explains both.
+- States rehearsed: today with note + 3 tasks; day with no note ("Create daily note" is primary, empty Due tip); day after creating its note (dot appears); a past month via keyboard (PageUp/arrow → title follows).
+- Fault found and fixed in rehearsal: reopening focused the day picked last time; focus now moves to today on the next frame after the reset.
