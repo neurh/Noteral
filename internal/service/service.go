@@ -453,6 +453,37 @@ func (s *AppService) RestoreWorkspaceBackup(backupID, workspaceID string) (store
 	return s.store.RestoreWorkspaceBackup(backupID, workspaceID)
 }
 
+// ListBackupPages lists the pages of one workspace inside a backup, each
+// marked with how it compares with the live page.
+func (s *AppService) ListBackupPages(backupID, workspaceID string) ([]store.BackupPage, error) {
+	return s.store.ListBackupPages(backupID, workspaceID)
+}
+
+// GetBackupPage renders one backup page, and the live page when it exists, for a preview.
+func (s *AppService) GetBackupPage(backupID, workspaceID, pageID string) (store.BackupPageDocument, error) {
+	return s.store.GetBackupPage(backupID, workspaceID, pageID)
+}
+
+// RestoredBackupPage is a page copied out of a backup plus the refreshed shell state.
+type RestoredBackupPage struct {
+	Restore  store.BackupPageRestore `json:"restore"`
+	Snapshot store.WorkspaceSnapshot `json:"snapshot"`
+}
+
+// RestoreBackupPage copies a page and its sub-pages out of a backup into a
+// live workspace without changing any live page.
+func (s *AppService) RestoreBackupPage(backupID, sourceWorkspaceID, pageID, targetWorkspaceID string) (RestoredBackupPage, error) {
+	restored, err := s.store.RestoreBackupPage(backupID, sourceWorkspaceID, pageID, targetWorkspaceID)
+	if err != nil {
+		return RestoredBackupPage{}, err
+	}
+	snapshot, err := s.store.Snapshot(targetWorkspaceID)
+	if err != nil {
+		return RestoredBackupPage{}, err
+	}
+	return RestoredBackupPage{Restore: restored, Snapshot: snapshot}, nil
+}
+
 // ChooseBackupFolder asks for a folder to save a library copy into (a USB
 // drive or a synced folder). A cancelled dialog returns "" with no error.
 func (s *AppService) ChooseBackupFolder() (string, error) {

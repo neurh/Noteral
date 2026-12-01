@@ -20,6 +20,7 @@ import { LibraryDialog } from "./components/LibraryDialog";
 import { ImportDialog } from "./components/ImportDialog";
 import { TasksDialog } from "./components/TasksDialog";
 import { CalendarDialog } from "./components/CalendarDialog";
+import { BackupPagesDialog } from "./components/BackupPagesDialog";
 import { TagsDialog } from "./components/TagsDialog";
 import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
@@ -137,6 +138,14 @@ function makeCommands(): AppCommand[] {
       description: "A month of days: daily notes, tasks due and pages started on each day",
       keywords: "calendar month journal daily notes dates due agenda",
       run: () => store.getState().setOverlay("calendar"),
+    },
+    {
+      id: "app.backup-pages",
+      title: "Restore a page from a backup",
+      category: "Noteral",
+      description: "Bring back a deleted page, or an older copy of one, from a daily backup",
+      keywords: "backup restore recover deleted page undo lost snapshot",
+      run: () => store.getState().openBackupPages(),
     },
     {
       id: "app.daily-note-yesterday",
@@ -653,6 +662,7 @@ export default function App() {
       <TemplatePickerDialog />
       <TasksDialog />
       <CalendarDialog />
+      <BackupPagesDialog />
       <TagsDialog />
       <PluginManager />
       <HostDialogs />

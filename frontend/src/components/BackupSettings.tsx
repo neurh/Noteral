@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArchiveRestore, ChevronRight, DatabaseBackup, FolderOpen, HardDriveDownload, LoaderCircle } from "lucide-react";
+import { ArchiveRestore, ChevronRight, DatabaseBackup, FileSearch, FolderOpen, HardDriveDownload, LoaderCircle } from "lucide-react";
 import { api, errorMessage, type BackupInfo, type ExternalBackup, type Workspace } from "../lib/api";
 import { attachmentCountLabel, backupSummary, backupWhen, externalBackupSummary, pageCountLabel } from "../lib/backups";
 import { useAppStore } from "../store";
@@ -15,6 +15,7 @@ export function BackupSettings() {
   const refreshWorkspaces = useAppStore((state) => state.refreshWorkspaces);
   const openWorkspace = useAppStore((state) => state.openWorkspace);
   const setOverlay = useAppStore((state) => state.setOverlay);
+  const openBackupPages = useAppStore((state) => state.openBackupPages);
   const [backups, setBackups] = useState<BackupInfo[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -192,6 +193,14 @@ export function BackupSettings() {
                               {[pages, files, ws.exists ? "" : "deleted since"].filter(Boolean).join(" · ") || " "}
                             </span>
                           </span>
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            title="Browse this backup's pages and bring back one page into the open workspace."
+                            onClick={() => openBackupPages({ backupId: backup.id, workspaceId: ws.id, fromSettings: true })}
+                          >
+                            <FileSearch size={14} /> Pages
+                          </button>
                           {done ? (
                             <button type="button" className="secondary-button" onClick={() => void openRestored(done)}>
                               <FolderOpen size={14} /> Open copy

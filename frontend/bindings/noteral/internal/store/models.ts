@@ -65,6 +65,62 @@ export interface BackupInfo {
 }
 
 /**
+ * BackupPage is one page inside a backup's workspace database.
+ */
+export interface BackupPage {
+    "id": string;
+    "parentId": string;
+    "title": string;
+    "icon": string;
+    "kind": string;
+    "updatedAt": string;
+
+    /**
+     * Path is the titles of the page's ancestors inside the backup, root first.
+     */
+    "path": string[] | null;
+
+    /**
+     * Descendants counts the pages under it that a restore brings along.
+     */
+    "descendants": number;
+
+    /**
+     * Live is BackupPageSame / Changed / Trashed / Missing.
+     */
+    "live": string;
+}
+
+/**
+ * BackupPageDocument is a backup page with its body rendered for a preview.
+ */
+export interface BackupPageDocument {
+    "page": BackupPage;
+    "markdown": string;
+
+    /**
+     * CurrentMarkdown is the live page's body when it still exists, for a comparison.
+     */
+    "currentMarkdown": string;
+}
+
+/**
+ * BackupPageRestore reports a page copied out of a backup.
+ */
+export interface BackupPageRestore {
+    "pageId": string;
+    "title": string;
+    "pages": number;
+    "attachments": number;
+
+    /**
+     * KeptID reports that the page came back under its original id, so links to
+     * it from other pages work again.
+     */
+    "keptId": boolean;
+}
+
+/**
  * BackupWorkspace describes one workspace database inside a backup.
  */
 export interface BackupWorkspace {

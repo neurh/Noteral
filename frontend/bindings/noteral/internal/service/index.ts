@@ -12,5 +12,6 @@ export type {
     ExportResult,
     PickedPlugin,
     PluginEnvironment,
-    PluginSource
+    PluginSource,
+    RestoredBackupPage
 } from "./models.js";

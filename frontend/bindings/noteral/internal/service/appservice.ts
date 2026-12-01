@@ -202,6 +202,13 @@ export function GetBacklinks(workspaceID: string, pageID: string): $CancellableP
 }
 
 /**
+ * GetBackupPage renders one backup page, and the live page when it exists, for a preview.
+ */
+export function GetBackupPage(backupID: string, workspaceID: string, pageID: string): $CancellablePromise<store$0.BackupPageDocument> {
+    return $Call.ByID(1454252911, backupID, workspaceID, pageID);
+}
+
+/**
  * GetBrowserState returns the workspace's saved browser tabs, bookmarks and
  * history as a JSON object.
  */
@@ -365,6 +372,14 @@ export function ListAIProviders(): $CancellablePromise<ai$0.ProviderView[] | nul
 }
 
 /**
+ * ListBackupPages lists the pages of one workspace inside a backup, each
+ * marked with how it compares with the live page.
+ */
+export function ListBackupPages(backupID: string, workspaceID: string): $CancellablePromise<store$0.BackupPage[] | null> {
+    return $Call.ByID(511612836, backupID, workspaceID);
+}
+
+/**
  * ListBackups returns the backup snapshots on disk, newest first.
  */
 export function ListBackups(): $CancellablePromise<store$0.BackupInfo[] | null> {
@@ -480,6 +495,14 @@ export function RenameTag(workspaceID: string, $from: string, to: string): $Canc
 
 export function RenameWorkspace(id: string, name: string): $CancellablePromise<store$0.Workspace> {
     return $Call.ByID(3670673901, id, name);
+}
+
+/**
+ * RestoreBackupPage copies a page and its sub-pages out of a backup into a
+ * live workspace without changing any live page.
+ */
+export function RestoreBackupPage(backupID: string, sourceWorkspaceID: string, pageID: string, targetWorkspaceID: string): $CancellablePromise<$models.RestoredBackupPage> {
+    return $Call.ByID(2129174913, backupID, sourceWorkspaceID, pageID, targetWorkspaceID);
 }
 
 /**

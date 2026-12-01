@@ -4,6 +4,9 @@
 export type {
     AppSettings,
     BackupInfo,
+    BackupPage,
+    BackupPageDocument,
+    BackupPageRestore,
     BackupWorkspace,
     DeletedWorkspace,
     ExternalBackup,

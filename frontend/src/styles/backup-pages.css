@@ -1,0 +1,28 @@
+/* Restore pages from a backup: reuses the page history layout, adds a picker bar. */
+.modal.backup-pages-modal { width: min(100%, 880px); }
+.backup-pages-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px;
+  border-bottom: 1px solid var(--border); background: var(--bg-raised);
+}
+.backup-pages-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+.backup-pages-field select { max-width: 220px; height: 28px; font-size: 12.5px; }
+.backup-pages-search { flex: 1 1 140px; min-width: 120px; height: 28px; font-size: 12.5px; }
+.backup-pages-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.backup-pages-item-title { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: 13px; font-weight: 540; }
+.backup-pages-item-title > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backup-pages-item-title svg { flex: 0 0 auto; color: var(--text-faint); }
+.backup-pages-state { font-weight: 560; }
+.backup-pages-state.is-missing { color: var(--danger); }
+.backup-pages-state.is-trashed { color: var(--text-soft); }
+.backup-pages-state.is-changed { color: var(--accent); }
+.backup-pages-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.backup-pages-head h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.backup-pages-meta { margin: 3px 0 0; font-size: 12px; color: var(--text-muted); }
+.backup-pages-explain { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--text-soft); }
+.backup-pages-done { margin-right: auto; font-size: 12.5px; color: var(--text-muted); }
+
+@media (max-width: 620px) {
+  .backup-pages-bar { padding: 8px 12px; }
+  .backup-pages-field select { max-width: 160px; }
+  .backup-pages-done { display: none; } /* the toast says the same */
+}

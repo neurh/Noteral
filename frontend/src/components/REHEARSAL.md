@@ -703,3 +703,10 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Hierarchy: month title in the reading font, quiet Today/◀/▶ controls; today = filled accent number, selected = accent border on accent-softer; marks are small (6px dot for a daily note, a 14px count pill for tasks due) so the numbers stay readable. Legend under the grid explains both.
 - States rehearsed: today with note + 3 tasks; day with no note ("Create daily note" is primary, empty Due tip); day after creating its note (dot appears); a past month via keyboard (PageUp/arrow → title follows).
 - Fault found and fixed in rehearsal: reopening focused the day picked last time; focus now moves to today on the next frame after the reset.
+
+## Restore pages from a backup (BackupPagesDialog)
+
+- Reuses the page history frame (list left, preview right; stacks at ≤620px) so it reads as the same family. Adds a top bar: Backup picker, Workspace picker (only when the backup holds more than one), filter field, "Changed or deleted · N / All · N".
+- Opens on the newest backup that holds the open workspace, filtered to pages that differ; falls back to All when nothing differs.
+- Each row states what happened to the page (Deleted in danger colour, Edited since in accent, In trash muted). The preview says in one sentence what Restore will do, so the primary button ("Restore page" vs "Restore a copy") never surprises.
+- After a restore the footer shows the outcome and an "Open page" button; the list reloads so the page now shows as Unchanged.

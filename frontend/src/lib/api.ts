@@ -1,5 +1,5 @@
 import { AppService } from "../../bindings/noteral/internal/service";
-import type { Bootstrap, DuplicateResult, ExportResult } from "../../bindings/noteral/internal/service/models";
+import type { Bootstrap, DuplicateResult, ExportResult, RestoredBackupPage } from "../../bindings/noteral/internal/service/models";
 import type { Asset } from "../../bindings/noteral/internal/assets/models";
 import type { HomeCustomView, HomePrefs, HomeTabSettings } from "./home";
 import type {
@@ -18,6 +18,9 @@ import type { BrowsePage, Page as WebPage, Request as WebRequest, Response as We
 import type {
   AppSettings,
   BackupInfo,
+  BackupPage,
+  BackupPageDocument,
+  BackupPageRestore,
   BackupWorkspace,
   DeletedWorkspace,
   ExternalBackup,
@@ -58,7 +61,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupPage, BackupPageDocument, BackupPageRestore, RestoredBackupPage, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -102,6 +105,11 @@ export const api = {
   exportWorkspaceMarkdown: (workspaceId: string, parent: string) => AppService.ExportWorkspaceMarkdown(workspaceId, parent),
   revealMarkdownExport: (path: string) => AppService.RevealMarkdownExport(path),
   restoreWorkspaceBackup: (backupId: string, workspaceId: string) => AppService.RestoreWorkspaceBackup(backupId, workspaceId),
+  listBackupPages: async (backupId: string, workspaceId: string) => (await AppService.ListBackupPages(backupId, workspaceId)) ?? [],
+  getBackupPage: (backupId: string, workspaceId: string, pageId: string) => AppService.GetBackupPage(backupId, workspaceId, pageId),
+  /** Copies a page (and its sub-pages) out of a backup into a live workspace; live pages are never changed. */
+  restoreBackupPage: (backupId: string, sourceWorkspaceId: string, pageId: string, targetWorkspaceId: string) =>
+    AppService.RestoreBackupPage(backupId, sourceWorkspaceId, pageId, targetWorkspaceId),
   saveTabs: (workspaceId: string, tabs: string[], activeTab: string, homeTabs: Record<string, HomeTabSettings>, layout: string, homeViews: HomeCustomView[], homePrefs: HomePrefs) =>
     AppService.SaveUITabs(workspaceId, tabs, activeTab, homeTabs, layout, homeViews, homePrefs),
   toggleFavorite: (workspaceId: string, pageId: string) => AppService.ToggleFavorite(workspaceId, pageId),

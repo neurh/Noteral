@@ -221,11 +221,11 @@ const LINE_LABEL: Record<DiffLine["kind"], string> = {
  * the version (what a restore would bring back) are marked "−", lines added
  * since are marked "+"; long unchanged stretches are folded.
  */
-function VersionChanges({ hunks }: { hunks: DiffHunk[] }) {
+export function VersionChanges({ hunks, removedLabel = "only in this version" }: { hunks: DiffHunk[]; removedLabel?: string }) {
   return (
     <div className="page-history-diff">
       <p className="page-history-diff-legend">
-        <span className="is-removed">− only in this version</span>
+        <span className="is-removed">− {removedLabel}</span>
         <span className="is-added">+ added since</span>
       </p>
       {hunks.map((hunk, index) =>

@@ -68,3 +68,11 @@ export interface PluginSource {
     "code": string;
     "styles": string;
 }
+
+/**
+ * RestoredBackupPage is a page copied out of a backup plus the refreshed shell state.
+ */
+export interface RestoredBackupPage {
+    "restore": store$0.BackupPageRestore;
+    "snapshot": store$0.WorkspaceSnapshot;
+}

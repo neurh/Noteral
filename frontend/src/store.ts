@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errorMessage, list } from "./lib/api";
-import type { AppSettings, Bootstrap, Info, PageDocument, PageMeta, Workspace, WorkspaceSnapshot } from "./lib/api";
+import type { AppSettings, BackupPageRestore, Bootstrap, Info, PageDocument, PageMeta, Workspace, WorkspaceSnapshot } from "./lib/api";
 import { editorBridge, type OutlineItem } from "./lib/editorBridge";
 import { sameOutline } from "./lib/docStats";
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
@@ -33,7 +33,7 @@ import {
 } from "./lib/panes";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | null;
+export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | "backup-pages" | null;
 /** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
@@ -50,6 +50,13 @@ export function kindOf(page: { kind?: string } | undefined | null): ItemKind {
 // never land after a later one.
 const dataQueues = new Map<string, Promise<unknown>>();
 const dataVersions = new Map<string, number>();
+
+export interface BackupPagesFocus {
+  backupId: string;
+  workspaceId: string;
+  /** Closing returns to Settings → Data. */
+  fromSettings?: boolean;
+}
 
 export interface LoadedDocument {
   id: string;
@@ -247,6 +254,12 @@ interface AppState {
   tagFocus: string;
   /** Opens the Tags view, on one tag when given. */
   openTags: (tag?: string) => void;
+  /** The backup (and workspace inside it) the backup pages view opens on. */
+  backupPagesFocus: BackupPagesFocus | null;
+  /** Opens "Restore pages from a backup", on one backup workspace when given. */
+  openBackupPages: (focus?: BackupPagesFocus) => void;
+  /** Copies a page out of a backup into the open workspace; returns what was restored. */
+  restoreBackupPage: (backupId: string, sourceWorkspaceId: string, pageId: string) => Promise<BackupPageRestore | null>;
   loadPlugins: () => Promise<void>;
   bumpPlugins: () => void;
   notify: (message: string, kind?: Toast["kind"]) => void;
@@ -608,6 +621,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightTabSeq: 0,
   overlay: null,
   tagFocus: "",
+  backupPagesFocus: null,
   plugins: [],
   pluginRevision: 0,
   toasts: [],
@@ -1823,6 +1837,17 @@ export const useAppStore = create<AppState>((set, get) => ({
   setRightTab: (rightTab) => set((state) => ({ rightTab, rightTabSeq: state.rightTabSeq + 1 })),
   setOverlay: (overlay) => set({ overlay }),
   openTags: (tag) => set({ overlay: "tags", tagFocus: tag ?? "" }),
+  openBackupPages: (focus) => set({ overlay: "backup-pages", backupPagesFocus: focus ?? null }),
+  restoreBackupPage: async (backupId, sourceWorkspaceId, pageId) => {
+    const workspaceId = get().workspace?.id;
+    if (!workspaceId) return null;
+    const result = await api.restoreBackupPage(backupId, sourceWorkspaceId, pageId, workspaceId);
+    if (get().workspace?.id === workspaceId) {
+      set(snapshotPatch(result.snapshot, get()));
+      void get().refreshBacklinks();
+    }
+    return result.restore;
+  },
 
   loadPlugins: async () => {
     try {
