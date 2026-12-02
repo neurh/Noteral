@@ -47,6 +47,7 @@ import {
   setPropertyHidden,
   updateView,
 } from "./ops";
+import { ButtonSection, RelationSection, RollupSection } from "./RelationConfig";
 import type { DatabaseApi } from "./useDatabase";
 
 /** The list of property types (built-in, then plugin and layer types), used when adding or changing a property. */
@@ -213,13 +214,18 @@ interface PropertyMenuProps {
 
 /** Column header / property menu: rename, type, sort, filter, hide, delete. */
 export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, onFilter }: PropertyMenuProps) {
-  const [name, setName] = useState(property.name);
+  const liveName = db.schema.properties.find((item) => item.id === property.id)?.name ?? property.name;
+  // Until it's typed in, the name field follows the live name (a relation renames itself after its database).
+  const [typed, setName] = useState<string | null>(null);
+  const name = typed ?? liveName;
   const [sub, setSub] = useState<{ kind: "type" | "format" | "display"; anchor: HTMLElement } | null>(null);
   // A new, empty formula opens straight into the editor.
   const [editFormula, setEditFormula] = useState(() => property.type === "formula" && !property.formula?.trim());
   const isTitle = property.id === TITLE_ID;
+  const liveType = db.schema.properties.find((item) => item.id === property.id) ?? property;
+  const numberRollup = liveType.type === "rollup" && liveType.resultType === "number";
   const commitName = () => {
-    if (name.trim() && name.trim() !== property.name) renameProperty(db, property.id, name);
+    if (typed !== null && typed.trim() && typed.trim() !== liveName) renameProperty(db, property.id, typed);
   };
   const close = () => {
     commitName();
@@ -278,14 +284,17 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
             <ChevronRight size={14} className="db-menu-trail" />
           </button>
         ) : null}
-        {property.type === "number" ? (
+        {property.type === "relation" ? <RelationSection db={db} property={property} /> : null}
+        {property.type === "rollup" ? <RollupSection db={db} property={property} /> : null}
+        {property.type === "button" ? <ButtonSection db={db} property={property} /> : null}
+        {property.type === "number" || numberRollup ? (
           <button type="button" className="db-menu-item" onClick={(event) => setSub({ kind: "format", anchor: event.currentTarget })}>
             <span className="db-menu-glyph">#</span> Number format
-            <span className="db-menu-value">{NUMBER_FORMATS.find((f) => f.id === (property.format ?? "number"))?.name}</span>
+            <span className="db-menu-value">{NUMBER_FORMATS.find((f) => f.id === (liveType.format ?? "number"))?.name}</span>
             <ChevronRight size={14} className="db-menu-trail" />
           </button>
         ) : null}
-        {property.type === "number" || (property.type === "formula" && (property.resultType === "number" || !!property.display)) ? (
+        {property.type === "number" || numberRollup || (property.type === "formula" && (property.resultType === "number" || !!property.display)) ? (
           <button type="button" className="db-menu-item" onClick={(event) => setSub({ kind: "display", anchor: event.currentTarget })}>
             <Gauge size={14} /> Show as
             <span className="db-menu-value">{displayName(property)}</span>
@@ -302,13 +311,17 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
         {view ? (
           <>
             <div className="db-menu-sep" />
-            <button type="button" className="db-menu-item" onClick={() => sortBy("asc")}>
-              <ArrowUp size={14} /> Sort ascending {currentSort === "asc" ? <Check size={14} className="db-menu-check" /> : null}
-            </button>
-            <button type="button" className="db-menu-item" onClick={() => sortBy("desc")}>
-              <ArrowDown size={14} /> Sort descending {currentSort === "desc" ? <Check size={14} className="db-menu-check" /> : null}
-            </button>
-            {onFilter ? (
+            {property.type !== "button" ? (
+              <>
+                <button type="button" className="db-menu-item" onClick={() => sortBy("asc")}>
+                  <ArrowUp size={14} /> Sort ascending {currentSort === "asc" ? <Check size={14} className="db-menu-check" /> : null}
+                </button>
+                <button type="button" className="db-menu-item" onClick={() => sortBy("desc")}>
+                  <ArrowDown size={14} /> Sort descending {currentSort === "desc" ? <Check size={14} className="db-menu-check" /> : null}
+                </button>
+              </>
+            ) : null}
+            {onFilter && property.type !== "button" ? (
               <button
                 type="button"
                 className="db-menu-item"
@@ -418,7 +431,7 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
                 }}
               >
                 {format.name}
-                {(property.format ?? "number") === format.id ? <Check size={14} className="db-menu-check" /> : null}
+                {(liveType.format ?? "number") === format.id ? <Check size={14} className="db-menu-check" /> : null}
               </button>
             ))}
           </div>

@@ -131,8 +131,16 @@ export function Popover({ anchor, onClose, children, placement = "bottom-start",
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
+    // A modal opened after this popover (an icon picker) sits above it: the popover steps aside
+    // (hidden, not closed) and leaves the modal's clicks and keys alone. Modals already open, like
+    // the one this popover may live in, don't count.
+    const before = new Set(document.querySelectorAll(".modal-backdrop"));
+    const underModal = () => [...document.querySelectorAll(".modal-backdrop")].some((modal) => !before.has(modal) && !modal.contains(node));
+    const observer = new MutationObserver(() => node.classList.toggle("is-under-modal", underModal()));
+    observer.observe(document.body, { childList: true });
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node | null;
+      if (underModal()) return;
       const index = stack.indexOf(node);
       if (!target || index < 0) return;
       if (stack.slice(index).some((item) => item.contains(target))) return;
@@ -142,7 +150,7 @@ export function Popover({ anchor, onClose, children, placement = "bottom-start",
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (stack[stack.length - 1] !== node) return;
+      if (stack[stack.length - 1] !== node || underModal()) return;
       event.preventDefault();
       event.stopPropagation();
       closeRef.current();
@@ -159,6 +167,7 @@ export function Popover({ anchor, onClose, children, placement = "bottom-start",
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("scroll", onScroll, true);
     return () => {
+      observer.disconnect();
       document.removeEventListener("pointerdown", onPointer, true);
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("scroll", onScroll, true);

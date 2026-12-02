@@ -453,6 +453,8 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
           <div className={`db-tr db-tcalc ${hasCalcs ? "has-calcs" : ""}`}>
             <div className="db-td db-gutter" aria-hidden />
             {columns.map((property) => {
+              // A button has no value to calculate over.
+              if (property.type === "button") return <div key={property.id} className="db-td db-calc" aria-hidden />;
               const kind = calcs[property.id] ?? "none";
               const result = kind !== "none" ? computeCalc(rows, property, kind) : "";
               const label = calcsFor(property).find((item) => item.kind === kind)?.short ?? "";

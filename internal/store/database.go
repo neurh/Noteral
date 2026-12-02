@@ -31,7 +31,8 @@ type dbRow struct {
 }
 
 // databaseMarkdown renders a database page's rows as a Markdown table.
-func databaseMarkdown(title, schemaJSON string, rows []PageMeta) string {
+// titles maps page ids to titles, for relation values (nil prints nothing).
+func databaseMarkdown(title, schemaJSON string, rows []PageMeta, titles map[string]string) string {
 	var schema dbSchema
 	_ = json.Unmarshal([]byte(schemaJSON), &schema)
 	titleName := strings.TrimSpace(schema.TitleName)
@@ -42,8 +43,15 @@ func databaseMarkdown(title, schemaJSON string, rows []PageMeta) string {
 	if t := strings.TrimSpace(title); t != "" {
 		b.WriteString("# " + escapeCell(t) + "\n\n")
 	}
-	header := []string{titleName}
+	// Rollups and buttons are computed in the app; they have no stored value.
+	props := make([]dbProperty, 0, len(schema.Properties))
 	for _, p := range schema.Properties {
+		if p.Type != "rollup" && p.Type != "button" {
+			props = append(props, p)
+		}
+	}
+	header := []string{titleName}
+	for _, p := range props {
 		header = append(header, p.Name)
 	}
 	b.WriteString("| " + strings.Join(mapCells(header), " | ") + " |\n")
@@ -52,8 +60,8 @@ func databaseMarkdown(title, schemaJSON string, rows []PageMeta) string {
 		var data dbRow
 		_ = json.Unmarshal([]byte(row.Data), &data)
 		cells := []string{row.Title}
-		for _, p := range schema.Properties {
-			cells = append(cells, formatDBValue(p, data.Values[p.ID], row))
+		for _, p := range props {
+			cells = append(cells, formatDBValue(p, data.Values[p.ID], row, titles))
 		}
 		b.WriteString("| " + strings.Join(mapCells(cells), " | ") + " |\n")
 	}
@@ -73,7 +81,7 @@ func escapeCell(s string) string {
 	return strings.ReplaceAll(s, "|", "\\|")
 }
 
-func formatDBValue(p dbProperty, v any, row PageMeta) string {
+func formatDBValue(p dbProperty, v any, row PageMeta, titles map[string]string) string {
 	optionName := func(id string) string {
 		for _, o := range p.Options {
 			if o.ID == id {
@@ -97,6 +105,19 @@ func formatDBValue(p dbProperty, v any, row PageMeta) string {
 			return optionName(id)
 		}
 		return ""
+	case "relation":
+		list, _ := v.([]any)
+		var names []string
+		for _, item := range list {
+			id, _ := item.(string)
+			if t, ok := titles[id]; ok {
+				if t = strings.TrimSpace(t); t == "" {
+					t = "Untitled"
+				}
+				names = append(names, t)
+			}
+		}
+		return strings.Join(names, ", ")
 	case "multiSelect":
 		list, _ := v.([]any)
 		var names []string

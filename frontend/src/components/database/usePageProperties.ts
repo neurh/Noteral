@@ -4,6 +4,7 @@ import type { DatabaseRow, DatabaseSchema, RowValues } from "../../lib/database"
 import { withFormulas } from "../../lib/databaseFormulas";
 import { pagePropertySchema, pagePropertyValues, withPageSchema, withPageValues } from "../../lib/pageProperties";
 import type { DatabaseApi } from "./useDatabase";
+import { useRelationRows } from "./relationData";
 
 function latestData(pageId: string): string | undefined {
   return useAppStore.getState().pages.find((page) => page.id === pageId)?.data;
@@ -20,11 +21,14 @@ export function usePageProperties(pageId: string): DatabaseApi {
   const renamePage = useAppStore((state) => state.renamePage);
   const selectPage = useAppStore((state) => state.selectPage);
 
-  const computed = useMemo(() => {
+  const base = useMemo(() => {
     const schema = pagePropertySchema(meta?.data);
     const rows: DatabaseRow[] = meta ? [{ id: meta.id, meta, values: pagePropertyValues(meta.data) }] : [];
-    return withFormulas(rows, schema);
+    return { rows, schema };
   }, [meta]);
+  // A page's own relations are one-way; rollups over them work as in a database.
+  const related = useRelationRows(base.rows, base.schema);
+  const computed = useMemo(() => withFormulas(related.rows, related.schema), [related]);
 
   const updateSchema = useCallback(
     (change: (schema: DatabaseSchema) => DatabaseSchema | void) => {

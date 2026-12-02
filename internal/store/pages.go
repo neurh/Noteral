@@ -1478,7 +1478,8 @@ func (s *Store) BuildMarkdown(workspaceID, pageID string, assetURL func(string) 
 		if err != nil {
 			return "", 0, err
 		}
-		return databaseMarkdown(doc.Title, doc.Data, rows), doc.Revision, nil
+		titles, _ := s.PageTitles(workspaceID)
+		return databaseMarkdown(doc.Title, doc.Data, rows, titles), doc.Revision, nil
 	}
 	titles, err := s.PageTitles(workspaceID)
 	if err != nil {

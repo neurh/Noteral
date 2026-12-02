@@ -59,7 +59,7 @@ function PropertyList({ db, row, source, hint }: { db: DatabaseApi; row: Databas
         <div className="props-list">
           {properties.map((property) => {
             const value = cellValue(row, property);
-            const empty = property.type !== "checkbox" && property.type !== "custom" && isEmptyValue(property.type === "date" ? dateStart(value) : value);
+            const empty = property.type !== "checkbox" && property.type !== "custom" && property.type !== "button" && isEmptyValue(property.type === "date" ? dateStart(value) : value);
             const editable = isEditable(property);
             const open = (anchor: HTMLElement) => {
               if (!editable) return;

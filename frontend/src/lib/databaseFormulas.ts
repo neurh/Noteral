@@ -12,6 +12,7 @@ import {
   dateStart,
   optionById,
   propertyById,
+  relationTitles,
   type DatabaseRow,
   type DatabaseSchema,
   type FormulaResultType,
@@ -28,6 +29,7 @@ import {
   type FormulaValue,
   type RichSpan,
 } from "./formula";
+import { carryRollupItems, rollupItems } from "./databaseRelations";
 
 export interface FormulaIssue {
   propertyId: string;
@@ -73,6 +75,17 @@ export function formulaInput(row: DatabaseRow, property: Property): FormulaValue
     case "createdTime":
     case "lastEdited":
       return typeof value === "string" ? toDate(value) : null;
+    case "relation":
+      return relationTitles(value);
+    case "rollup": {
+      // "Show original / unique" reads as the list of values; the rest as their result type.
+      const items = rollupItems(row, property.id);
+      if (items) return items.map((item) => item.text);
+      if (value === undefined || value === null) return null;
+      return formulaInput(row, { ...property, type: property.resultType ?? "number" });
+    }
+    case "button":
+      return null;
     default:
       return typeof value === "string" ? (value === "" ? null : value) : value == null ? null : String(value);
   }
@@ -180,6 +193,7 @@ export function withFormulas(rows: DatabaseRow[], schema: DatabaseSchema, now: D
       return property.type === "formula" ? evaluate(property) : formulaInput(row, property);
     };
     const values = { ...row.values };
+    carryRollupItems(row.values, values);
     let rich: Record<string, RichSpan[]> | undefined;
     for (const property of formulas) {
       let value: FormulaValue = null;

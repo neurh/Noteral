@@ -22,7 +22,7 @@ import {
   type FilterRule,
   type Property,
 } from "../../lib/database";
-import { RuleValue } from "./FilterSort";
+import { RuleValue, relationFilterText } from "./FilterSort";
 import { Popover } from "./Popover";
 import { updateView } from "./ops";
 import type { DatabaseApi } from "./useDatabase";
@@ -31,7 +31,7 @@ import type { DatabaseApi } from "./useDatabase";
 const MAX_DEPTH = 2;
 
 function allProperties(schema: DatabaseSchema): Property[] {
-  return [propertyById(schema, TITLE_ID)!, ...schema.properties];
+  return [propertyById(schema, TITLE_ID)!, ...schema.properties.filter((p) => p.type !== "button")];
 }
 
 /** Finds a node and its parent group in a tree by id. */
@@ -66,6 +66,8 @@ function valueLabel(property: Property, rule: FilterRule): string {
     }
     case "checkbox":
       return value ? "Checked" : "Unchecked";
+    case "relation":
+      return relationFilterText(value) || "Value";
     case "date":
     case "createdTime":
     case "lastEdited":
@@ -95,7 +97,7 @@ function RuleRow({ ctx, rule, depth }: { ctx: EditorContext; rule: FilterRule; d
       const hit = locate(root, rule.id);
       if (hit && !isFilterGroup(hit.node)) Object.assign(hit.node, patch);
     });
-  const inlineInput = property && !["select", "status", "multiSelect", "checkbox", "date", "createdTime", "lastEdited"].includes(property.type);
+  const inlineInput = property && !["select", "status", "multiSelect", "relation", "checkbox", "date", "createdTime", "lastEdited"].includes(property.type);
   return (
     <>
       <select

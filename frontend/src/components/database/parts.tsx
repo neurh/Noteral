@@ -23,6 +23,9 @@ import {
   Table2,
   Type,
   type LucideIcon,
+  ArrowUpRight,
+  SearchCode,
+  MousePointerClick,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { contributions } from "../../lib/contributions";
@@ -42,6 +45,9 @@ const typeIcons: Record<PropertyType, LucideIcon> = {
   createdTime: Clock,
   lastEdited: History,
   formula: Sigma,
+  relation: ArrowUpRight,
+  rollup: SearchCode,
+  button: MousePointerClick,
   custom: Puzzle,
 };
 

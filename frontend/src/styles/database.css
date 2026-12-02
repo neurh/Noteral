@@ -662,7 +662,7 @@ button.db-switch::before { content: none; }
 .db-rowprop-value.is-editable { cursor: pointer; }
 .db-rowprop-value.is-editable:hover { background: var(--bg-hover); }
 .db-rowprop-value.is-editing { background: var(--bg-hover); }
-.db-rowprop-value.type-number .db-number { text-align: left; }
+.db-rowprop-value .db-number { text-align: left; }
 .db-rowprop-value .db-text { white-space: normal; overflow-wrap: anywhere; }
 .db-rowprop-value:not(.is-editable) { color: var(--text-muted); font-size: 13px; }
 .db-rowprop-empty { color: var(--text-faint); }

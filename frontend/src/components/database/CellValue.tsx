@@ -23,6 +23,7 @@ import { DatePicker } from "./DatePicker";
 import { OptionPicker } from "./OptionPicker";
 import { OptionChip } from "./parts";
 import { Popover } from "./Popover";
+import { ButtonCell, RelationPicker, RelationValue, RollupValue } from "./RelationCells";
 import { CustomCellDisplay, CustomViewEditor, customTypeOf } from "./CustomCell";
 
 /** For "custom" properties: the built-in editor its value type uses (none when the type has its own view). */
@@ -40,7 +41,7 @@ export function isInlineEditable(property: Property): boolean {
 }
 
 export function isEditable(property: Property): boolean {
-  return property.type !== "createdTime" && property.type !== "lastEdited" && property.type !== "formula";
+  return !["createdTime", "lastEdited", "formula", "rollup", "button"].includes(property.type);
 }
 
 function relativeDay(start: string): string {
@@ -91,6 +92,12 @@ export function CellDisplay({ property, row, compact, db, onEdit }: { property: 
     return <NumberValue property={property} value={value} formula />;
   }
   switch (property.type) {
+    case "relation":
+      return <RelationValue property={property} row={row} compact={compact} />;
+    case "rollup":
+      return <RollupValue property={property} row={row} compact={compact} />;
+    case "button":
+      return <ButtonCell property={property} row={row} db={db} compact={compact} />;
     case "select":
     case "status": {
       const option = optionById(property, value);
@@ -292,6 +299,13 @@ export function CellEditor(props: CellEditorProps) {
           onChange={(ids) => db.setValue(row.id, property.id, property.type === "multiSelect" ? ids : ids[0])}
           onDone={onClose}
         />
+      </Popover>
+    );
+  }
+  if (property.type === "relation") {
+    return (
+      <Popover anchor={anchor} onClose={onClose} placement="cover" width={320} matchWidth className="db-cell-popover is-panel" label={`Edit ${property.name}`}>
+        <RelationPicker property={property} row={row} db={db} onClose={onClose} />
       </Popover>
     );
   }

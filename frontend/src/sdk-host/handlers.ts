@@ -32,6 +32,7 @@ import {
   nextOptionColor,
   parseRowValues,
   parseSchema,
+  relationIds,
   rowsOf,
   serializeRowValues,
   serializeSchema,
@@ -45,6 +46,8 @@ import type { EditorHandle } from "../lib/editorBridge";
 import { appendMarkdown, docJsonToMarkdown, docJsonToText, markdownToDocJson } from "../lib/markdownDoc";
 import { databaseMarkerIds } from "../lib/markdownEmbeds";
 import { withFormulas } from "../lib/databaseFormulas";
+import { hasRelations, rollupItems } from "../lib/databaseRelations";
+import { relatedRowsNow, syncRelations } from "../components/database/relationData";
 import type { FormulaResult } from "../lib/databaseFormulas";
 import { compileFormula } from "../lib/formula";
 import { normalizeNumberDisplay } from "../lib/numberDisplay";
@@ -60,6 +63,7 @@ import type {
   AppInfo,
   CommandInfo,
   DatabaseInfo,
+  DatabasePropertyInfo,
   DatabaseRowInfo,
   DatabaseSchemaInfo,
   EditorSnapshot,
@@ -414,11 +418,29 @@ export function isTitleKey(schema: DatabaseSchema, name: string): boolean {
 
 /** Rows with formula values filled in, plus the schema with each formula's result type. */
 export function formulaRows(databaseId: string, schema: DatabaseSchema): FormulaResult {
-  return withFormulas(rowsOf(store().pages, databaseId), schema);
+  const related = relatedRowsNow(rowsOf(store().pages, databaseId), schema);
+  return withFormulas(related.rows, related.schema);
+}
+
+/** Relation, rollup and button settings for callers (property ids shown as names). */
+function relationInfo(property: Property, schema: DatabaseSchema): Partial<DatabasePropertyInfo> {
+  if (property.type === "relation" && property.relation) {
+    const { databaseId, syncedPropertyId, limit } = property.relation;
+    return { relation: { databaseId, ...(syncedPropertyId ? { twoWay: true } : {}), ...(limit ? { limit } : {}) } };
+  }
+  if (property.type === "rollup" && property.rollup) {
+    const relation = schema.properties.find((item) => item.id === property.rollup!.relationId);
+    const target = relation?.relation?.databaseId ? findMeta(relation.relation.databaseId) : undefined;
+    const targetSchema = target ? parseSchema(target.data) : undefined;
+    const targetName = property.rollup.propertyId === TITLE_ID ? (targetSchema?.titleName ?? "title") : (targetSchema?.properties.find((item) => item.id === property.rollup!.propertyId)?.name ?? "");
+    return { rollup: { relation: relation?.name ?? "", property: targetName, function: property.rollup.function } };
+  }
+  if (property.type === "button") return { button: { label: property.button?.label || property.name, actions: property.button?.actions.length ?? 0 } };
+  return {};
 }
 
 export function schemaInfo(meta: PageMeta, schema: DatabaseSchema): DatabaseSchemaInfo {
-  const hasFormulas = schema.properties.some((property) => property.type === "formula");
+  const hasFormulas = schema.properties.some((property) => property.type === "formula" || property.type === "rollup");
   const typed = hasFormulas ? formulaRows(meta.id, schema) : undefined;
   return {
     databaseId: meta.id,
@@ -435,6 +457,8 @@ export function schemaInfo(meta: PageMeta, schema: DatabaseSchema): DatabaseSche
         ...(property.options ? { options: property.options.map((option) => ({ id: option.id, name: option.name, color: option.color })) } : {}),
         ...(property.format ? { format: property.format } : {}),
         ...(property.type === "formula" ? { formula: property.formula ?? "", ...(resultType ? { resultType } : {}), ...(error ? { error } : {}) } : {}),
+        ...(property.type === "rollup" && resultType ? { resultType } : {}),
+        ...relationInfo(property, schema),
         ...(property.dateFormat ? { dateFormat: property.dateFormat } : {}),
         ...(property.display && (property.type === "number" || property.type === "formula") ? { display: { ...property.display } } : {}),
       };
@@ -465,6 +489,16 @@ function readableValues(row: DatabaseRow, schema: DatabaseSchema): Record<string
         break;
       case "multiSelect":
         out[property.name] = Array.isArray(raw) ? raw.map((id) => optionName(property, id)).filter(Boolean) : [];
+        break;
+      case "relation":
+        out[property.name] = relationIds(raw);
+        break;
+      case "rollup": {
+        const items = rollupItems(row, property.id);
+        out[property.name] = items ? items.map((item) => item.text) : (raw ?? null);
+        break;
+      }
+      case "button":
         break;
       default:
         out[property.name] = raw ?? null;
@@ -649,6 +683,22 @@ function checkDate(value: string, property: Property): string {
   return text;
 }
 
+/** Relation values: page ids or titles of rows in the related database. */
+function relationValue(property: Property, value: unknown): string[] | undefined {
+  const databaseId = property.relation?.databaseId;
+  if (!databaseId) throw new Error(`"${property.name}" is not related to a database yet; choose one in the app first.`);
+  const rows = store().pages.filter((page) => page.parentId === databaseId && !page.deletedAt);
+  const items = (Array.isArray(value) ? value : [value]).map((item) => (item && typeof item === "object" && "id" in item ? String((item as { id: unknown }).id) : String(item)).trim()).filter(Boolean);
+  const ids: string[] = [];
+  for (const item of items) {
+    const row = rows.find((page) => page.id === item) ?? rows.find((page) => page.title.trim().toLowerCase() === item.toLowerCase());
+    if (!row) throw new Error(`"${property.name}" links to rows of "${displayTitle(databaseId)}"; no row there has the id or title "${item}".`);
+    if (!ids.includes(row.id)) ids.push(row.id);
+  }
+  if (property.relation?.limit === "one") ids.splice(1);
+  return ids.length ? ids : undefined;
+}
+
 /** Converts a friendly value into the stored form. Returns `undefined` to clear. */
 export function convertValue(property: Property, value: unknown): { value: unknown; schemaChanged: boolean } {
   if (value === null || value === undefined || value === "") return { value: undefined, schemaChanged: false };
@@ -694,6 +744,8 @@ export function convertValue(property: Property, value: unknown): { value: unkno
       }
       return { value: ids.length ? ids : undefined, schemaChanged: changed };
     }
+    case "relation":
+      return { value: relationValue(property, value), schemaChanged: false };
     case "custom": {
       // { value, ...extra } keeps extra structure next to the sortable value; plain values
       // go through the type's value type (number, checkbox, date) when they fit it.
@@ -1146,6 +1198,7 @@ export const HANDLERS: Record<string, Handler> = {
     const title = p.title ?? applied.title ?? "";
     const row = await store().createItem("page", meta.id, { open: false, title, data: serializeRowValues(values) });
     if (!row) throw new Error("The row could not be created.");
+    syncRelations(meta.id, schema, row.id, {}, values);
     return { rowId: row.id };
   },
   "databases.addRows": async (p) => {
@@ -1166,6 +1219,7 @@ export const HANDLERS: Record<string, Handler> = {
     // New select options must exist before the rows that use them.
     if (schemaChanged) await store().setPageData(meta.id, serializeSchema(schema));
     const rows = await store().createItems("page", meta.id, items);
+    if (hasRelations(schema)) rows.forEach((row, index) => syncRelations(meta.id, schema, row.id, {}, parseRowValues(items[index].data)));
     return { rowIds: rows.map((row) => row.id), count: rows.length };
   },
   "databases.updateRows": async (p) => {
@@ -1180,6 +1234,7 @@ export const HANDLERS: Record<string, Handler> = {
       let entry = schemas.get(database.id);
       if (!entry) schemas.set(database.id, (entry = { schema: parseSchema(database.data), changed: false }));
       const values = parseRowValues(row.data);
+      const before = { ...values };
       let title = update.title;
       if (update.values) {
         try {
@@ -1190,12 +1245,15 @@ export const HANDLERS: Record<string, Handler> = {
           throw new Error(`Row ${index + 1}: ${errorMessage(error)}`);
         }
       }
-      return { row, values, title, hasValues: Boolean(update.values) };
+      return { row, databaseId: database.id, before, values, title, hasValues: Boolean(update.values) };
     });
     for (const [databaseId, entry] of schemas) if (entry.changed) await store().setPageData(databaseId, serializeSchema(entry.schema));
     await Promise.all(
       plans.map(async (plan) => {
-        if (plan.hasValues) await store().setPageData(plan.row.id, serializeRowValues(plan.values));
+        if (plan.hasValues) {
+          await store().setPageData(plan.row.id, serializeRowValues(plan.values));
+          syncRelations(plan.databaseId, schemas.get(plan.databaseId)!.schema, plan.row.id, plan.before, plan.values);
+        }
         if (plan.title !== undefined && plan.title !== plan.row.title) await store().renamePage(plan.row.id, plan.title);
       }),
     );
@@ -1207,9 +1265,13 @@ export const HANDLERS: Record<string, Handler> = {
     if (!database || database.kind !== "database") throw new Error(`"${displayTitle(row.id)}" is not a database row.`);
     const schema = parseSchema(database.data);
     const values = parseRowValues(row.data);
+    const before = { ...values };
     const applied = applyValues(schema, values, p.values);
     if (applied.schemaChanged) await store().setPageData(database.id, serializeSchema(schema));
-    if (p.values) await store().setPageData(row.id, serializeRowValues(values));
+    if (p.values) {
+      await store().setPageData(row.id, serializeRowValues(values));
+      syncRelations(database.id, schema, row.id, before, values);
+    }
     const title = p.title ?? applied.title;
     if (title !== undefined) await store().renamePage(row.id, title);
   },

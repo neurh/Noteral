@@ -29,8 +29,9 @@ interface BoardViewProps {
 
 function valueForGroup(property: Property, group: BoardGroup, current: unknown, fromGroup?: string): unknown {
   if (property.type === "checkbox") return group.id === "true";
-  if (group.id === NO_GROUP) return property.type === "multiSelect" ? [] : undefined;
-  if (property.type === "multiSelect") {
+  if (group.id === NO_GROUP) return property.type === "multiSelect" || property.type === "relation" ? [] : undefined;
+  if (property.type === "relation" && property.relation?.limit === "one") return [group.id];
+  if (property.type === "multiSelect" || property.type === "relation") {
     const list = Array.isArray(current) ? (current as string[]).filter((id) => id !== fromGroup) : [];
     return list.includes(group.id) ? list : [...list, group.id];
   }
@@ -111,7 +112,7 @@ export function BoardView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
             {group.option ? (
               <OptionChip option={group.option} status={property.type === "status"} />
             ) : (
-              <span className={`db-board-none ${property.type === "checkbox" ? "" : "is-muted"}`}>{group.name}</span>
+              <span className={`db-board-none ${property.type === "checkbox" || (property.type === "relation" && group.id !== NO_GROUP) ? "" : "is-muted"}`}>{group.name}</span>
             )}
             <span className="db-board-count">{group.rows.length}</span>
             <span className="db-board-head-actions">

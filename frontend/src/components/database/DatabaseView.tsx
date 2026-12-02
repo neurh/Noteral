@@ -10,6 +10,7 @@ import {
   defaultFilter,
   defaultSchema,
   groupRows,
+  isComputed,
   newView,
   parseSchema,
   propertyById,
@@ -297,8 +298,9 @@ function ViewTabs({
 /** Values that put a new row into a group. */
 function seedForGroup(property: Property, group: BoardGroup): RowValues {
   const type = valueType(property);
-  if (property.type === "formula") return {};
+  if (isComputed(property.type)) return {};
   if (type === "checkbox") return { [property.id]: group.id === "true" };
+  if (property.type === "relation") return group.id === NO_GROUP ? {} : { [property.id]: [group.id] };
   if (group.id === NO_GROUP) return {};
   if (type === "select" || type === "status") return { [property.id]: group.id };
   if (type === "multiSelect") return { [property.id]: [group.id] };

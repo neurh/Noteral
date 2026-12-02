@@ -36,7 +36,7 @@ export function RowProperties({ databaseId, rowId }: RowPropertiesProps) {
       </button>
       {db.schema.properties.map((property) => {
         const value = cellValue(row, property);
-        const empty = property.type !== "checkbox" && property.type !== "custom" && isEmptyValue(property.type === "date" ? dateStart(value) : value);
+        const empty = property.type !== "checkbox" && property.type !== "custom" && property.type !== "button" && isEmptyValue(property.type === "date" ? dateStart(value) : value);
         const editable = isEditable(property);
         return (
           <div key={property.id} className="db-rowprop">

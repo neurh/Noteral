@@ -65,6 +65,9 @@ const TYPE_LABELS: Record<Property["type"], string> = {
   createdTime: "Created",
   lastEdited: "Edited",
   formula: "Formula",
+  relation: "Relation",
+  rollup: "Rollup",
+  button: "Button",
   custom: "Plugin type",
 };
 

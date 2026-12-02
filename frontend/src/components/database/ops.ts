@@ -4,9 +4,9 @@ import {
   BOARD_GROUP_TYPES,
   TITLE_ID,
   convertValue,
-  isFilterGroup,
   defaultStatusOptions,
   hasOptions,
+  isComputed,
   optionsForTypeChange,
   orderedPropertyIds,
   typeName,
@@ -14,11 +14,12 @@ import {
   uniquePropertyName,
   type DatabaseSchema,
   type DatabaseView,
-  type FilterGroup,
-  type FilterNode,
   type Property,
   type PropertyType,
 } from "../../lib/database";
+import { detachPartner, initialConfig, pruneProperty, pruneRules } from "./relationOps";
+
+export { pruneRules };
 import type { DatabaseApi } from "./useDatabase";
 
 export function findView(schema: DatabaseSchema, viewId: string): DatabaseView | undefined {
@@ -39,6 +40,7 @@ export function addProperty(
     ...(type === "custom" && options.customType ? { customType: options.customType } : {}),
     ...(hasOptions(type) ? { options: type === "status" ? defaultStatusOptions() : [] } : {}),
     ...(type === "number" ? { format: "number" as const } : {}),
+    ...initialConfig(db.schema, type),
   };
   db.updateSchema((schema) => {
     const index = options.beside ? schema.properties.findIndex((p) => p.id === options.beside) : -1;
@@ -64,19 +66,10 @@ export function addProperty(
 
 export function removeProperty(db: DatabaseApi, propertyId: string) {
   if (propertyId === TITLE_ID) return;
-  db.updateSchema((schema) => {
-    schema.properties = schema.properties.filter((p) => p.id !== propertyId);
-    for (const view of schema.views) {
-      view.filters = view.filters.filter((rule) => rule.propertyId !== propertyId);
-      view.sorts = view.sorts.filter((sort) => sort.propertyId !== propertyId);
-      if (view.advanced) view.advanced = pruneRules(view.advanced, propertyId);
-      view.hidden = view.hidden.filter((id) => id !== propertyId);
-      view.order = view.order.filter((id) => id !== propertyId);
-      delete view.widths[propertyId];
-      if (view.groupBy === propertyId) view.groupBy = undefined;
-      if (view.dateProperty === propertyId) view.dateProperty = undefined;
-    }
-  });
+  const removed = db.schema.properties.find((p) => p.id === propertyId);
+  // The other side of a two-way relation stays, as a one-way relation.
+  if (removed?.type === "relation") detachPartner(db, removed);
+  db.updateSchema((schema) => pruneProperty(schema, propertyId));
 }
 
 export function duplicateProperty(db: DatabaseApi, propertyId: string, viewId?: string) {
@@ -87,6 +80,9 @@ export function duplicateProperty(db: DatabaseApi, propertyId: string, viewId?: 
     id: uid("prop"),
     name: uniquePropertyName(db.schema, source.name),
   };
+  // A copy of a two-way relation is one-way: the partner keeps syncing with the original.
+  if (copy.relation) delete copy.relation.syncedPropertyId;
+  if (copy.type === "rollup") delete copy.resultType;
   db.updateSchema((schema) => {
     const index = schema.properties.findIndex((p) => p.id === propertyId);
     schema.properties.splice(index + 1, 0, copy);
@@ -97,6 +93,7 @@ export function duplicateProperty(db: DatabaseApi, propertyId: string, viewId?: 
       if (view.hidden.includes(propertyId) || (view.id !== viewId && (view.type === "gallery" || view.type === "list"))) view.hidden = [...view.hidden, copy.id];
     }
   });
+  if (isComputed(source.type)) return;
   for (const row of db.rows) {
     if (row.values[propertyId] !== undefined) db.setValues(row.id, (values) => ({ ...values, [copy.id]: structuredClone(row.values[propertyId]) }), { force: true });
   }
@@ -134,7 +131,16 @@ export function changePropertyType(db: DatabaseApi, propertyId: string, type: Pr
     ...(type === "formula" ? { formula: from.formula ?? "" } : {}),
   };
   if (!hasOptions(type)) delete to.options;
-  if (type !== "number" && type !== "formula") delete to.display;
+  if (type !== "number" && type !== "formula" && type !== "rollup") delete to.display;
+  if (from.type === "relation") detachPartner(db, from);
+  if (type !== "relation") delete to.relation;
+  if (type !== "rollup") delete to.rollup;
+  if (type !== "button") delete to.button;
+  if (from.type === "rollup") {
+    delete to.resultType;
+    if (type !== "number") delete to.format;
+  }
+  Object.assign(to, type === from.type ? {} : initialConfig(db.schema, type));
   if (type === "custom" && customType) {
     if (from.customType !== customType) delete to.config;
     to.customType = customType;
@@ -159,18 +165,6 @@ export function changePropertyType(db: DatabaseApi, propertyId: string, type: Pr
     const next = convertValue(value, from, to);
     db.setValues(row.id, (values) => ({ ...values, [propertyId]: next }), { force: true });
   }
-}
-
-/** Drops rules about one property from a filter tree (empty groups go too). */
-export function pruneRules(group: FilterGroup, propertyId: string): FilterGroup {
-  const items: FilterNode[] = [];
-  for (const node of group.items) {
-    if (isFilterGroup(node)) {
-      const inner = pruneRules(node, propertyId);
-      if (inner.items.length) items.push(inner);
-    } else if (node.propertyId !== propertyId) items.push(node);
-  }
-  return { ...group, items };
 }
 
 export function updateView(db: DatabaseApi, viewId: string, change: (view: DatabaseView) => void) {

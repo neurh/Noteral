@@ -13,6 +13,7 @@ import {
   type RowValues,
 } from "../../lib/database";
 import { withFormulas, type FormulaIssue } from "../../lib/databaseFormulas";
+import { syncRelations, useRelationRows } from "./relationData";
 
 export interface DatabaseApi {
   meta: PageMeta | undefined;
@@ -68,7 +69,9 @@ export function useDatabase(databaseId: string): DatabaseApi {
   const stored = useMemo(() => parseSchema(meta?.data), [meta?.data]);
   const storedRows = useMemo(() => rowsOf(children, databaseId), [children, databaseId]);
   // Formula results are computed here, so every view sees them as values.
-  const computed = useMemo(() => withFormulas(storedRows, stored), [storedRows, stored]);
+  // Relations and rollups first, so formulas can read them.
+  const related = useRelationRows(storedRows, stored);
+  const computed = useMemo(() => withFormulas(related.rows, related.schema), [related]);
   const { schema, rows } = computed;
 
   const updateSchema = useCallback(
@@ -84,10 +87,12 @@ export function useDatabase(databaseId: string): DatabaseApi {
     (rowId: string, change: (values: RowValues) => RowValues, _options?: { force?: boolean }) => {
       const row = useAppStore.getState().pages.find((page) => page.id === rowId);
       if (!row) return;
-      const next = change({ ...parseRowValues(row.data) });
+      const before = parseRowValues(row.data);
+      const next = change({ ...before });
       void setPageData(rowId, serializeRowValues(next));
+      syncRelations(databaseId, latestSchema(databaseId), rowId, before, next);
     },
-    [setPageData],
+    [databaseId, setPageData],
   );
 
   const setValue = useCallback(
@@ -108,8 +113,11 @@ export function useDatabase(databaseId: string): DatabaseApi {
     renameRow: (rowId, title) => {
       void renamePage(rowId, title);
     },
-    addRow: async (values = {}, title = "") =>
-      createItem("page", databaseId, { open: false, title, data: serializeRowValues(values) }),
+    addRow: async (values = {}, title = "") => {
+      const page = await createItem("page", databaseId, { open: false, title, data: serializeRowValues(values) });
+      if (page) syncRelations(databaseId, latestSchema(databaseId), page.id, {}, values);
+      return page;
+    },
     deleteRows: async (rowIds) => {
       for (const id of rowIds) await trashPage(id, { quiet: true });
       if (rowIds.length) useAppStore.getState().notify(rowIds.length === 1 ? "Row moved to trash." : `${rowIds.length} rows moved to trash.`, "info");

@@ -307,7 +307,7 @@ func (w *markdownWriter) writePage(n *exportNode, parent *exportNode) error {
 		for _, c := range n.children {
 			rows = append(rows, c.meta)
 		}
-		body = databaseMarkdown(n.meta.Title, n.meta.Data, rows)
+		body = databaseMarkdown(n.meta.Title, n.meta.Data, rows, w.titles)
 	default:
 		doc, err := w.store.LoadPageForExport(w.workspace, n.meta.ID)
 		if err != nil {

@@ -24,6 +24,12 @@ export type PropertyType =
   | "createdTime"
   | "lastEdited"
   | "formula"
+  /** Links to pages of another (or the same) database; the value is a list of page ids. */
+  | "relation"
+  /** A calculation over a relation's linked pages (see `rollup`). Computed, never stored. */
+  | "rollup"
+  /** A button that runs actions on its row (see `button`). Holds no value. */
+  | "button"
   /** A type a plugin or layer registers (databases.registerPropertyType); see `customType`. */
   | "custom";
 
@@ -77,9 +83,137 @@ export interface Property {
   customType?: string;
   /** For "custom" properties: the per-property options the type's config fields edit. */
   config?: Record<string, unknown>;
+  /** For "relation" properties: which database it links to, and how. */
+  relation?: RelationConfig;
+  /** For "rollup" properties: what it reads through which relation, and how it sums it up. */
+  rollup?: RollupConfig;
+  /** For "button" properties: its look and the actions it runs. */
+  button?: ButtonConfig;
+}
+
+export interface RelationConfig {
+  /** The database whose pages it links to (may be this database). Empty until chosen. */
+  databaseId: string;
+  /** Two-way relations: the matching relation property on the other database, kept in sync. */
+  syncedPropertyId?: string;
+  /** "one" allows a single linked page. */
+  limit?: "one";
+}
+
+export type RollupFunction =
+  | "showOriginal"
+  | "showUnique"
+  | "countAll"
+  | "countValues"
+  | "countUnique"
+  | "countEmpty"
+  | "countNotEmpty"
+  | "percentEmpty"
+  | "percentNotEmpty"
+  | "sum"
+  | "average"
+  | "median"
+  | "min"
+  | "max"
+  | "range"
+  | "earliest"
+  | "latest"
+  | "dateRange"
+  | "checked"
+  | "unchecked"
+  | "percentChecked"
+  | "percentUnchecked";
+
+export interface RollupConfig {
+  /** A relation property of this database. */
+  relationId: string;
+  /** A property of the related database ("title" for its pages' names). */
+  propertyId: string;
+  function: RollupFunction;
+  /** Only related pages matching every one of these rules are rolled up. */
+  where?: FilterRule[];
+}
+
+export type ButtonActionKind = "set" | "addPage" | "openPage" | "openUrl" | "notify" | "delete";
+
+/**
+ * How a "set" action changes its property: replace with `value`, clear it,
+ * flip a checkbox, add `value` to a number, set a date to today (+ `value` days), or
+ * add / remove items of a multi-select or relation.
+ */
+export type ButtonSetMode = "value" | "clear" | "toggle" | "increment" | "today" | "add" | "remove";
+
+export interface ButtonAction {
+  id: string;
+  kind: ButtonActionKind;
+  /** set: the property to change (may be the title). */
+  propertyId?: string;
+  mode?: ButtonSetMode;
+  /** set: the value or amount; addPage: its property values. Text may use {Property} placeholders. */
+  value?: unknown;
+  /** addPage: the database to add to ("" or absent = this database). */
+  databaseId?: string;
+  /** addPage: the new page's title; notify: the message; openUrl: the address. {Property} placeholders fill in. */
+  text?: string;
+  /** addPage: values for the new page, by property id of the target database. */
+  values?: RowValues;
+  /** addPage: a relation property of the target database that should link back to this row. */
+  linkPropertyId?: string;
+  /** addPage: a relation property of this database that should link to the new page. */
+  linkHereId?: string;
+  /** addPage: open the new page afterwards. */
+  open?: boolean;
+}
+
+export interface ButtonConfig {
+  label?: string;
+  /** "default" (or absent) uses the plain style. */
+  color?: OptionColor;
+  /** Emoji or icon shown before the label. */
+  icon?: string;
+  /** Ask before running. Always asked when an action deletes the page. */
+  confirm?: boolean;
+  actions: ButtonAction[];
 }
 
 export type FormulaResultType = "text" | "number" | "checkbox" | "date";
+
+/**
+ * Looks up a page (row) for relation titles and icons. Set by the app from its
+ * page list; pure callers (tests, exports) get titles only when they set one.
+ */
+export interface RelatedPage {
+  id: string;
+  title: string;
+  icon?: string;
+  parentId?: string;
+}
+let relatedPageLookup: (id: string) => RelatedPage | undefined = () => undefined;
+export function setRelatedPageLookup(lookup: (id: string) => RelatedPage | undefined) {
+  relatedPageLookup = lookup;
+}
+export function relatedPage(id: string): RelatedPage | undefined {
+  return relatedPageLookup(id);
+}
+
+/** A relation value as a list of page ids (tolerates a single id or junk). */
+export function relationIds(value: unknown): string[] {
+  if (typeof value === "string") return value ? [value] : [];
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) if (typeof item === "string" && item && !out.includes(item)) out.push(item);
+  return out;
+}
+
+/** Titles of the linked pages that still exist, in link order. */
+export function relationTitles(value: unknown): string[] {
+  const titles: string[] = [];
+  for (const id of relationIds(value)) {
+    const page = relatedPageLookup(id);
+    if (page) titles.push(page.title.trim() || "Untitled");
+  }
+  return titles;
+}
 
 /** "Show as" for numbers: the plain number, a progress bar or ring, a star rating or a colour scale. */
 export type NumberDisplayStyle = "number" | "bar" | "ring" | "rating" | "heat";
@@ -439,6 +573,9 @@ export const PROPERTY_TYPES: { type: PropertyType; name: string }[] = [
   { type: "createdTime", name: "Created time" },
   { type: "lastEdited", name: "Last edited time" },
   { type: "formula", name: "Formula" },
+  { type: "relation", name: "Relation" },
+  { type: "rollup", name: "Rollup" },
+  { type: "button", name: "Button" },
 ];
 
 export const VIEW_TYPES: { type: ViewType; name: string }[] = [
@@ -484,7 +621,7 @@ export function customPrimitive(value: unknown): unknown {
 }
 
 export function isComputed(type: PropertyType): boolean {
-  return type === "createdTime" || type === "lastEdited" || type === "formula";
+  return type === "createdTime" || type === "lastEdited" || type === "formula" || type === "rollup" || type === "button";
 }
 
 /**
@@ -493,12 +630,14 @@ export function isComputed(type: PropertyType): boolean {
  */
 export function valueType(property: Property): PropertyType {
   if (property.type === "custom") return customResult(property);
+  if (property.type === "rollup") return property.resultType ?? "number";
   return property.type === "formula" ? property.resultType ?? "text" : property.type;
 }
 
 /** The property as the type it behaves as (formulas → their result type). */
 export function asValueProperty(property: Property): Property {
   if (property.type === "custom") return { ...property, type: customResult(property) };
+  if (property.type === "rollup") return { ...property, type: property.resultType ?? "number" };
   return property.type === "formula" ? { ...property, type: property.resultType ?? "text" } : property;
 }
 
@@ -772,6 +911,10 @@ export function cellText(row: DatabaseRow, input: Property): string {
       return value ? "Yes" : "";
     case "number":
       return formatNumber(value, property.format);
+    case "relation":
+      return relationTitles(value).join(", ");
+    case "button":
+      return "";
     case "date": {
       const start = dateStart(value);
       const end = dateEnd(value);
@@ -808,6 +951,7 @@ export function filterOpsFor(input: PropertyType | Property): { op: FilterOp; na
         { op: "isNotEmpty", name: "Is not empty" },
       ];
     case "multiSelect":
+    case "relation":
       return [
         { op: "contains", name: "Contains" },
         { op: "notContains", name: "Does not contain" },
@@ -901,6 +1045,14 @@ export function matchesFilter(row: DatabaseRow, input: Property, rule: FilterRul
     }
     case "checkbox":
       return !!value === !!rule.value;
+    case "relation": {
+      // Targets are linked page ids (from the page picker) or text matched against linked titles.
+      const ids = relationIds(value);
+      const titles = relationTitles(ids).map((title) => title.toLowerCase());
+      const targets = (Array.isArray(rule.value) ? rule.value : [rule.value]).map((target) => String(target ?? "")).filter(Boolean);
+      const hit = targets.some((target) => ids.includes(target) || titles.some((title) => title.includes(target.toLowerCase())));
+      return rule.op === "notContains" ? !hit : hit;
+    }
     case "date":
     case "createdTime":
     case "lastEdited": {
@@ -1047,11 +1199,11 @@ export interface BoardGroup {
 export const NO_GROUP = "__none";
 
 /** Types that board columns can be built from (values that can be set by dragging). */
-export const BOARD_GROUP_TYPES: PropertyType[] = ["select", "multiSelect", "status", "checkbox"];
+export const BOARD_GROUP_TYPES: PropertyType[] = ["select", "multiSelect", "status", "checkbox", "relation"];
 
 /** Whether a property can group rows (tables, lists and galleries group by anything but long text). */
 export function canGroupBy(property: Property | undefined): boolean {
-  return !!property && property.id !== TITLE_ID;
+  return !!property && property.id !== TITLE_ID && property.type !== "button";
 }
 
 const MONTH_FORMAT: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
@@ -1069,6 +1221,24 @@ export function groupRows(rows: DatabaseRow[], input: Property | undefined): Boa
       { id: "true", name: "Checked", color: "green", rows: rows.filter((row) => !!cellValue(row, property)) },
       { id: "false", name: "Unchecked", color: "default", rows: rows.filter((row) => !cellValue(row, property)) },
     ];
+  }
+  if (property.type === "relation") {
+    // One group per linked page, in order of first appearance; a row with several links shows in each.
+    const none: BoardGroup = { id: NO_GROUP, name: `No ${property.name || "value"}`, color: "default", rows: [] };
+    const groups = new Map<string, BoardGroup>();
+    for (const row of rows) {
+      const ids = relationIds(row.values[property.id]);
+      if (!ids.length) none.rows.push(row);
+      for (const id of ids) {
+        let group = groups.get(id);
+        if (!group) {
+          group = { id, name: relatedPageLookup(id)?.title.trim() || "Untitled", color: "default", rows: [] };
+          groups.set(id, group);
+        }
+        group.rows.push(row);
+      }
+    }
+    return [none, ...[...groups.values()].sort((a, b) => a.name.localeCompare(b.name))];
   }
   if (hasOptions(property.type)) {
     const options = property.options ?? [];
@@ -1140,7 +1310,12 @@ export function seedValuesForView(schema: DatabaseSchema, view: DatabaseView): R
     if (!property || property.id === TITLE_ID || isComputed(property.type) || !filterIsActive(rule)) continue;
     if (values[property.id] !== undefined) continue;
     if ((property.type === "select" || property.type === "status") && rule.op === "is") values[property.id] = rule.value;
-    else if (property.type === "multiSelect" && rule.op === "contains") values[property.id] = [rule.value];
+    else if (property.type === "multiSelect" && rule.op === "contains") values[property.id] = Array.isArray(rule.value) ? rule.value.slice(0, 1) : [rule.value];
+    else if (property.type === "relation" && rule.op === "contains") {
+      // Only page ids (picked in the filter) can be linked; text filters seed nothing.
+      const first = (Array.isArray(rule.value) ? rule.value : [rule.value]).map(String).find((id) => relatedPageLookup(id));
+      if (first) values[property.id] = [first];
+    }
     else if (property.type === "checkbox" && rule.op === "is") values[property.id] = !!rule.value;
     else if (property.type === "number" && (rule.op === "eq" || rule.op === "gte" || rule.op === "lte")) values[property.id] = Number(rule.value);
     else if (property.type === "date" && (rule.op === "is" || rule.op === "onOrAfter" || rule.op === "onOrBefore")) values[property.id] = { start: String(rule.value) };
@@ -1159,8 +1334,18 @@ export function convertValue(value: unknown, from: Property, to: Property): unkn
   if (hasOptions(from.type)) text = optionNames(value).join(", ");
   else if (from.type === "date") text = dateStart(value);
   else if (from.type === "checkbox") text = value ? "Yes" : "";
+  else if (from.type === "relation") text = relationTitles(value).join(", ");
+  else if (Array.isArray(value)) text = value.map(String).join(", ");
+  else if (typeof value === "object") text = dateStart(value);
   else text = String(value);
   switch (to.type) {
+    case "relation":
+      // Links only survive between relations (to the same database).
+      return from.type === "relation" && from.relation?.databaseId === to.relation?.databaseId ? value : undefined;
+    case "rollup":
+    case "button":
+    case "formula":
+      return undefined;
     case "number": {
       const cleaned = String(text).replace(/[^0-9.eE+-]/g, "");
       const n = Number(cleaned);
@@ -1279,7 +1464,7 @@ export function computeCalc(rows: DatabaseRow[], input: Property, kind: CalcKind
     case "countAll":
       return String(total);
     case "countValues":
-      return String(property.type === "multiSelect" ? filled.reduce<number>((n, v) => n + (v as unknown[]).length, 0) : filled.length);
+      return String(property.type === "multiSelect" || property.type === "relation" ? filled.reduce<number>((n, v) => n + (v as unknown[]).length, 0) : filled.length);
     case "countUnique": {
       const keys = new Set<string>();
       for (const v of filled) {

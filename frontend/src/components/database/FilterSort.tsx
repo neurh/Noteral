@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, EyeOff, GripVertical, ListFilter, ListTree, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAppStore } from "../../store";
 import {
   DATE_RANGES,
   RELATIVE_DATES,
@@ -21,13 +22,15 @@ import {
   type Property,
 } from "../../lib/database";
 import { DatePicker } from "./DatePicker";
+import { PageIcon } from "../PageIcon";
+import { databaseRows } from "./relationData";
 import { OptionChip, PropertyIcon } from "./parts";
 import { Popover } from "./Popover";
 import { updateView } from "./ops";
 import type { DatabaseApi } from "./useDatabase";
 
 function allProperties(schema: DatabaseSchema): Property[] {
-  return [propertyById(schema, TITLE_ID)!, ...schema.properties];
+  return [propertyById(schema, TITLE_ID)!, ...schema.properties.filter((p) => p.type !== "button")];
 }
 
 /** Searchable list of properties, used to start a filter or sort. */
@@ -104,6 +107,10 @@ export function filterSummary(schema: DatabaseSchema, rule: FilterRule): { name:
     if (Array.isArray(rule.value) && rule.value.length > 1) prefix = rule.op === "isNot" || rule.op === "notContains" ? "none of " : "any of ";
   }
   if (property.type === "checkbox") value = rule.value ? "Checked" : "Unchecked";
+  if (property.type === "relation") {
+    value = relationFilterText(rule.value);
+    if (Array.isArray(rule.value) && rule.value.length > 1) prefix = rule.op === "notContains" ? "none of " : "any of ";
+  }
   if (property.type === "date" || property.type === "createdTime" || property.type === "lastEdited") {
     value = rule.op === "within" ? (DATE_RANGES.find((item) => item.id === rule.value)?.name ?? "").toLowerCase() : dateValueText(rule.value);
   }
@@ -117,6 +124,69 @@ function toggleOption(value: unknown, id: string): string[] {
 
 function isSelected(value: unknown, id: string): boolean {
   return Array.isArray(value) ? value.includes(id) : value === id;
+}
+
+/** A relation filter's value as text: linked page titles for ids, the text itself otherwise. */
+export function relationFilterText(value: unknown): string {
+  const pages = useAppStore.getState().pages;
+  const list = (Array.isArray(value) ? value : [value]).map((item) => String(item ?? "")).filter(Boolean);
+  const names = list.map((item) => {
+    const page = pages.find((candidate) => candidate.id === item);
+    return page ? page.title.trim() || "Untitled" : `“${item}”`;
+  });
+  return names.length > 2 ? `${names.length} pages` : names.join(", ");
+}
+
+/** Pages of the related database to filter a relation by (any of the ticked ones). */
+function RelationRuleValue({ property, value, onChange }: { property: Property; value: unknown; onChange: (value: unknown) => void }) {
+  const targetId = property.relation?.databaseId;
+  const pages = useAppStore((state) => state.pages);
+  const [query, setQuery] = useState("");
+  const rows = useMemo(() => (targetId ? databaseRows(targetId) : []), [targetId, pages]);
+  const picked = (Array.isArray(value) ? value : value === undefined || value === null || value === "" ? [] : [value]).map(String);
+  const known = new Set(rows.map((row) => row.id));
+  const text = picked.filter((item) => !known.has(item));
+  const q = query.trim().toLowerCase();
+  const shown = rows.filter((row) => !q || (row.meta.title || "Untitled").toLowerCase().includes(q));
+  const set = (next: string[]) => onChange(next.length === 0 ? undefined : next.length === 1 ? next[0] : next);
+  return (
+    <>
+      <div className="db-menu-pad">
+        <input
+          className="db-input"
+          autoFocus
+          value={query}
+          placeholder="Search pages…"
+          aria-label="Search linked pages"
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            // Enter with no match filters by the typed text instead.
+            if (event.key === "Enter" && q && !shown.length) {
+              set([...picked.filter((item) => known.has(item)), query.trim()]);
+              setQuery("");
+            }
+          }}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      <div className="db-menu-scroll is-short">
+        {text.map((item) => (
+          <button key={item} type="button" className="db-menu-item" onClick={() => set(picked.filter((other) => other !== item))}>
+            <span className="db-menu-ellipsis">Title contains “{item}”</span>
+            <Check size={14} className="db-menu-check" />
+          </button>
+        ))}
+        {shown.map((row) => (
+          <button key={row.id} type="button" className="db-menu-item" onClick={() => set(picked.includes(row.id) ? picked.filter((id) => id !== row.id) : [...picked, row.id])}>
+            <PageIcon value={row.meta.icon} size={14} />
+            <span className="db-menu-ellipsis">{row.meta.title.trim() || "Untitled"}</span>
+            {picked.includes(row.id) ? <Check size={14} className="db-menu-check" /> : null}
+          </button>
+        ))}
+        {!shown.length ? <div className="db-menu-empty">{q ? `No pages match. Press Enter to match titles containing “${query.trim()}”.` : targetId ? "No pages yet" : "Choose the relation's database first"}</div> : null}
+      </div>
+    </>
+  );
 }
 
 /** The value part of a filter rule, sized for a menu. */
@@ -148,6 +218,8 @@ export function RuleValue({ property: source, rule, onChange }: { property: Prop
         </div>
       );
     }
+    case "relation":
+      return <RelationRuleValue property={property} value={rule.value} onChange={onChange} />;
     case "checkbox":
       return (
         <div className="db-segmented">
