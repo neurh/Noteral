@@ -9,9 +9,9 @@
 import { BlockNoteEditor } from "@blocknote/core";
 import { blocksById, embedsToMarkdown, markdownToEmbedBlocks, type EmbedBlock } from "./markdownEmbeds";
 
-type JsonBlock = EmbedBlock;
+export type JsonBlock = EmbedBlock;
 
-function newBlockId(): string {
+export function newBlockId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `b${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
 }
 
@@ -52,11 +52,34 @@ function sanitize(blocks: JsonBlock[], titleOf: TitleOf): JsonBlock[] {
     if (block.type === "custom") {
       return { type: "paragraph", content: [{ type: "text", text: `[Custom block: ${String(block.props?.kind ?? "unknown")}]`, styles: {} }], children: [] };
     }
+    if (block.type === "blockEmbed") {
+      // A live copy of another page's block: one line, so embeds never recurse.
+      const id = String(block.props?.pageId ?? "");
+      return { type: "paragraph", content: [{ type: "text", text: `[Embedded block from: ${titleOf(id) || "Untitled"}]`, styles: {} }], children: [] };
+    }
+    if (block.type === "math") {
+      // Nested equations: the headless editor has no math block, so keep the TeX readable.
+      return { type: "paragraph", content: [{ type: "text", text: `$$ ${String(block.props?.latex ?? "").trim()} $$`, styles: {} }], children: sanitize(block.children ?? [], titleOf) };
+    }
     const content = block.content && typeof block.content === "object" && !Array.isArray(block.content)
       ? block.content // tables keep their own structure
       : sanitizeInline(block.content, titleOf);
     return { ...block, content, children: sanitize(block.children ?? [], titleOf) };
   });
+}
+
+/**
+ * Blocks → Markdown with every special block (databases, custom blocks,
+ * embeds, equations) as a readable placeholder line, never a marker. For
+ * showing a block somewhere else, not for round trips.
+ */
+export function blocksToReadableMarkdown(blocks: JsonBlock[], titleOf: TitleOf = () => ""): string {
+  if (!blocks.length) return "";
+  try {
+    return editor().blocksToMarkdownLossy(sanitize(blocks, titleOf) as never).trim();
+  } catch {
+    return docJsonToText(JSON.stringify(blocks), titleOf);
+  }
 }
 
 export function parseDocJson(docJson: string): JsonBlock[] {
@@ -80,7 +103,7 @@ export function docJsonToMarkdown(docJson: string, titleOf: TitleOf = () => ""):
   }
 }
 
-function inlineText(content: unknown, titleOf: TitleOf): string {
+export function inlineText(content: unknown, titleOf: TitleOf): string {
   if (!Array.isArray(content)) return "";
   return content
     .map((item) => {
@@ -99,7 +122,7 @@ export function docJsonToText(docJson: string, titleOf: TitleOf = () => ""): str
   const lines: string[] = [];
   const walk = (blocks: JsonBlock[], depth: number) => {
     for (const block of blocks) {
-      const text = inlineText(block.content, titleOf);
+      const text = block.type === "math" ? String(block.props?.latex ?? "") : inlineText(block.content, titleOf);
       if (text.trim()) lines.push("  ".repeat(depth) + text);
       walk(block.children ?? [], depth + 1);
     }
@@ -127,7 +150,11 @@ export function appendMarkdown(docJson: string, markdown: string): string {
   return JSON.stringify([...kept, ...added]);
 }
 
-/** Markdown → BlockNote JSON blocks with the default schema (no marker handling). */
+/**
+ * Markdown → BlockNote JSON blocks with the default schema, for imported Markdown: display
+ * math (`$$ … $$`) becomes equation blocks, marker lines stay text.
+ */
 export function markdownToBlocks(markdown: string): JsonBlock[] {
-  return markdown.trim() ? (editor().tryParseMarkdownToBlocks(markdown) as JsonBlock[]) : [];
+  if (!markdown.trim()) return [];
+  return markdownToEmbedBlocks(markdown, (text) => editor().tryParseMarkdownToBlocks(text) as JsonBlock[], { markers: false, newId: newBlockId });
 }

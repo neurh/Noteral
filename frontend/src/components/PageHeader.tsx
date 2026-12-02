@@ -1,12 +1,16 @@
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { parseNodeData } from "./CustomNodeView";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Copy, Download, FilePlus2, History, LayoutTemplate, Maximize2, MoreHorizontal, Pencil, Star, Trash2, Wallpaper } from "lucide-react";
+import { ArrowLeft, ArrowRight, AtSign, Check, Copy, Download, FilePlus2, History, LayoutTemplate, Lock, Maximize2, MoreHorizontal, Pencil, Printer, Star, Trash2, Wallpaper } from "lucide-react";
+import { isPageReadOnly, pageAliases, withPageAliases } from "../lib/pageProperties";
+import { dialogs } from "../lib/dialogs";
 import { isTemplate } from "../lib/templates";
 import { PageBackgroundDialog } from "./PageBackgroundDialog";
 import { PageHistoryDialog } from "./PageHistoryDialog";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
+import { exportPageAsHtml } from "../lib/pageExport";
+import { printPage } from "../lib/pagePrint";
 import { kindOf, useAppStore } from "../store";
 
 export function PageHeader({ pageId }: { pageId?: string }) {
@@ -31,7 +35,29 @@ export function PageHeader({ pageId }: { pageId?: string }) {
   const updateSettings = useAppStore((state) => state.updateSettings);
   const fullWidth = useAppStore((state) => state.settings.fullWidth);
   const notify = useAppStore((state) => state.notify);
+  const setPageReadOnly = useAppStore((state) => state.setPageReadOnly);
+  const setPageData = useAppStore((state) => state.setPageData);
+  const locked = !!page && page.kind === "page" && isPageReadOnly(page.data);
   const [menuOpen, setMenuOpen] = useState(false);
+  const aliases = page ? pageAliases(page.data) : [];
+  const aliasesLabel = aliases.length ? aliases.join(", ") : "Other names that find and link this page";
+
+  async function editAliases() {
+    if (!page) return;
+    const id = page.id;
+    const value = await dialogs.prompt({
+      title: "Aliases",
+      message: "Other names for this page, separated by commas. Search, [[ and @ find the page by them, and Links lists where they're written.",
+      placeholder: "JS, ECMAScript",
+      value: aliases.join(", "),
+      confirmLabel: "Save",
+    });
+    if (value == null) return;
+    const current = useAppStore.getState().pages.find((item) => item.id === id);
+    if (!current) return;
+    const next = withPageAliases(current.data, value.split(/[,\n]/));
+    if (next !== (current.data ?? "")) await setPageData(id, next);
+  }
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const menuAnchor = useRef<HTMLDivElement>(null);
@@ -64,9 +90,13 @@ export function PageHeader({ pageId }: { pageId?: string }) {
     editorBridge.get(headerId)?.focusTitle();
   }
 
-  async function exportPage(kind: "json" | "markdown") {
+  async function exportPage(kind: "json" | "markdown" | "html") {
     setMenuOpen(false);
     if (!workspace || !headerId) return;
+    if (kind === "html") {
+      await exportPageAsHtml(workspace.id, headerId, notify);
+      return;
+    }
     try {
       const result = kind === "json" ? await api.exportJson(workspace.id, headerId) : await api.exportMarkdown(workspace.id, headerId);
       if (result) notify(`Exported to ${result.path}`, "success");
@@ -105,7 +135,7 @@ export function PageHeader({ pageId }: { pageId?: string }) {
       </div>
 
       {page ? (
-        <button type="button" className="page-header-title" title={`${title} — click to rename`} onClick={focusTitle}>
+        <button type="button" className="page-header-title" title={locked ? `${title} — locked` : `${title} — click to rename`} onClick={focusTitle}>
           <span className="page-header-title-text">{title}</span>
         </button>
       ) : (
@@ -115,6 +145,17 @@ export function PageHeader({ pageId }: { pageId?: string }) {
       <div className="page-header-right">
         {page ? (
           <>
+            {locked ? (
+              <button
+                type="button"
+                className="page-header-locked"
+                title="Locked against accidental edits. Click to unlock."
+                aria-label="Page is locked. Unlock it"
+                onClick={() => void setPageReadOnly(page.id, false)}
+              >
+                <Lock size={12} aria-hidden="true" /><span className="page-header-locked-label">Locked</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className={`icon-button page-header-favorite ${favorite ? "on" : ""}`}
@@ -139,7 +180,7 @@ export function PageHeader({ pageId }: { pageId?: string }) {
               </button>
               {menuOpen ? (
                 <div className="menu page-header-menu" role="menu" aria-label={`Actions for ${title}`}>
-                  <button type="button" role="menuitem" onClick={focusTitle}><Pencil size={14} /> Rename</button>
+                  <button type="button" role="menuitem" onClick={focusTitle} disabled={locked} title={locked ? "Unlock the page to rename it" : undefined}><Pencil size={14} /> Rename</button>
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void toggleFavorite(page.id); }}>
                     <Star size={14} /> {favorite ? "Remove favorite" : "Add favorite"}
                   </button>
@@ -168,6 +209,39 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                     <Maximize2 size={14} /> Full width
                     <span className="menu-check" aria-hidden="true">{fullWidth ? <Check size={13} /> : null}</span>
                   </button>
+                  {page.kind === "page" ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={locked}
+                      title={locked ? "Unlock the page to change its aliases" : undefined}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void editAliases();
+                      }}
+                    >
+                      <AtSign size={14} />
+                      <span className="menu-label-stack">
+                        <span>Aliases…</span>
+                        <small>{aliasesLabel}</small>
+                      </span>
+                    </button>
+                  ) : null}
+                  {page.kind === "page" ? (
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={locked}
+                      onClick={() => { setMenuOpen(false); void setPageReadOnly(page.id, !locked); }}
+                    >
+                      <Lock size={14} />
+                      <span className="menu-label-stack">
+                        <span>Lock page</span>
+                        <small>Prevents accidental edits here</small>
+                      </span>
+                      <span className="menu-check" aria-hidden="true">{locked ? <Check size={13} /> : null}</span>
+                    </button>
+                  ) : null}
                   {page.kind !== "custom" ? (
                     <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setBackgroundOpen(true); }}>
                       <Wallpaper size={14} /> Background…
@@ -181,6 +255,12 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                   <div className="menu-separator" />
                   <button type="button" role="menuitem" onClick={() => void exportPage("markdown")}><Download size={14} /> Export Markdown</button>
                   <button type="button" role="menuitem" onClick={() => void exportPage("json")}><Download size={14} /> Export JSON</button>
+                  {kindOf(page) === "page" ? (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => void exportPage("html")}><Download size={14} /> Export HTML</button>
+                      <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void printPage(page.id, notify); }}><Printer size={14} /> Print / Save as PDF…</button>
+                    </>
+                  ) : null}
                   <ContributedMenuItems context={{ menu: "page", pageId: page.id, kind: kindOf(page), nodeType: page.kind === "custom" ? parseNodeData(page.data).type : undefined }} onDone={() => setMenuOpen(false)} />
                   <div className="menu-separator" />
                   <button

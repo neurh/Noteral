@@ -2,6 +2,7 @@ import { createReactInlineContentSpec } from "@blocknote/react";
 import { Link2Off } from "lucide-react";
 import { useAppStore } from "../store";
 import { KindIcon } from "./KindIcon";
+import { PageHoverCard } from "./PageHoverCard";
 import { PageIcon } from "./PageIcon";
 
 export function PageLinkChip({ pageId }: { pageId: string }) {
@@ -16,22 +17,24 @@ export function PageLinkChip({ pageId }: { pageId: string }) {
     );
   }
   return (
-    <button
-      type="button"
-      className="page-link"
-      contentEditable={false}
-      title={`Open ${page.title}`}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void selectPage(page.id);
-      }}
-    >
-      <span className="page-link-icon">
-        <PageIcon value={page.icon} size={13} fallback={<KindIcon page={page} size={12} />} />
-      </span>
-      <span className="page-link-title">{page.title || "Untitled"}</span>
-    </button>
+    <PageHoverCard pageId={page.id}>
+      <button
+        type="button"
+        className="page-link"
+        contentEditable={false}
+        aria-label={`Open ${page.title.trim() || "Untitled"}`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void selectPage(page.id);
+        }}
+      >
+        <span className="page-link-icon">
+          <PageIcon value={page.icon} size={13} fallback={<KindIcon page={page} size={12} />} />
+        </span>
+        <span className="page-link-title">{page.title || "Untitled"}</span>
+      </button>
+    </PageHoverCard>
   );
 }
 

@@ -133,7 +133,8 @@ export function pageLinksOfDoc(doc: DocNode, limit = 200): string[] {
   const out: string[] = [];
   const walk = (node: DocNode) => {
     if (out.length >= limit) return;
-    if (node.type.name === "pageLink") {
+    // Page mentions, and embedded blocks (the source page lists this one in its backlinks).
+    if (node.type.name === "pageLink" || node.type.name === "blockEmbed") {
       const id = String(node.attrs.pageId ?? "");
       if (id && !seen.has(id)) {
         seen.add(id);

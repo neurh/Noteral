@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"sync"
 	"time"
 
@@ -377,11 +378,40 @@ func (s *Store) GetAppSettings() AppSettings {
 	if out.AutosaveDelay < 300 || out.AutosaveDelay > 2000 {
 		out.AutosaveDelay = 700
 	}
+	out.Shortcuts = sanitizeShortcuts(out.Shortcuts)
+	return out
+}
+
+const (
+	maxShortcuts         = 200
+	maxShortcutIDBytes   = 120
+	maxShortcutKeysBytes = 40
+)
+
+// sanitizeShortcuts keeps the user's key bindings within bounds: never nil,
+// no empty or oversized ids and keys, at most 200 entries (by id order).
+func sanitizeShortcuts(in map[string]string) map[string]string {
+	out := map[string]string{}
+	ids := make([]string, 0, len(in))
+	for id, keys := range in {
+		if id == "" || keys == "" || len(id) > maxShortcutIDBytes || len(keys) > maxShortcutKeysBytes {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if len(out) >= maxShortcuts {
+			break
+		}
+		out[id] = in[id]
+	}
 	return out
 }
 
 // SaveAppSettings persists global visual settings.
 func (s *Store) SaveAppSettings(settings AppSettings) error {
+	settings.Shortcuts = sanitizeShortcuts(settings.Shortcuts)
 	raw, err := jsonMarshal(settings)
 	if err != nil {
 		return err
@@ -449,6 +479,11 @@ func (s *Store) openWorkspaceLocked(id string, seedWelcome bool) (*WorkspaceDB, 
 	if err := ensureVersionTables(db); err != nil {
 		_ = db.Close()
 		return nil, err
+	}
+	if err := rescanPageLinks(db); err != nil {
+		// Backlinks are derived data; a failed rebuild must not lock the
+		// workspace. The next open tries again.
+		log.Printf("noteral: workspace %s: %v", id, err)
 	}
 	if err := ensureWorkspaceSeed(ws); err != nil {
 		_ = db.Close()

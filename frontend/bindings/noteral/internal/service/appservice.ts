@@ -156,6 +156,15 @@ export function EmptyTrash(workspaceID: string): $CancellablePromise<store$0.Wor
     return $Call.ByID(2040683095, workspaceID);
 }
 
+/**
+ * ExportPageHTML saves a page as one self-contained HTML file. bodyHTML is the
+ * page body the renderer built from the editor; workspace images in it are
+ * embedded as data: URIs so the file opens anywhere.
+ */
+export function ExportPageHTML(workspaceID: string, pageID: string, bodyHTML: string): $CancellablePromise<$models.ExportResult> {
+    return $Call.ByID(3337333994, workspaceID, pageID, bodyHTML);
+}
+
 export function ExportPageJSON(workspaceID: string, pageID: string): $CancellablePromise<$models.ExportResult> {
     return $Call.ByID(1255737445, workspaceID, pageID);
 }
@@ -468,6 +477,14 @@ export function PluginHTTP(pluginID: string, req: web$0.Request): $CancellablePr
 }
 
 /**
+ * PreviewReplace lists the pages where find occurs, with counts and snippets,
+ * for the find and replace dialog.
+ */
+export function PreviewReplace(workspaceID: string, find: string, matchCase: boolean): $CancellablePromise<store$0.ReplacePreview[] | null> {
+    return $Call.ByID(2764985062, workspaceID, find, matchCase);
+}
+
+/**
  * PurgeDeletedWorkspace erases a deleted workspace's files for good.
  */
 export function PurgeDeletedWorkspace(entryID: string): $CancellablePromise<void> {
@@ -495,6 +512,22 @@ export function RenameTag(workspaceID: string, $from: string, to: string): $Canc
 
 export function RenameWorkspace(id: string, name: string): $CancellablePromise<store$0.Workspace> {
     return $Call.ByID(3670673901, id, name);
+}
+
+/**
+ * ReorderChildren puts a parent's children ("" for the top level) in the given order.
+ * Unknown ids are ignored and children left out keep their order after the rest.
+ */
+export function ReorderChildren(workspaceID: string, parentID: string, orderedIDs: string[] | null): $CancellablePromise<store$0.PageMeta[] | null> {
+    return $Call.ByID(2656806746, workspaceID, parentID, orderedIDs);
+}
+
+/**
+ * ReplaceInPages replaces find with replacement on the listed pages, in one
+ * transaction. Each changed page gets a version first.
+ */
+export function ReplaceInPages(workspaceID: string, find: string, replacement: string, matchCase: boolean, pageIDs: string[] | null): $CancellablePromise<store$0.ReplaceResult> {
+    return $Call.ByID(3319109175, workspaceID, find, replacement, matchCase, pageIDs);
 }
 
 /**
@@ -607,6 +640,16 @@ export function SavePluginSettings(id: string, patch: { [_ in string]?: any } | 
 
 export function SaveSettings(settings: store$0.AppSettings): $CancellablePromise<store$0.AppSettings> {
     return $Call.ByID(1783267486, settings);
+}
+
+/**
+ * SaveTextFile asks where to save `content` (UTF-8 text the renderer built,
+ * such as a CSV export) and writes it. `pattern` is a filter like "*.csv"; its
+ * extension is added when the chosen name lacks it. A cancelled dialog returns
+ * an empty path.
+ */
+export function SaveTextFile(title: string, filename: string, filterName: string, pattern: string, content: string): $CancellablePromise<$models.ExportResult> {
+    return $Call.ByID(2980688642, title, filename, filterName, pattern, content);
 }
 
 export function SaveUITabs(workspaceID: string, tabs: string[] | null, activeTab: string, homeTabs: { [_ in string]?: store$0.HomeTabSettings } | null, layout: string, homeViews: json$0.RawMessage, homePrefs: json$0.RawMessage): $CancellablePromise<void> {

@@ -1,11 +1,12 @@
 /**
- * Lets blocks dragged from the Blocks sidebar tab land in a page: while one is
- * over the editor, a line shows where it will go (above or below the nearest
- * top-level block), and dropping inserts it there. Other drags (files, text,
- * the six-dots handle) are left to BlockNote.
+ * Lets blocks dragged from the Blocks sidebar tab, and pages dragged from the
+ * page tree, land in a page: while one is over the editor, a line shows where
+ * it will go (above or below the nearest top-level block), and dropping
+ * inserts the block, or a paragraph of links to the pages, there. Other drags
+ * (files, text, the six-dots handle) are left to BlockNote.
  */
 import { useEffect, useState, type RefObject } from "react";
-import { BLOCK_MENU_MIME, editorBridge } from "../lib/editorBridge";
+import { BLOCK_MENU_MIME, PAGE_MIME, PAGES_MIME, editorBridge } from "../lib/editorBridge";
 
 interface DropTarget {
   blockId: string;
@@ -15,8 +16,30 @@ interface DropTarget {
   width: number;
 }
 
-function carriesBlock(event: DragEvent): boolean {
-  return Boolean(event.dataTransfer && Array.from(event.dataTransfer.types).includes(BLOCK_MENU_MIME));
+export type DragKind = "block" | "pages";
+
+/** What a drag carries that this zone handles, or null for anything else. */
+export function kindOf(transfer: DataTransfer | null | undefined): DragKind | null {
+  if (!transfer) return null;
+  const types = Array.from(transfer.types);
+  if (types.includes(BLOCK_MENU_MIME)) return "block";
+  if (types.includes(PAGES_MIME) || types.includes(PAGE_MIME)) return "pages";
+  return null;
+}
+
+/** The dragged page ids: the whole tree selection when there is one, else the one page. */
+export function draggedPageIds(transfer: DataTransfer): string[] {
+  try {
+    const parsed: unknown = JSON.parse(transfer.getData(PAGES_MIME) || "null");
+    if (Array.isArray(parsed)) {
+      const ids = parsed.filter((id): id is string => typeof id === "string" && id !== "");
+      if (ids.length) return ids;
+    }
+  } catch {
+    // Fall back to the single page.
+  }
+  const one = transfer.getData(PAGE_MIME);
+  return one ? [one] : [];
 }
 
 /** The top-level block nearest to `y` and which side of it the pointer is on. */
@@ -42,7 +65,7 @@ export function dropTargetAt(root: HTMLElement, y: number): DropTarget | null {
   };
 }
 
-export function BlockDropZone({ containerRef, pageId }: { containerRef: RefObject<HTMLElement | null>; pageId: string }) {
+export function BlockDropZone({ containerRef, pageId, readOnly = false }: { containerRef: RefObject<HTMLElement | null>; pageId: string; readOnly?: boolean }) {
   const [target, setTarget] = useState<DropTarget | null>(null);
 
   useEffect(() => {
@@ -56,34 +79,51 @@ export function BlockDropZone({ containerRef, pageId }: { containerRef: RefObjec
     // Listen on window in the capture phase and stop the event there, so the
     // editor's own drag handling (side menu, block drag and drop) never sees a
     // palette tile: it expects one of its own blocks and throws otherwise.
+    // A locked page takes neither: stop the drag here too, or the browser
+    // would drop the drag's plain-text link into the page.
     const inside = (event: DragEvent) => event.target instanceof Node && root.contains(event.target);
     const over = (event: DragEvent) => {
-      if (!carriesBlock(event)) return;
+      const kind = kindOf(event.dataTransfer);
+      if (!kind) return;
       if (!inside(event)) {
         clear();
         return;
       }
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      if (readOnly) {
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+        clear();
+        return;
+      }
+      if (event.dataTransfer) event.dataTransfer.dropEffect = kind === "pages" ? "link" : "copy";
       const y = event.clientY;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => setTarget(dropTargetAt(root, y)));
     };
     const leave = (event: DragEvent) => {
-      if (!carriesBlock(event) || !inside(event)) return;
+      if (!kindOf(event.dataTransfer) || !inside(event)) return;
       event.stopImmediatePropagation();
       const next = event.relatedTarget as Node | null;
       if (!next || !root.contains(next)) clear();
     };
     const drop = (event: DragEvent) => {
-      if (!carriesBlock(event) || !inside(event)) return;
+      const kind = kindOf(event.dataTransfer);
+      if (!kind || !inside(event) || !event.dataTransfer) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      const key = event.dataTransfer?.getData(BLOCK_MENU_MIME) ?? "";
-      const at = dropTargetAt(root, event.clientY);
       clear();
-      if (key) editorBridge.get(pageId)?.insertMenuBlock?.(key, at ? { blockId: at.blockId, placement: at.placement } : undefined);
+      if (readOnly) return;
+      const at = dropTargetAt(root, event.clientY);
+      const target = at ? { blockId: at.blockId, placement: at.placement } : undefined;
+      const handle = editorBridge.get(pageId);
+      if (kind === "block") {
+        const key = event.dataTransfer.getData(BLOCK_MENU_MIME);
+        if (key) handle?.insertMenuBlock?.(key, target);
+        return;
+      }
+      const ids = draggedPageIds(event.dataTransfer);
+      if (ids.length) handle?.insertPageLinks?.(ids, target);
     };
     window.addEventListener("dragenter", over, true);
     window.addEventListener("dragover", over, true);
@@ -98,7 +138,7 @@ export function BlockDropZone({ containerRef, pageId }: { containerRef: RefObjec
       window.removeEventListener("drop", drop, true);
       window.removeEventListener("dragend", clear);
     };
-  }, [containerRef, pageId]);
+  }, [containerRef, pageId, readOnly]);
 
   if (!target) return null;
   return <div className="block-drop-line" aria-hidden="true" style={{ top: target.top - 1, left: target.left, width: target.width }} />;

@@ -1,7 +1,7 @@
 import { BlockInsertButton } from "./BlockInsertButton";
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { useAppStore } from "../store";
-import { useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import type { Block } from "@blocknote/core";
 import { SideMenuExtension } from "@blocknote/core/extensions";
 import {
@@ -18,20 +18,24 @@ import {
   type FloatingUIOptions,
   type SideMenuProps,
 } from "@blocknote/react";
-import { ArrowDown, ArrowUp, Copy, Lightbulb, Palette, Repeat2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, FileInput, FilePlus2, Lightbulb, Link, Palette, Repeat2, Trash2 } from "lucide-react";
 import {
   canMoveBlocks,
+  containsBlockType,
   duplicateBlocks,
   existingBlocks,
+  extractToPage,
   hasInlineContent,
   moveBlocks,
   removeBlocks,
+  requestMoveBlocks,
   setBlocksColor,
   targetBlockIds,
   turnBlocksInto,
   type ColorKind,
 } from "../lib/blockActions";
 import { selectBlocks, selectedBlockIds } from "../lib/blockSelection";
+import { pageHref } from "../lib/pageHref";
 
 type AnyBlock = Block<any, any, any>;
 
@@ -138,10 +142,20 @@ const keepInView: FloatingMiddleware = {
 const blockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { middleware: [alignToFirstLine] } };
 const tallBlockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { middleware: [alignToFirstLine, keepInView] } };
 
+/**
+ * The page whose editor the side menu belongs to. With split panes the active
+ * page can be another pane's, so the menu reads it from here.
+ */
+const SideMenuPageContext = createContext<string | undefined>(undefined);
+
 /** BlockNote's side menu controller, aligned to each block's first line and kept in view on database blocks. */
-export function NoteralSideMenuController() {
+export function NoteralSideMenuController({ pageId }: { pageId?: string }) {
   const type = useExtensionState(SideMenuExtension, { selector: (state) => state?.block?.type }) as string | undefined;
-  return <SideMenuController sideMenu={NoteralSideMenu} floatingUIOptions={type === "database" ? tallBlockOptions : blockOptions} />;
+  return (
+    <SideMenuPageContext.Provider value={pageId}>
+      <SideMenuController sideMenu={NoteralSideMenu} floatingUIOptions={type === "database" ? tallBlockOptions : blockOptions} />
+    </SideMenuPageContext.Provider>
+  );
 }
 
 /**
@@ -153,6 +167,7 @@ export function BlockHandleMenu() {
   const editor = useBlockNoteEditor<any, any, any>();
   const Components = useComponentsContext()!;
   const block = useExtensionState(SideMenuExtension, { selector: (state) => state?.block }) as AnyBlock | undefined;
+  const editorPageId = useContext(SideMenuPageContext);
 
   const ids = useMemo(() => (block ? targetBlockIds(editor, block.id) : []), [editor, block]);
 
@@ -170,6 +185,24 @@ export function BlockHandleMenu() {
   const colorable = (kind: ColorKind) => blocks.some((b) => kind in (b.props as object));
   const heading = blocks.length > 1 ? `${blocks.length} blocks` : (current?.name ?? typeName(block));
   const Item = Components.Generic.Menu.Item;
+  const pageId = editorPageId ?? activePageId();
+  // A collection block is the collection itself; moving it would orphan its rows' home.
+  const canExtract = !!pageId && editor.isEditable && blocks.length > 0 && !containsBlockType(blocks, ["database"]);
+
+  const copyBlockLink = () => {
+    if (!pageId) return;
+    const notify = useAppStore.getState().notify;
+    void navigator.clipboard
+      ?.writeText(pageHref(pageId, block.id))
+      .then(() => notify("Link copied", "success"))
+      .catch(() => notify("Couldn't copy the link.", "error"));
+  };
+
+  const turnIntoPage = () => {
+    if (!pageId) return;
+    const state = useAppStore.getState();
+    void extractToPage(editor, ids, pageId, { extract: state.extractBlocksToPage, notify: state.notify });
+  };
 
   return (
     <DragHandleMenu>
@@ -222,6 +255,11 @@ export function BlockHandleMenu() {
       <Item className="bn-menu-item handle-menu-item" icon={<Copy size={16} />} onClick={() => duplicateBlocks(editor, ids)}>
         <MenuText label="Duplicate" keys={`${MOD}D`} />
       </Item>
+      {blocks.length === 1 && pageId && (
+        <Item className="bn-menu-item handle-menu-item" icon={<Link size={16} />} onClick={copyBlockLink}>
+          <MenuText label="Copy link to block" />
+        </Item>
+      )}
       <Item
         className="bn-menu-item handle-menu-item"
         icon={<ArrowUp size={16} />}
@@ -238,6 +276,16 @@ export function BlockHandleMenu() {
       >
         <MenuText label="Move down" keys={`${MOD}${SHIFT}↓`} />
       </Item>
+      {canExtract && (
+        <Item className="bn-menu-item handle-menu-item" icon={<FilePlus2 size={16} />} onClick={turnIntoPage}>
+          <MenuText label="Turn into page" />
+        </Item>
+      )}
+      {canExtract && pageId && (
+        <Item className="bn-menu-item handle-menu-item" icon={<FileInput size={16} />} onClick={() => requestMoveBlocks(editor, pageId, ids)}>
+          <MenuText label="Move to…" />
+        </Item>
+      )}
 
       {blocks.length === 1 && (
         <>
@@ -250,7 +298,7 @@ export function BlockHandleMenu() {
         <ContributedMenuItems
           context={{
             menu: "block",
-            pageId: activePageId(),
+            pageId,
             blockId: block.id,
             blockType: block.type === "custom" ? String((block.props as { kind?: string }).kind ?? "") : block.type,
           }}

@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -714,6 +715,49 @@ func TestWebTabsAndBrowserState(t *testing.T) {
 	for _, bad := range []string{"", "[]", "{", strings.Repeat(" ", maxBrowserState+1)} {
 		if err := st.SaveBrowserState("ws_default", bad); err == nil {
 			t.Fatalf("state %.20q should be refused", bad)
+		}
+	}
+}
+
+func TestAppSettingsShortcutsAreSanitized(t *testing.T) {
+	st, _ := openTestStore(t)
+	if got := st.GetAppSettings().Shortcuts; got == nil || len(got) != 0 {
+		t.Fatalf("default shortcuts: %#v", got)
+	}
+
+	// Stored by an older or tampered app: null, oversized and too many entries.
+	raw := `{"theme":"dark","shortcuts":null}`
+	if _, err := st.appDB.Exec(`INSERT INTO app_settings(key,value) VALUES('app',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, raw); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.GetAppSettings().Shortcuts; got == nil {
+		t.Fatal("null shortcuts came back nil")
+	}
+
+	settings := st.GetAppSettings()
+	settings.Shortcuts = map[string]string{
+		"app.tasks":              "mod+alt+t",
+		strings.Repeat("x", 121): "mod+alt+x",
+		"app.long":               strings.Repeat("k", 41),
+		"app.empty":              "",
+		"":                       "mod+alt+e",
+	}
+	for i := 0; i < 250; i++ {
+		settings.Shortcuts[fmt.Sprintf("plugin.cmd%03d", i)] = "mod+alt+p"
+	}
+	if err := st.SaveAppSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	got := st.GetAppSettings().Shortcuts
+	if len(got) != 200 {
+		t.Fatalf("kept %d shortcuts, want 200", len(got))
+	}
+	if got["app.tasks"] != "mod+alt+t" {
+		t.Fatalf("lost a valid shortcut: %#v", got["app.tasks"])
+	}
+	for id, keys := range got {
+		if id == "" || keys == "" || len(id) > 120 || len(keys) > 40 {
+			t.Fatalf("kept a bad shortcut %q: %q", id, keys)
 		}
 	}
 }

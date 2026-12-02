@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -77,17 +78,21 @@ func (s *Store) GetPageMentions(workspaceID, pageID string) (PageMentions, error
 		return out, err
 	}
 	titles := map[string]string{}
-	rows, err := ws.DB.Query(`SELECT id,title FROM pages WHERE deleted_at IS NULL`)
+	targetData := ""
+	rows, err := ws.DB.Query(`SELECT id,title,data FROM pages WHERE deleted_at IS NULL`)
 	if err != nil {
 		return out, err
 	}
 	for rows.Next() {
-		var id, title string
-		if err := rows.Scan(&id, &title); err != nil {
+		var id, title, data string
+		if err := rows.Scan(&id, &title, &data); err != nil {
 			rows.Close()
 			return out, err
 		}
 		titles[id] = title
+		if id == pageID {
+			targetData = data
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -132,15 +137,21 @@ func (s *Store) GetPageMentions(workspaceID, pageID string) (PageMentions, error
 		return out, err
 	}
 
-	needle := []rune(strings.TrimSpace(target))
-	if len(needle) < minMentionTitleRunes || strings.EqualFold(string(needle), "Untitled") {
+	needles := mentionNeedles(target, targetData)
+	if len(needles) == 0 {
 		return out, nil
 	}
 	// lower() and instr() narrow the scan; Go does the real, Unicode-aware match.
+	args := []any{pageID}
+	match := make([]string, len(needles))
+	for i, needle := range needles {
+		match[i] = "instr(lower(text_content), lower(?))>0"
+		args = append(args, string(needle))
+	}
 	cands, err := ws.DB.Query(`SELECT `+metaColumns+`, doc_json FROM pages
 		WHERE deleted_at IS NULL AND id<>? AND kind<>'folder'
-			AND instr(lower(text_content), lower(?))>0
-		ORDER BY updated_at DESC LIMIT 400`, pageID, string(needle))
+			AND (`+strings.Join(match, " OR ")+`)
+		ORDER BY updated_at DESC LIMIT 400`, args...)
 	if err != nil {
 		return out, err
 	}
@@ -153,7 +164,7 @@ func (s *Store) GetPageMentions(workspaceID, pageID string) (PageMentions, error
 		}
 		mention := PageMention{Page: p, Snippets: []MentionSnippet{}}
 		eachBlockText(doc, titles, func(id string, text blockText) {
-			for _, span := range findMentions(text, needle) {
+			for _, span := range findMentions(text, needles) {
 				mention.Count++
 				if len(mention.Snippets) < mentionSnippetCap {
 					snip := cutSnippet(id, text.runes, span)
@@ -173,27 +184,27 @@ func (s *Store) GetPageMentions(workspaceID, pageID string) (PageMentions, error
 	return out, cands.Err()
 }
 
-// LinkMention turns the first unlinked mention of targetPageID's title in one
-// block of sourcePageID into a page link. It saves through SavePage, so the
+// LinkMention turns the first unlinked mention of targetPageID's title (or one
+// of its aliases) in one block of sourcePageID into a page link. It saves through SavePage, so the
 // page gets a new revision, links and search text like any edit.
 func (s *Store) LinkMention(workspaceID, sourcePageID, blockID, targetPageID string) (SaveResult, error) {
 	ws, err := s.workspace(workspaceID)
 	if err != nil {
 		return SaveResult{}, err
 	}
-	var title string
-	if err := ws.DB.QueryRow(`SELECT title FROM pages WHERE id=? AND deleted_at IS NULL`, targetPageID).Scan(&title); err != nil {
+	var title, data string
+	if err := ws.DB.QueryRow(`SELECT title,data FROM pages WHERE id=? AND deleted_at IS NULL`, targetPageID).Scan(&title, &data); err != nil {
 		return SaveResult{}, err
 	}
-	needle := []rune(strings.TrimSpace(title))
-	if len(needle) < minMentionTitleRunes {
+	needles := mentionNeedles(title, data)
+	if len(needles) == 0 {
 		return SaveResult{}, ErrMentionGone
 	}
 	doc, err := s.OpenPage(workspaceID, sourcePageID)
 	if err != nil {
 		return SaveResult{}, err
 	}
-	next, ok, err := linkFirstMention(doc.DocJSON, blockID, targetPageID, needle)
+	next, ok, err := linkFirstMention(doc.DocJSON, blockID, targetPageID, needles)
 	if err != nil {
 		return SaveResult{}, err
 	}
@@ -260,10 +271,10 @@ func (b *blockText) collect(content any, titles map[string]string, inLink bool, 
 			return
 		case "link":
 			href, _ := c["href"].(string)
-			if strings.HasPrefix(href, "noteral-page://") {
+			if target, _, ok := blocknote.PageLinkTarget(href); ok {
 				start := len(b.runes)
 				b.collect(c["content"], titles, true, depth+1)
-				b.links = append(b.links, linkSpan{runeSpan{start, len(b.runes)}, strings.TrimPrefix(href, "noteral-page://")})
+				b.links = append(b.links, linkSpan{runeSpan{start, len(b.runes)}, target})
 				return
 			}
 			b.collect(c["content"], titles, true, depth+1)
@@ -316,25 +327,106 @@ func (b blockText) inLink(span runeSpan) bool {
 	return false
 }
 
-// findMentions returns whole-word, case-insensitive matches of needle that
-// are not part of a link.
-func findMentions(text blockText, needle []rune) []runeSpan {
+// findMentions returns whole-word, case-insensitive matches of any of needles
+// that are not part of a link. Needles are tried longest first, so where a
+// title and an alias overlap ("Roadmap 2026" and "Roadmap") the longer wins.
+func findMentions(text blockText, needles [][]rune) []runeSpan {
 	var out []runeSpan
 	hay := text.runes
-	n := len(needle)
-	for i := 0; i+n <= len(hay); i++ {
-		if !runesEqualFold(hay[i:i+n], needle) {
+	for i := 0; i < len(hay); i++ {
+		if i > 0 && isWordRune(hay[i-1]) {
 			continue
 		}
-		if i > 0 && isWordRune(hay[i-1]) || i+n < len(hay) && isWordRune(hay[i+n]) {
+		for _, needle := range needles {
+			n := len(needle)
+			if n == 0 || i+n > len(hay) || !runesEqualFold(hay[i:i+n], needle) {
+				continue
+			}
+			if i+n < len(hay) && isWordRune(hay[i+n]) {
+				continue
+			}
+			span := runeSpan{i, i + n}
+			if text.inLink(span) {
+				continue
+			}
+			out = append(out, span)
+			i += n - 1
+			break
+		}
+	}
+	return out
+}
+
+// maxMentionAliases bounds how many aliases a mention scan looks for.
+const maxMentionAliases = 20
+
+// mentionNeedles is what counts as a mention of a page: its title and its
+// aliases (pageAliases in frontend/src/lib/pageProperties.ts), longest first,
+// leaving out names shorter than minMentionTitleRunes and "Untitled".
+func mentionNeedles(title, data string) [][]rune {
+	var out [][]rune
+	seen := map[string]bool{}
+	for _, name := range append([]string{title}, pageAliases(data)...) {
+		name = strings.TrimSpace(name)
+		key := strings.ToLower(name)
+		if seen[key] || len([]rune(name)) < minMentionTitleRunes || strings.EqualFold(name, "Untitled") {
 			continue
 		}
-		span := runeSpan{i, i + n}
-		if text.inLink(span) {
+		seen[key] = true
+		out = append(out, []rune(name))
+		if len(out) > maxMentionAliases { // the title plus maxMentionAliases
+			break
+		}
+	}
+	sort.SliceStable(out, func(a, b int) bool { return len(out[a]) > len(out[b]) })
+	return out
+}
+
+// pageAliases reads a page's aliases from its data: the values of a property
+// named "aliases" or "alias" (any case). Select options give their names; a
+// text value is split on commas and new lines.
+func pageAliases(data string) []string {
+	if strings.TrimSpace(data) == "" {
+		return nil
+	}
+	var raw struct {
+		dbSchema
+		Values map[string]any `json:"values"`
+	}
+	if json.Unmarshal([]byte(data), &raw) != nil {
+		return nil
+	}
+	var out []string
+	for _, prop := range raw.Properties {
+		name := strings.ToLower(strings.TrimSpace(prop.Name))
+		if name != "aliases" && name != "alias" {
 			continue
 		}
-		out = append(out, span)
-		i += n - 1
+		value := raw.Values[prop.ID]
+		switch prop.Type {
+		case "multiSelect", "select":
+			names := map[string]string{}
+			for _, option := range prop.Options {
+				names[option.ID] = option.Name
+			}
+			ids, ok := value.([]any)
+			if !ok && value != nil {
+				ids = []any{value}
+			}
+			for _, id := range ids {
+				if s, ok := id.(string); ok && names[s] != "" {
+					out = append(out, names[s])
+				}
+			}
+		default:
+			if s, ok := value.(string); ok {
+				for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == '\n' }) {
+					if part = strings.TrimSpace(part); part != "" {
+						out = append(out, part)
+					}
+				}
+			}
+		}
 	}
 	return out
 }
@@ -380,9 +472,9 @@ func cutSnippet(blockID string, text []rune, span runeSpan) MentionSnippet {
 	}
 }
 
-// linkFirstMention rewrites docJSON so the first whole-word mention of needle
-// inside one plain text item of block blockID becomes a page link.
-func linkFirstMention(docJSON, blockID, pageID string, needle []rune) (string, bool, error) {
+// linkFirstMention rewrites docJSON so the first whole-word mention of any of
+// needles inside one plain text item of block blockID becomes a page link.
+func linkFirstMention(docJSON, blockID, pageID string, needles [][]rune) (string, bool, error) {
 	var blocks []any
 	dec := json.NewDecoder(strings.NewReader(docJSON))
 	dec.UseNumber() // keep numbers exactly as written
@@ -404,7 +496,7 @@ func linkFirstMention(docJSON, blockID, pageID string, needle []rune) (string, b
 		}
 		raw, _ := m["text"].(string)
 		runes := []rune(raw)
-		spans := findMentions(blockText{runes: runes}, needle)
+		spans := findMentions(blockText{runes: runes}, needles)
 		if len(spans) == 0 {
 			continue
 		}

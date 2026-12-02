@@ -118,3 +118,120 @@ func TestRenderMarkdownBookmarkAndLiveBlocks(t *testing.T) {
 		t.Fatalf("got %q, want %q", md, want)
 	}
 }
+
+func TestRenderMarkdownAndAnalyzeMath(t *testing.T) {
+	doc := `[{"type":"paragraph","content":[{"type":"text","text":"Area"}],"children":[]},` +
+		`{"type":"math","props":{"latex":" \\int_0^1 x^2\\,dx "},"children":[]},` +
+		`{"type":"math","props":{"latex":""},"children":[]},` +
+		`{"type":"paragraph","content":[{"type":"text","text":"Done"}],"children":[]}]`
+	md, err := RenderMarkdown(doc, RenderOptions{})
+	if err != nil {
+		t.Fatalf("RenderMarkdown: %v", err)
+	}
+	want := "Area\n\n$$\n\\int_0^1 x^2\\,dx\n$$\n\nDone\n"
+	if md != want {
+		t.Fatalf("got %q, want %q", md, want)
+	}
+	analysis, err := Analyze(doc)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	if !strings.Contains(analysis.Text, `\int_0^1 x^2\,dx`) || !strings.Contains(analysis.Text, "Done") {
+		t.Fatalf("equation not in indexed text: %q", analysis.Text)
+	}
+	if analysis.BlockCount != 4 {
+		t.Fatalf("BlockCount = %d, want 4", analysis.BlockCount)
+	}
+}
+
+func TestPageLinkTarget(t *testing.T) {
+	cases := []struct {
+		href, page, block string
+		ok                bool
+	}{
+		{"noteral://page/pg_abc", "pg_abc", "", true},
+		{"noteral-page://pg_abc", "pg_abc", "", true},
+		{"noteral://page/pg_abc#blk-1", "pg_abc", "blk-1", true},
+		{"noteral-page://pg_abc#blk_2", "pg_abc", "blk_2", true},
+		{"NOTERAL://Page/pg_abc", "pg_abc", "", true},
+		{"Noteral-Page://pg_abc", "pg_abc", "", true},
+		{"noteral://page/pg_abc?x=1", "pg_abc", "", true},
+		{"noteral://page/pg_abc/", "pg_abc", "", true},
+		{"  noteral://page/pg_abc  ", "pg_abc", "", true},
+		{"noteral://page/pg_abc#bad block", "pg_abc", "", true},
+		{"noteral://page/", "", "", false},
+		{"noteral-page://", "", "", false},
+		{"noteral://page/#blk", "", "", false},
+		{"noteral://page/../etc", "", "", false},
+		{"noteral://settings/abc", "", "", false},
+		{"https://example.com/pg_abc", "", "", false},
+		{"", "", "", false},
+	}
+	for _, c := range cases {
+		page, block, ok := PageLinkTarget(c.href)
+		if page != c.page || block != c.block || ok != c.ok {
+			t.Errorf("PageLinkTarget(%q) = %q, %q, %v; want %q, %q, %v", c.href, page, block, ok, c.page, c.block, c.ok)
+		}
+	}
+}
+
+func TestAnalyzeCountsBothLinkSchemes(t *testing.T) {
+	doc := `[{"id":"a","type":"paragraph","props":{},"content":[
+		{"type":"link","href":"noteral://page/abc#x","content":[{"type":"text","text":"one","styles":{}}]},
+		{"type":"link","href":"noteral-page://def","content":[{"type":"text","text":"two","styles":{}}]},
+		{"type":"link","href":"https://example.com","content":[{"type":"text","text":"web","styles":{}}]}
+	],"children":[]}]`
+	got, err := Analyze(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got.Backlinks, ",") != "abc,def" {
+		t.Fatalf("backlinks = %v", got.Backlinks)
+	}
+}
+
+func TestRenderMarkdownRewritesLinkHrefsForFolderExport(t *testing.T) {
+	doc := `[{"id":"a","type":"paragraph","props":{},"content":[
+		{"type":"link","href":"noteral://page/abc#x","content":[{"type":"text","text":"in","styles":{}}]},
+		{"type":"text","text":" ","styles":{}},
+		{"type":"link","href":"noteral://page/gone","content":[{"type":"text","text":"out","styles":{}}]}
+	],"children":[]}]`
+	md, err := RenderMarkdown(doc, RenderOptions{PageHref: func(id string) string {
+		if id == "abc" {
+			return "abc.md"
+		}
+		return ""
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md, "[in](abc.md)") || strings.Contains(md, "gone") || !strings.Contains(md, "out") {
+		t.Fatalf("markdown = %q", md)
+	}
+}
+
+func TestBlockEmbedLinksAndMarkdown(t *testing.T) {
+	doc := `[{"type":"paragraph","content":[{"type":"text","text":"Dashboard"}],"children":[]},` +
+		`{"type":"blockEmbed","props":{"pageId":"src-page","blockId":"b1"},"children":[]},` +
+		`{"type":"blockEmbed","props":{"pageId":"","blockId":""},"children":[]}]`
+	analysis, err := Analyze(doc)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	if len(analysis.Backlinks) != 1 || analysis.Backlinks[0] != "src-page" {
+		t.Fatalf("Backlinks = %v, want [src-page]", analysis.Backlinks)
+	}
+	md, err := RenderMarkdown(doc, RenderOptions{ResolvePageTitle: func(id string) string {
+		if id == "src-page" {
+			return "Project status"
+		}
+		return ""
+	}})
+	if err != nil {
+		t.Fatalf("RenderMarkdown: %v", err)
+	}
+	want := "Dashboard\n\nEmbedded block from: [Project status](noteral-page://src-page)\n"
+	if md != want {
+		t.Fatalf("got %q, want %q", md, want)
+	}
+}

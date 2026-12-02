@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatShortcut, matchesShortcut, parseShortcut, shortcutId, shortcutProblem } from "./shortcuts";
+import { formatShortcut, matchesShortcut, parseShortcut, shortcutFromEvent, shortcutId, shortcutProblem, shortcutText } from "./shortcuts";
 
 const key = (init: Partial<KeyboardEvent>) =>
   ({ key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...init }) as KeyboardEvent;
@@ -39,5 +39,36 @@ describe("shortcuts", () => {
   it("formats in the app's style", () => {
     expect(formatShortcut(parseShortcut("Mod+Shift+K")!)).toBe("Ctrl/⌘ ⇧ K");
     expect(formatShortcut(parseShortcut("Mod+Alt+Down")!)).toBe("Ctrl/⌘ Alt ↓");
+  });
+
+  describe("shortcutFromEvent", () => {
+    const event = (key: string, code: string, mods: Partial<KeyboardEvent> = {}) =>
+      ({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
+
+    it("ignores presses of only modifiers", () => {
+      expect(shortcutFromEvent(event("Control", "ControlLeft", { ctrlKey: true }))).toBeNull();
+      expect(shortcutFromEvent(event("Shift", "ShiftLeft", { shiftKey: true }))).toBeNull();
+      expect(shortcutFromEvent(event("Meta", "MetaLeft", { metaKey: true }))).toBeNull();
+      expect(shortcutFromEvent(event("Dead", "Quote", { altKey: true }))).toBeNull();
+    });
+
+    it("reads Shift+digit from the physical key", () => {
+      const got = shortcutFromEvent(event("!", "Digit1", { ctrlKey: true, shiftKey: true }));
+      expect(got).toEqual({ mod: true, alt: false, shift: true, key: "1" });
+      expect(shortcutText(got!)).toBe("Mod+Shift+1");
+      expect(shortcutId(parseShortcut(shortcutText(got!))!)).toBe("mod+shift+1");
+    });
+
+    it("reads arrows, letters and F keys", () => {
+      const arrow = shortcutFromEvent(event("ArrowUp", "ArrowUp", { altKey: true }))!;
+      expect(arrow).toEqual({ mod: false, alt: true, shift: false, key: "arrowup" });
+      expect(shortcutText(arrow)).toBe("Alt+ArrowUp");
+      expect(parseShortcut(shortcutText(arrow))).toEqual(arrow);
+      const letter = shortcutFromEvent(event("π", "KeyP", { metaKey: true, altKey: true }))!;
+      expect(shortcutText(letter)).toBe("Mod+Alt+P");
+      expect(shortcutText(shortcutFromEvent(event("F5", "F5"))!)).toBe("F5");
+      expect(shortcutText(shortcutFromEvent(event(" ", "Space", { ctrlKey: true, altKey: true }))!)).toBe("Mod+Alt+Space");
+      expect(parseShortcut("Mod+Alt+Space")?.key).toBe(" ");
+    });
   });
 });

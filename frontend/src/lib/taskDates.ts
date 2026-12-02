@@ -86,6 +86,7 @@ function validDate(year: number, month: number, day: number): string {
 
 interface Found {
   index: number;
+  end: number;
   date: string;
 }
 
@@ -97,17 +98,20 @@ function matchPattern(text: string, pattern: DatePattern): Found | null {
   const month = pattern.months ? pattern.months.get(fold(values.month)) : Number(values.month) - 1;
   if (month === undefined) return null;
   const date = validDate(Number(values.year), month, Number(values.day));
-  return date ? { index: match.index + match[1].length, date } : null;
+  return date ? { index: match.index + match[1].length, end: match.index + match[0].length, date } : null;
 }
 
-/** The task's due date as YYYY-MM-DD, or "" when the text has no date. */
-export function taskDueDate(text: string, locale?: string): string {
-  if (!text || !/\d/.test(text)) return "";
+/**
+ * Where the task's due date is written: `text.slice(start, end)` is the date as typed
+ * ("2026-12-03", "Dec 3, 2026") and `date` is it as YYYY-MM-DD. Null when there is none.
+ */
+export function findTaskDate(text: string, locale?: string): { start: number; end: number; date: string } | null {
+  if (!text || !/\d/.test(text)) return null;
   const found: Found[] = [];
   const iso = ISO.exec(text);
   if (iso) {
     const date = validDate(Number(iso[2]), Number(iso[3]) - 1, Number(iso[4]));
-    if (date) found.push({ index: iso.index + iso[1].length, date });
+    if (date) found.push({ index: iso.index + iso[1].length, end: iso.index + iso[0].length, date });
   }
   const locales = [locale, "en-US", "en-GB"];
   for (const name of locales) {
@@ -115,9 +119,14 @@ export function taskDueDate(text: string, locale?: string): string {
     const hit = pattern ? matchPattern(text, pattern) : null;
     if (hit) found.push(hit);
   }
-  if (!found.length) return "";
+  if (!found.length) return null;
   found.sort((a, b) => a.index - b.index);
-  return found[0].date;
+  return { start: found[0].index, end: found[0].end, date: found[0].date };
+}
+
+/** The task's due date as YYYY-MM-DD, or "" when the text has no date. */
+export function taskDueDate(text: string, locale?: string): string {
+  return findTaskDate(text, locale)?.date ?? "";
 }
 
 export type DueBucket = "overdue" | "today" | "upcoming";

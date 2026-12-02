@@ -36,6 +36,117 @@ func TestParseSearchQuery(t *testing.T) {
 	}
 }
 
+func TestParseSearchQueryTags(t *testing.T) {
+	cases := []struct {
+		in            string
+		match         string
+		tags, notTags []string
+		folders       []string
+	}{
+		{in: `tag:Work`, tags: []string{"work"}},
+		{in: `#work/meetings`, tags: []string{"work/meetings"}},
+		{in: `#Project/ budget`, match: `"budget"*`, tags: []string{"project"}},
+		{in: `tag:`, match: `"tag"*`},
+		{in: `#`, match: ``},
+		{in: `#123`, match: `"123"*`},
+		{in: `C#`, match: `"C"*`},
+		{in: `tag:"two words" plan`, match: `"plan"*`},
+		{in: `-tag:x plan`, match: `"plan"*`, notTags: []string{"x"}},
+		{in: `-#Old`, notTags: []string{"old"}},
+		{in: `"#quoted"`, match: `"quoted"*`},
+		{in: `tag:a tag:b #c in:Work notes`, match: `"notes"*`, tags: []string{"a", "b", "c"}, folders: []string{"Work"}},
+	}
+	for _, c := range cases {
+		q := parseSearchQuery(c.in)
+		if got := q.match(); got != c.match {
+			t.Errorf("match(%q) = %q, want %q", c.in, got, c.match)
+		}
+		if !sameStrings(append([]string{}, q.tags...), append([]string{}, c.tags...)) {
+			t.Errorf("tags(%q) = %q, want %q", c.in, q.tags, c.tags)
+		}
+		if !sameStrings(append([]string{}, q.notTags...), append([]string{}, c.notTags...)) {
+			t.Errorf("notTags(%q) = %q, want %q", c.in, q.notTags, c.notTags)
+		}
+		if !sameStrings(append([]string{}, q.folders...), append([]string{}, c.folders...)) {
+			t.Errorf("folders(%q) = %q, want %q", c.in, q.folders, c.folders)
+		}
+	}
+	// Tags do not use up the word limit.
+	many := ""
+	for i := 0; i < maxSearchTerms+3; i++ {
+		many += "#t" + string(rune('a'+i)) + " "
+	}
+	if q := parseSearchQuery(many + "word"); len(q.tags) != maxSearchTerms+3 || q.match() != `"word"*` {
+		t.Fatalf("many tags = %q, match %q", q.tags, q.match())
+	}
+}
+
+func TestSearchTags(t *testing.T) {
+	st, _ := openTestStore(t)
+	folder, err := st.CreateItem("ws_default", "", "folder", "Workfolder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inFolder, err := st.CreateItem("ws_default", folder.ID, "page", "Folder kickoff", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	save(t, st, inFolder.ID, inlineDoc([]any{txt("Agenda")}, []any{txt("Kickoff for #Project with the budget")}))
+	alpha := newTitledPage(t, st, "Alpha plan")
+	save(t, st, alpha, inlineDoc([]any{txt("Scope of #project/alpha and its budget")}))
+	projector := newTitledPage(t, st, "Projector manual")
+	save(t, st, projector, inlineDoc([]any{txt("The projector needs a new bulb, budget ten.")}))
+	code := newTitledPage(t, st, "Code sample")
+	save(t, st, code, inlineDoc([]any{map[string]any{"type": "text", "text": "#project in code", "styles": map[string]any{"code": true}}}))
+	prop := newTitledPage(t, st, "Tagged by property")
+	if _, err := st.SetPageData("ws_default", prop, `{"properties":[{"id":"p1","name":"Tags","type":"multiSelect","options":[{"id":"o1","name":"#Project"}]}],"values":{"p1":["o1"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	save(t, st, prop, inlineDoc([]any{txt("Nothing tagged inline here")}))
+	nested := newTitledPage(t, st, "Projects overview")
+	save(t, st, nested, inlineDoc([]any{txt("All about #projects, not the tag")}))
+
+	checks := []struct {
+		query string
+		want  []string
+	}{
+		{"tag:project", []string{"Alpha plan", "Folder kickoff", "Tagged by property"}},
+		{"#PROJECT", []string{"Alpha plan", "Folder kickoff", "Tagged by property"}},
+		{"#project/alpha", []string{"Alpha plan"}},
+		{"#project budget", []string{"Alpha plan", "Folder kickoff"}},
+		{"#project alpha", []string{"Alpha plan"}},
+		{"tag:project in:Workfolder", []string{"Folder kickoff"}},
+		{"tag:project -tag:project/alpha", []string{"Folder kickoff", "Tagged by property"}},
+		{"budget -#project", []string{"Projector manual"}},
+		{"tag:projects", []string{"Projects overview"}},
+		{"tag:nothing", []string{}},
+	}
+	for _, c := range checks {
+		if got := searchTitles(t, st, c.query); !sameStrings(got, c.want) {
+			t.Errorf("Search(%q) = %q, want %q", c.query, got, c.want)
+		}
+	}
+
+	// A tag-only search opens the page at the tag and shows it in the snippet.
+	hits, err := st.Search("ws_default", "tag:project in:Workfolder", 10)
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("hits = %+v, %v", hits, err)
+	}
+	if hits[0].BlockID != "mb" {
+		t.Fatalf("block = %q, want mb", hits[0].BlockID)
+	}
+	if want := "Kickoff for " + snipStart + "#Project" + snipEnd + " with the budget"; hits[0].Snippet != want {
+		t.Fatalf("snippet = %q, want %q", hits[0].Snippet, want)
+	}
+	// A property-only tag has no block to open.
+	hits, _ = st.Search("ws_default", "tag:project -tag:project/alpha -#workfolder", 10)
+	for _, h := range hits {
+		if h.Title == "Tagged by property" && h.BlockID != "" {
+			t.Fatalf("property hit = %+v", h)
+		}
+	}
+}
+
 func searchTitles(t *testing.T, st *Store, query string) []string {
 	t.Helper()
 	hits, err := st.Search("ws_default", query, 50)

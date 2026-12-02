@@ -1,0 +1,26 @@
+/* Quick capture (QuickCaptureDialog) */
+.capture-form { display: flex; flex-direction: column; gap: 10px; }
+.capture-text {
+  width: 100%;
+  min-height: 104px;
+  max-height: 46vh;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-reading);
+  font-size: 17px;
+  line-height: 1.5;
+  outline: none;
+}
+.capture-text::placeholder { color: var(--text-faint); }
+.capture-text:focus { border-color: var(--border-strong); box-shadow: var(--focus); }
+.capture-options { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.capture-task { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-soft); cursor: pointer; user-select: none; }
+.capture-task input { margin: 0; accent-color: var(--accent); }
+.capture-hint { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+@media (max-width: 480px) {
+  .capture-hint { display: none; }
+}

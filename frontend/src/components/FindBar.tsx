@@ -17,6 +17,8 @@ interface FindBarProps {
   request: FindRequest;
   scrollRef: RefObject<HTMLElement | null>;
   onClose: () => void;
+  /** The page is locked: find works, replace is not offered. */
+  readOnly?: boolean;
 }
 
 const ALL = "noteral-find";
@@ -34,11 +36,12 @@ function clearHighlights() {
   highlights?.delete(CURRENT);
 }
 
-export function FindBar({ editor, request, scrollRef, onClose }: FindBarProps) {
+export function FindBar({ editor, request, scrollRef, onClose, readOnly = false }: FindBarProps) {
   const [query, setQuery] = useState(request.query);
   const [replacement, setReplacement] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
-  const [showReplace, setShowReplace] = useState(request.replace);
+  const [replaceWanted, setShowReplace] = useState(request.replace);
+  const showReplace = replaceWanted && !readOnly;
   const [docVersion, setDocVersion] = useState(0);
   const [current, setCurrent] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -167,16 +170,20 @@ export function FindBar({ editor, request, scrollRef, onClose }: FindBarProps) {
   return (
     <div className={`find-bar ${showReplace ? "with-replace" : ""}`} role="search" aria-label="Find in page">
       <div className="find-row">
-        <button
-          type="button"
-          className={`icon-button tiny find-toggle ${showReplace ? "open" : ""}`}
-          onClick={() => setShowReplace((value) => !value)}
-          aria-label={showReplace ? "Hide replace" : "Show replace"}
-          aria-expanded={showReplace}
-          title="Replace (Ctrl+H)"
-        >
-          <ChevronRight size={14} />
-        </button>
+        {readOnly ? (
+          <span className="find-toggle-spacer" aria-hidden="true" />
+        ) : (
+          <button
+            type="button"
+            className={`icon-button tiny find-toggle ${showReplace ? "open" : ""}`}
+            onClick={() => setShowReplace((value) => !value)}
+            aria-label={showReplace ? "Hide replace" : "Show replace"}
+            aria-expanded={showReplace}
+            title="Replace (Ctrl+H)"
+          >
+            <ChevronRight size={14} />
+          </button>
+        )}
         <div className="find-field">
           <input
             ref={inputRef}

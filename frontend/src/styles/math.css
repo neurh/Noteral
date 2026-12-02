@@ -1,0 +1,45 @@
+/* Equation block (MathBlock). KaTeX's own sheet sets the fonts; these set the frame. */
+.math-block {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text);
+  font-family: var(--font-ui);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.math-block.is-editable { cursor: pointer; }
+.math-block.is-editable:hover { background: color-mix(in srgb, var(--text) 3%, var(--bg)); }
+.math-block.is-editable:focus-visible { outline: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: var(--focus); }
+.math-block.is-editing {
+  display: flex; flex-direction: column; gap: 0; padding: 0; cursor: default;
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); background: var(--bg-raised); box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.math-render { overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: thin; }
+.math-render .katex-display { margin: 0.35em 0; }
+.math-render .katex { color: currentColor; font-size: 1.16em; }
+.math-empty {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
+  border: 1px dashed var(--border); border-radius: 8px;
+  color: var(--text-faint); font-size: 13.5px;
+}
+.math-block.is-editable:hover .math-empty { color: var(--text-muted); border-color: var(--border-strong); }
+.math-source {
+  display: block; width: 100%; min-height: 56px; max-height: 40vh; resize: vertical;
+  padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border); outline: none;
+  background: color-mix(in srgb, var(--bg-sunken) 60%, var(--bg-raised)); color: var(--text);
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.55; tab-size: 2;
+}
+.math-source::placeholder { color: var(--text-faint); }
+.math-preview { padding: 4px 12px; min-height: 44px; }
+.math-preview .math-empty { border: 0; min-height: 40px; }
+.math-hint {
+  display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 10px 8px;
+  color: var(--text-faint); font-size: 11.5px;
+}
+@media (max-width: 480px) {
+  .math-hint { display: none; }
+  .math-render .katex { font-size: 1.05em; }
+}

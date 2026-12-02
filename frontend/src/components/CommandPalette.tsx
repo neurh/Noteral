@@ -4,6 +4,7 @@ import { CornerDownLeft, FileText, Search, Terminal } from "lucide-react";
 import { api } from "../lib/api";
 import { useCommands } from "../lib/commands";
 import { plainSnippet } from "../lib/format";
+import { aliasMatch } from "../lib/mentionSearch";
 import { openPageAtBlock } from "../lib/mentions";
 import { useAppStore } from "../store";
 
@@ -70,6 +71,23 @@ export function CommandPalette() {
     const seen = new Set<string>();
     const pageResults: PaletteItem[] = [];
     if (text) {
+      // A page whose alias starts with what's typed ("Q3" for "Roadmap 2026") comes first.
+      const aliasHits = pages
+        .map((page) => ({ page, match: aliasMatch(page.data, text) }))
+        .filter((entry) => entry.match && entry.match.score >= 59)
+        .sort((a, b) => b.match!.score - a.match!.score)
+        .slice(0, 5);
+      for (const { page, match } of aliasHits) {
+        seen.add(page.id);
+        pageResults.push({
+          key: `page:${page.id}`,
+          title: page.title || "Untitled",
+          subtitle: `Alias: ${match!.alias}`,
+          group: "Pages",
+          icon: "page",
+          run: () => void selectPage(page.id),
+        });
+      }
       for (const hit of hits) {
         const page = pageMap.get(hit.pageId);
         if (!page || seen.has(page.id)) continue;
@@ -84,12 +102,16 @@ export function CommandPalette() {
         });
       }
       for (const page of pages) {
-        if (seen.has(page.id) || !page.title.toLowerCase().includes(text)) continue;
+        if (seen.has(page.id)) continue;
+        // Only alias text that contains the query, like titles here; not the initials match.
+        const found = page.title.toLowerCase().includes(text) ? null : aliasMatch(page.data, text);
+        const alias = found && found.score >= 29 ? found : null;
+        if (!alias && !page.title.toLowerCase().includes(text)) continue;
         seen.add(page.id);
         pageResults.push({
           key: `page:${page.id}`,
           title: page.title || "Untitled",
-          subtitle: "Open page",
+          subtitle: alias ? `Alias: ${alias.alias}` : "Open page",
           group: "Pages",
           icon: "page",
           run: () => void selectPage(page.id),

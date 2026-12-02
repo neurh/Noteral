@@ -149,6 +149,11 @@ func renderBlock(block map[string]any, depth int, opts RenderOptions) string {
 		if desc, _ := props["description"].(string); strings.TrimSpace(desc) != "" {
 			body += "\n" + escapeInline(strings.TrimSpace(desc))
 		}
+	case "math":
+		latex, _ := props["latex"].(string)
+		if latex = strings.TrimSpace(latex); latex != "" {
+			body = "$$\n" + latex + "\n$$"
+		}
 	case "toc", "subpages":
 		// Live blocks: they list headings and child pages, which the export already has.
 	case "divider", "pageBreak":
@@ -162,6 +167,19 @@ func renderBlock(block map[string]any, depth int, opts RenderOptions) string {
 			}
 		}
 		body = pageLink(title, id, opts)
+	case "blockEmbed":
+		// A live copy of a block on another page: Markdown gets a link to that page.
+		id, _ := props["pageId"].(string)
+		if id == "" {
+			break
+		}
+		title := "Untitled page"
+		if opts.ResolvePageTitle != nil {
+			if t := opts.ResolvePageTitle(id); strings.TrimSpace(t) != "" {
+				title = t
+			}
+		}
+		body = "Embedded block from: " + pageLink(title, id, opts)
 	default:
 		body = renderInline(content, opts)
 	}
@@ -253,6 +271,15 @@ func renderInline(content any, opts RenderOptions) string {
 			if href == "" {
 				if p, ok := c["props"].(map[string]any); ok {
 					href, _ = p["href"].(string)
+				}
+			}
+			if opts.PageHref != nil {
+				if id, _, ok := PageLinkTarget(href); ok {
+					if rewritten := opts.PageHref(id); rewritten != "" {
+						href = rewritten
+					} else {
+						return renderInline(c["content"], opts)
+					}
 				}
 			}
 			return "[" + renderInline(c["content"], opts) + "](" + escapeURL(href) + ")"

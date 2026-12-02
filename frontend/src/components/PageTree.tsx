@@ -1,9 +1,13 @@
 import { KindIcon } from "./KindIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Copy, CornerLeftUp, FileText, Folder, FolderInput, FolderOpen, LayoutTemplate, MoreHorizontal, Plus, Star, Table2, Trash2, Pencil, Download, ArrowUpRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, CornerLeftUp, FileText, Folder, FolderInput, FolderOpen, LayoutTemplate, MoreHorizontal, Plus, Star, Table2, Trash2, Pencil, Download, ArrowUpRight, ArrowDownUp, ChevronLeft } from "lucide-react";
 import { isTemplate } from "../lib/templates";
+import { findJournalFolder } from "../lib/dailyNotes";
+import { PAGE_SORT_LABELS, type PageSortBy } from "../lib/pageSort";
 import type { PageMeta } from "../lib/api";
 import { api, errorMessage } from "../lib/api";
+import { PAGE_MIME, PAGES_MIME } from "../lib/editorBridge";
+import { pageHref } from "../lib/pageHref";
 import { kindOf, useAppStore } from "../store";
 import { NewItemMenu } from "./NewItemMenu";
 import { ContributedMenuItems } from "./ContributedMenuItems";
@@ -49,6 +53,7 @@ export function PageTree() {
   const createFromTemplate = useAppStore((state) => state.createFromTemplate);
   const trashPage = useAppStore((state) => state.trashPage);
   const movePage = useAppStore((state) => state.movePage);
+  const sortChildren = useAppStore((state) => state.sortChildren);
   const toggleFavorite = useAppStore((state) => state.toggleFavorite);
   const notify = useAppStore((state) => state.notify);
 
@@ -58,6 +63,8 @@ export function PageTree() {
   const [draft, setDraft] = useState("");
   // The actions menu: anchored to a row's "..." button, or to the pointer on right-click.
   const [menu, setMenu] = useState<{ pageId: string; anchor: Anchor } | null>(null);
+  // The row menu's "Sort pages inside…" step.
+  const [sortStep, setSortStep] = useState(false);
   const menuFor = menu?.pageId ?? null;
   const [newMenu, setNewMenu] = useState<{ anchor: HTMLElement; parentId: string } | null>(null);
   const [dragging, setDragging] = useState<string[] | null>(null);
@@ -69,7 +76,10 @@ export function PageTree() {
   const inputRef = useRef<HTMLInputElement>(null);
   const byId = useMemo(() => new Map(pages.map((page) => [page.id, page])), [pages]);
   const visible = useMemo(() => visibleOrder(children, expanded), [children, expanded]);
-  const closeMenu = () => setMenu(null);
+  const closeMenu = () => {
+    setMenu(null);
+    setSortStep(false);
+  };
 
   useEffect(() => {
     if (!activePageId) return;
@@ -153,6 +163,7 @@ export function PageTree() {
   function openMenu(pageId: string, anchor: Anchor) {
     // Acting on a row outside the selection means acting on that row alone.
     if (!selected.has(pageId)) clearSelection();
+    setSortStep(false);
     setMenu({ pageId, anchor });
   }
 
@@ -310,9 +321,12 @@ export function PageTree() {
             // Dragging a selected row carries the whole selection along.
             const ids = targetsFor(page.id);
             if (ids.length === 1) clearSelection();
-            event.dataTransfer.effectAllowed = "move";
-            event.dataTransfer.setData("application/x-noteral-page", page.id);
-            event.dataTransfer.setData("text/plain", page.id);
+            // "link" too: dropping into a page (or the assistant) links the pages.
+            event.dataTransfer.effectAllowed = "linkMove";
+            event.dataTransfer.setData(PAGE_MIME, page.id);
+            event.dataTransfer.setData(PAGES_MIME, JSON.stringify(ids));
+            // Somewhere else (a text field, another app) the drop is a usable link, not an opaque id.
+            event.dataTransfer.setData("text/plain", pageHref(page.id));
             setDragging(ids);
           }}
           onDragEnd={() => {
@@ -463,6 +477,29 @@ export function PageTree() {
     const kind = kindOf(page);
     const favorite = favorites.includes(page.id);
     const inDatabase = kindOf(byId.get(page.parentId) ?? page) === "database" && !!page.parentId;
+    // Databases sort their rows in their own views.
+    const canSort = kind !== "database" && !inDatabase && (children.get(page.id)?.length ?? 0) >= 2;
+    if (canSort && sortStep) {
+      // The Journal stays newest first, which is where new daily notes are put.
+      const journal = findJournalFolder(pages)?.id === page.id;
+      const options: PageSortBy[] = journal ? ["name-desc"] : ["name-asc", "name-desc", "created-desc", "edited-desc"];
+      return (
+        <div className="menu tree-menu" role="menu" aria-label={`Sort pages inside ${page.title || "Untitled"}`}>
+          <button type="button" role="menuitem" className="tree-menu-back" onClick={() => setSortStep(false)}>
+            <ChevronLeft size={14} /> Sort pages inside
+          </button>
+          <div className="menu-separator" />
+          {options.map((by) => (
+            <button key={by} type="button" role="menuitem" onClick={() => { closeMenu(); void sortChildren(page.id, by); }}>
+              {journal ? "Newest date first" : PAGE_SORT_LABELS[by]}
+            </button>
+          ))}
+          <p className="tree-menu-note">
+            {journal ? "The Journal keeps its newest note at the top, where new daily notes go." : "Sorts once. You can still drag pages afterwards."}
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="menu tree-menu" role="menu" aria-label={`Actions for ${page.title}`}>
         <button type="button" role="menuitem" onClick={() => beginRename(page)}><Pencil size={14} /> Rename</button>
@@ -483,6 +520,11 @@ export function PageTree() {
         {inDatabase ? null : (
           <button type="button" role="menuitem" onClick={() => { closeMenu(); setMoveIds([page.id]); }}><FolderInput size={14} /> Move to…</button>
         )}
+        {canSort ? (
+          <button type="button" role="menuitem" aria-haspopup="menu" onClick={() => setSortStep(true)}>
+            <ArrowDownUp size={14} /> Sort pages inside… <ChevronRight size={14} className="tree-menu-more" />
+          </button>
+        ) : null}
         <div className="menu-separator" />
         <button type="button" role="menuitem" onClick={() => void exportPage(page, "markdown")}><Download size={14} /> Export Markdown</button>
         <button type="button" role="menuitem" onClick={() => void exportPage(page, "json")}><Download size={14} /> Export JSON</button>

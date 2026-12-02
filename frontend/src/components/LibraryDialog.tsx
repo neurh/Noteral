@@ -13,6 +13,7 @@ const SEARCH_SYNTAX: [string, string][] = [
   ["a OR b", "either"],
   ["title:word", "titles only"],
   ["in:Folder", "inside a folder"],
+  ["tag:name", "pages with that #tag"],
 ];
 
 export function LibraryDialog() {

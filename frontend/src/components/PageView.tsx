@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, insertOrUpdateBlockForSlashMenu, type Block, type BlockNoteEditor } from "@blocknote/core";
 import { en as englishDictionary } from "@blocknote/core/locales";
-import { FilePanelExtension, SideMenuExtension } from "@blocknote/core/extensions";
+import { FilePanelExtension, SideMenuExtension, SyntaxHighlightingExtension } from "@blocknote/core/extensions";
 import { TextSelection } from "prosemirror-state";
 import {
   FormattingToolbarController,
@@ -13,12 +13,12 @@ import {
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
 import "@blocknote/mantine/style.css";
-import { Bookmark, Blocks, FileSymlink, FileText, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, RefreshCw, SmilePlus, Table2, X } from "lucide-react";
+import { Bookmark, Blocks, Copy, FileSymlink, FileText, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, RefreshCw, Sigma, SmilePlus, Table2, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fileToBase64 } from "../lib/base64";
 import { coverPositionOf, coverStyle, dragCoverPosition, isPositionableCover, withCoverPosition, type CoverPosition } from "../lib/covers";
 import { commandRegistry } from "../lib/commands";
-import { editorBridge, type BlockSummary, type InsertPosition } from "../lib/editorBridge";
+import { VIEW_IMAGE_EVENT, editorBridge, type BlockSummary, type InsertPosition } from "../lib/editorBridge";
 import { embedsToMarkdown, markdownToEmbedBlocks } from "../lib/markdownEmbeds";
 import { pageLinksOfDoc, statsOfDoc, type DocNode } from "../lib/docStats";
 import { liveLinks } from "../lib/liveLinks";
@@ -42,18 +42,28 @@ import { FindBar, type FindRequest } from "./FindBar";
 import { arrangeSlashItems, rankSlashItems } from "../lib/slashMenu";
 import { calloutBlockSpec } from "./CalloutBlock";
 import { tocBlockSpec } from "./TocBlock";
+import { editMathBlock, mathBlockSpec } from "./MathBlock";
 import { bookmarkBlockSpec } from "./BookmarkBlock";
 import { subpagesBlockSpec } from "./SubpagesBlock";
+import { blockEmbedSpec } from "./BlockEmbed";
+import { BlockPickerDialog } from "./BlockPickerDialog";
+import { embedsItself } from "../lib/blockEmbed";
+import { parsePageHref } from "../lib/pageHref";
+import { Clipboard } from "@wailsio/runtime";
 import { pdfBlockSpec } from "./PdfBlock";
 import { setEditorPage } from "../lib/editorPage";
 import { codeBlockSpec } from "../lib/codeLanguages";
-import { blockSelectionExtension } from "../lib/blockActions";
+import { createNoteralHighlighter } from "../lib/codeHighlighter";
+import { blockSelectionExtension, moveBlocksToPage, onMoveBlocksRequest } from "../lib/blockActions";
 import { tagAt, tagHighlightExtension } from "../lib/tagDecorations";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
-import { MentionMenu } from "./MentionMenu";
+import { MentionMenu, WikiLinkMenu } from "./MentionMenu";
 import { TagMenu } from "./TagMenu";
 import { BlockDropZone } from "./BlockDropZone";
+import { ImageViewer, collectImages, type ViewerImage } from "./ImageViewer";
+import { isPageReadOnly } from "../lib/pageProperties";
+import { isSameOpenTask, nextDueMessage, recurringCopy, taskOptionsFor } from "../lib/taskRecurrence";
 import { useBlockMarquee } from "./useBlockMarquee";
 import { EditorFormattingToolbar, EditorLinkToolbar, formattingToolbarFloating, linkToolbarFloating } from "./EditorToolbars";
 import { openPageLink } from "../browser/open";
@@ -62,15 +72,19 @@ const IconPickerDialog = lazy(() => import("./IconPickerDialog").then((module) =
 const CoverPickerDialog = lazy(() => import("./CoverPickerDialog").then((module) => ({ default: module.CoverPickerDialog })));
 const preloadIconPicker = () => { void import("./IconPickerDialog"); };
 const preloadCoverPicker = () => { void import("./CoverPickerDialog"); };
+/** A drag of more sidebar pages than this links only the first ones. */
+const MAX_DROPPED_LINKS = 50;
 
 const schema = BlockNoteSchema.create({
   blockSpecs: {
     ...defaultBlockSpecs,
-    codeBlock: codeBlockSpec(),
+    codeBlock: codeBlockSpec({ notify: (message, kind) => useAppStore.getState().notify(message, kind) }),
     callout: calloutBlockSpec(),
     toc: tocBlockSpec(),
+    math: mathBlockSpec(),
     bookmark: bookmarkBlockSpec(),
     subpages: subpagesBlockSpec(),
+    blockEmbed: blockEmbedSpec(),
     database: databaseBlockSpec(),
     custom: customBlockSpec(),
     pdf: pdfBlockSpec(),
@@ -79,6 +93,9 @@ const schema = BlockNoteSchema.create({
 });
 
 type EditorView = BlockNoteEditor["prosemirrorView"];
+
+// One highlighter for every editor; the grammars load with the first code block.
+const syntaxHighlighting = SyntaxHighlightingExtension({ createHighlighter: createNoteralHighlighter });
 
 const dictionary = {
   ...englishDictionary,
@@ -171,6 +188,19 @@ interface PageViewProps {
   active: boolean;
 }
 
+/** The clipboard's text: the desktop clipboard, or the browser's in the server build. Empty when unreadable. */
+async function readClipboardText(): Promise<string> {
+  try {
+    return (await Clipboard.Text()) ?? "";
+  } catch {
+    try {
+      return (await navigator.clipboard?.readText()) ?? "";
+    } catch {
+      return "";
+    }
+  }
+}
+
 /** Title of any page, read on demand so editors do not re-render on every save. */
 function titleOf(pageId: string): string | undefined {
   return useAppStore.getState().pages.find((item) => item.id === pageId)?.title;
@@ -187,6 +217,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const setOutline = useAppStore((state) => state.setOutline);
   const setLiveStats = useAppStore((state) => state.setLiveStats);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // "Embed block": pick a page, then one of its blocks. `near` is the block the slash menu was on.
+  const [embedPick, setEmbedPick] = useState<{ step: "page" | "block"; near?: string; pageId?: string } | null>(null);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [coverOffset, setCoverOffset] = useState<CoverPosition>(() => coverPositionOf(page.cover));
@@ -200,6 +232,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   // The slash menu's block entries, read by the Blocks sidebar tab (set below, once the items exist).
   const blockMenuRef = useRef<() => (DefaultReactSuggestionItem & { key: string })[]>(() => []);
   const [find, setFind] = useState<FindRequest | null>(null);
+  const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const statsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coverOffsetRef = useRef(coverOffset);
   const coverDragRef = useRef<{
@@ -220,6 +253,9 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const icon = parsePageIcon(page.icon) ? page.icon : "";
   const pageBackground = usePageBackground(page.id);
   const kind = page.kind;
+  // Locked from the page menu: the lock lives in the page's data and follows it
+  // live, so every pane showing the page locks at once.
+  const readOnly = useAppStore((state) => kind === "page" && isPageReadOnly(state.pages.find((item) => item.id === page.id)?.data));
   const nodeData = useAppStore((state) => (kind === "custom" ? state.pages.find((item) => item.id === page.id)?.data : undefined));
   const nodeType = useNodeType(nodeData);
   const fullCustom = kind === "custom" && (!nodeType || (nodeType.layout ?? "full") === "full");
@@ -228,6 +264,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const createItem = useAppStore((state) => state.createItem);
   const [databasePickerOpen, setDatabasePickerOpen] = useState(false);
   const databaseCursor = useRef<string | undefined>(undefined);
+  // Blocks waiting for "Move to…" to name their page (asked for from the block handle menu).
+  const [moveIds, setMoveIds] = useState<string[] | null>(null);
 
   useEffect(() => {
     // The pickers are split out of the initial bundle. Warm them once the page
@@ -260,7 +298,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       initialContent: initialContent as never,
       animations: false,
       dictionary,
-      extensions: [blockSelectionExtension, tagHighlightExtension],
+      extensions: [blockSelectionExtension, tagHighlightExtension, syntaxHighlighting],
       // Links are opened by handleEditorLinkClick (browser tab, modifiers,
       // page links); returning false only stops BlockNote's own window.open.
       links: { onClick: () => false },
@@ -275,6 +313,14 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   );
   // Blocks like Sub-pages need to know which page they sit on.
   setEditorPage(editor, page.id);
+
+  useEffect(
+    () =>
+      onMoveBlocksRequest((request) => {
+        if (request.editor === editor && request.pageId === page.id && request.ids.length) setMoveIds(request.ids);
+      }),
+    [editor, page.id],
+  );
 
   useBlockMarquee({
     scrollRef,
@@ -342,6 +388,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         // Databases and custom blocks become `<!-- database:ID -->` / `<!-- block:ID -->` lines.
         return embedsToMarkdown(chosen as never, (run) => editor.blocksToMarkdownLossy(run as never), titleOf);
       },
+      // BlockNote fills empty paragraphs with U+FFFC (for its clipboard); it prints as a box.
+      ...(kind === "page" ? { getHTML: () => editor.blocksToHTMLLossy(editor.document).replace(/\uFFFC/g, "") } : {}),
       getBlocks: () => editor.document.map((block) => summarizeBlock(block, titleOf)),
       getSelection: () => {
         const selection = editor.getSelection();
@@ -562,6 +610,32 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         editor.focus();
         item.onItemClick();
       },
+      insertPageLinks: kind !== "page" ? undefined : (pageIds: string[], target?: { blockId: string; placement: "before" | "after" }) => {
+        if (!editor.isEditable) return;
+        const known = new Set(useAppStore.getState().pages.filter((item) => !item.deletedAt).map((item) => item.id));
+        // A page dropped onto itself is skipped, as `[[` leaves the current page out.
+        const wanted = [...new Set(pageIds)].filter((id) => id !== page.id && known.has(id));
+        const ids = wanted.slice(0, MAX_DROPPED_LINKS);
+        if (!ids.length) return;
+        // One paragraph per page, so a dropped selection reads as a list of links.
+        const blocks = ids.map((pageId) => ({ type: "paragraph", content: [{ type: "pageLink", props: { pageId } }] }));
+        const sideMenu = editor.getExtension(SideMenuExtension);
+        sideMenu?.freezeMenu();
+        requestAnimationFrame(() => requestAnimationFrame(() => sideMenu?.unfreezeMenu()));
+        // A single transaction, so Ctrl+Z takes the whole drop back in one step.
+        let inserted: { id: string }[] = [];
+        if (target && editor.getBlock(target.blockId)) {
+          inserted = editor.insertBlocks(blocks as never, target.blockId, target.placement);
+        } else {
+          const cursor = editor.getTextCursorPosition().block;
+          const empty = cursor.type === "paragraph" && Array.isArray(cursor.content) && cursor.content.length === 0;
+          inserted = empty ? editor.replaceBlocks([cursor], blocks as never).insertedBlocks : editor.insertBlocks(blocks as never, cursor, "after");
+        }
+        const last = inserted[inserted.length - 1];
+        if (last) editor.setTextCursorPosition(last.id, "end");
+        editor.focus();
+        if (wanted.length > MAX_DROPPED_LINKS) useAppStore.getState().notify(`Linked the first ${MAX_DROPPED_LINKS} pages.`);
+      },
       focus: () => editor.focus(),
       focusTitle: () => {
         const input = titleInputRef.current;
@@ -570,9 +644,58 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         input.focus();
         input.select();
       },
+      openImageViewer: kind !== "page" ? undefined : (blockId?: string) => openImageViewerRef.current(blockId),
     };
     return editorBridge.register(page.id, handle);
   }, [editor, page.id, kind]);
+
+  // The page's images, full size: double-click one (a click on a locked page),
+  // the toolbar's "View full size", or the "View images" command.
+  const openImageViewerRef = useRef<(blockId?: string) => boolean>(() => false);
+  openImageViewerRef.current = (blockId?: string) => {
+    const images = collectImages(pageBodyRef.current, (id) => {
+      const caption = (editor.getBlock(id)?.props as { caption?: unknown } | undefined)?.caption;
+      return typeof caption === "string" ? caption.trim() : "";
+    });
+    if (!images.length) {
+      useAppStore.getState().notify("This page has no images to view.");
+      return false;
+    }
+    const index = blockId ? images.findIndex((image) => image.blockId === blockId) : 0;
+    setViewer({ images, index: Math.max(0, index) });
+    return true;
+  };
+  useEffect(() => {
+    const body = pageBodyRef.current;
+    if (!body || kind !== "page") return;
+    const imageBlockOf = (target: EventTarget | null) => {
+      const element = target instanceof Element ? target : null;
+      if (!element || element.closest(".bn-resize-handle, .block-embed")) return null;
+      const img = element.closest<HTMLImageElement>('[data-content-type="image"] img.bn-visual-media');
+      return img?.closest<HTMLElement>(".bn-block-outer[data-id]")?.dataset.id ?? null;
+    };
+    const open = (event: Event) => {
+      const blockId = imageBlockOf(event.target);
+      if (!blockId) return;
+      event.preventDefault();
+      openImageViewerRef.current(blockId);
+    };
+    const onClick = (event: MouseEvent) => {
+      if (readOnly && event.button === 0) open(event);
+    };
+    const onRequest = (event: Event) => {
+      const blockId = (event as CustomEvent<{ blockId?: string }>).detail?.blockId;
+      openImageViewerRef.current(blockId);
+    };
+    body.addEventListener("dblclick", open);
+    body.addEventListener("click", onClick);
+    body.addEventListener(VIEW_IMAGE_EVENT, onRequest);
+    return () => {
+      body.removeEventListener("dblclick", open);
+      body.removeEventListener("click", onClick);
+      body.removeEventListener(VIEW_IMAGE_EVENT, onRequest);
+    };
+  }, [kind, readOnly, page.id]);
 
   // Ctrl+Z / Ctrl+Shift+Z with nothing focused (after deleting a collection or
   // closing a block menu) still undoes in the page instead of doing nothing.
@@ -584,7 +707,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       if (key !== "z" && key !== "y") return;
       const target = document.activeElement;
       const idle = !target || target === document.body || !!target.closest(".bn-side-menu, [role='menu']");
-      if (!idle || editor.prosemirrorView?.isDestroyed) return;
+      if (!idle || editor.prosemirrorView?.isDestroyed || !editor.isEditable) return;
       event.preventDefault();
       if (key === "y" || event.shiftKey) editor.redo();
       else editor.undo();
@@ -599,6 +722,40 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     if (!active) return;
     return editor.onSelectionChange(() => editorBridge.selectionChanged(page.id));
   }, [editor, page.id, active]);
+
+  // Recurring tasks: ticking "Water plants every week Dec 1" adds an unticked
+  // copy due Dec 8 right below. Only the user's own ticks count (typing,
+  // clicking, the Tasks view's updateBlock), not undo/redo, paste or drop, so
+  // Ctrl+Z first removes the copy, then the tick. Unticking keeps the copy.
+  useEffect(() => {
+    if (kind !== "page" || readOnly) return;
+    return editor.onChange((_editor, { getChanges }) => {
+      if (!ready.current) return;
+      const ticked: string[] = [];
+      for (const change of getChanges()) {
+        if (change.type !== "update" || change.source.type !== "local") continue;
+        const block = change.block as { id: string; type: string; props: { checked?: boolean } };
+        const prev = change.prevBlock as { props?: { checked?: boolean } };
+        if (block.type === "checkListItem" && block.props.checked && !prev.props?.checked) ticked.push(block.id);
+      }
+      if (!ticked.length) return;
+      // After the tick's own transaction has settled.
+      queueMicrotask(() => {
+        if (editor.prosemirrorView?.isDestroyed || !editor.isEditable) return;
+        const state = useAppStore.getState();
+        const opts = taskOptionsFor(state.pages);
+        for (const id of ticked) {
+          const block = editor.getBlock(id);
+          if (!block || block.type !== "checkListItem" || !(block.props as { checked?: boolean }).checked) continue;
+          const copy = recurringCopy(block as never, opts);
+          if (!copy) continue;
+          if (isSameOpenTask(editor.getNextBlock(block), copy.block, opts)) continue;
+          editor.insertBlocks([copy.block as never], block, "after");
+          state.notify(nextDueMessage(copy.due), "success");
+        }
+      });
+    });
+  }, [editor, kind, readOnly]);
 
   useEffect(() => {
     if (active && kind === "page") {
@@ -624,6 +781,10 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   }, [active, editor, page.id, kind]);
 
   function commitTitle() {
+    if (readOnly) {
+      setTitle(page.title);
+      return;
+    }
     const clean = title.replace(/\s+/g, " ").trim() || "Untitled";
     setTitle(clean);
     if (clean !== page.title) void renamePage(page.id, clean);
@@ -903,6 +1064,18 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         },
       },
       {
+        key: "math",
+        title: "Equation",
+        subtext: "A TeX formula",
+        group: "Noteral",
+        aliases: ["math", "latex", "tex", "formula", "katex", "equation"],
+        icon: <Sigma size={18} />,
+        onItemClick: () => {
+          const block = insertOrUpdateBlockForSlashMenu(editor, { type: "math" } as never);
+          if (block?.id) editMathBlock(block.id);
+        },
+      },
+      {
         key: "pdf",
         title: "PDF",
         subtext: "Upload or embed a PDF and read it in the page",
@@ -938,6 +1111,23 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         },
       },
       {
+        key: "block_embed",
+        title: "Embed block",
+        subtext: "A live copy of a block from another page",
+        group: "Noteral",
+        aliases: ["embed", "transclude", "transclusion", "synced", "sync", "mirror", "reference", "block"],
+        icon: <Copy size={18} />,
+        onItemClick: () => {
+          const near = editor.getTextCursorPosition().block.id;
+          // A copied block link ("Copy link to block") is used straight away.
+          void readClipboardText().then((text) => {
+            const target = blockLinkIn(text);
+            if (target) insertBlockEmbed(target.pageId, target.blockId, near);
+            else setEmbedPick({ step: "page", near });
+          });
+        },
+      },
+      {
         key: "page_link",
         title: "Link to page",
         subtext: "Add a stable internal link",
@@ -966,6 +1156,32 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     arrangeSlashItems([...getDefaultReactSlashMenuItems(editor), ...customItems, ...blockTypeItems] as (DefaultReactSuggestionItem & { key?: string })[]).filter(
       (item): item is DefaultReactSuggestionItem & { key: string } => Boolean(item.key) && item.key !== "emoji",
     );
+
+  /** A link to a block on a page that can be embedded, when that is all `text` holds. */
+  function blockLinkIn(text: string): { pageId: string; blockId: string } | null {
+    const trimmed = text.trim();
+    if (!trimmed || /\s/.test(trimmed)) return null;
+    const target = parsePageHref(trimmed);
+    if (!target?.blockId) return null;
+    const source = useAppStore.getState().pages.find((item) => item.id === target.pageId);
+    if (!source || source.deletedAt || kindOf(source) !== "page") return null;
+    return { pageId: target.pageId, blockId: target.blockId };
+  }
+
+  function insertBlockEmbed(pageId: string, blockId: string, nearBlockId?: string) {
+    if (editor.prosemirrorView?.isDestroyed || !editor.isEditable) return;
+    const near = (nearBlockId && editor.getBlock(nearBlockId)) || editor.getTextCursorPosition().block;
+    const empty = near.type === "paragraph" && !inlineText(near.content, titleOf).trim();
+    if (embedsItself(page.id, empty ? near.id : undefined, pageId, blockId)) {
+      useAppStore.getState().notify("A block can't embed itself.", "error");
+      return;
+    }
+    const block = { type: "blockEmbed", props: { pageId, blockId } } as never;
+    const inserted = empty ? editor.replaceBlocks([near], [block]).insertedBlocks : editor.insertBlocks([block], near, "after");
+    const id = inserted[0]?.id;
+    const doc = editor.document;
+    if (id && doc[doc.length - 1]?.id === id) editor.insertBlocks([{ type: "paragraph" } as never], id, "after");
+  }
 
   function createDatabaseBlock(nearBlockId?: string) {
     void createItem("database", page.id, { open: false, data: serializeSchema(defaultSchema()) }).then((meta) => {
@@ -1016,7 +1232,15 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     <div className={`page-pane ${active ? "active" : ""} ${pageBackground ? "has-page-bg" : ""}`} aria-hidden={!active}>
       {pageBackground ? <PageBackdrop background={pageBackground} active={active} /> : null}
       {find && kind === "page" ? (
-        <FindBar editor={editor} request={find} scrollRef={scrollRef} onClose={() => setFind(null)} />
+        <FindBar editor={editor} request={find} scrollRef={scrollRef} onClose={() => setFind(null)} readOnly={readOnly} />
+      ) : null}
+      {viewer && active ? (
+        <ImageViewer
+          images={viewer.images}
+          index={viewer.index}
+          onIndex={(index) => setViewer((open) => (open ? { ...open, index } : open))}
+          onClose={() => setViewer(null)}
+        />
       ) : null}
       <div className="page-scroll" ref={scrollRef}>
         <div className="page-document">
@@ -1100,6 +1324,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                   onChange={(event) => setTitle(event.target.value.replace(/[\r\n]+/g, " "))}
                   onBlur={commitTitle}
                   onKeyDown={handleTitleKeyDown}
+                  readOnly={readOnly}
+                  title={readOnly ? "This page is locked. Unlock it from the page menu to rename it." : undefined}
                   aria-label={kind === "database" ? "Collection name" : kind === "folder" ? "Folder name" : "Page title"}
                   placeholder="Untitled"
                   spellCheck={false}
@@ -1133,13 +1359,14 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
               formattingToolbar={false}
               linkToolbar={false}
               sideMenu={false}
+              editable={!readOnly}
               spellCheck={spellcheck}
-              className="noteral-editor"
+              className={`noteral-editor${readOnly ? " is-read-only" : ""}`}
               onChange={onChange}
             >
-              <NoteralSideMenuController />
-              <FormattingToolbarController formattingToolbar={EditorFormattingToolbar} floatingUIOptions={formattingToolbarFloating} />
-              <LinkToolbarController linkToolbar={EditorLinkToolbar} floatingUIOptions={linkToolbarFloating} />
+              {readOnly ? null : <NoteralSideMenuController pageId={page.id} />}
+              {readOnly ? null : <FormattingToolbarController formattingToolbar={EditorFormattingToolbar} floatingUIOptions={formattingToolbarFloating} />}
+              {readOnly ? null : <LinkToolbarController linkToolbar={EditorLinkToolbar} floatingUIOptions={linkToolbarFloating} />}
               <SuggestionMenuController
                 triggerCharacter="/"
                 getItems={async (query: string) => {
@@ -1159,10 +1386,11 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                 }}
               />
               <MentionMenu editor={editor} pageId={page.id} />
+              <WikiLinkMenu editor={editor} pageId={page.id} />
               <TagMenu editor={editor} pageId={page.id} />
               <PluginSuggesters editor={editor} pageId={page.id} />
             </BlockNoteView>
-            <BlockDropZone containerRef={pageBodyRef} pageId={page.id} />
+            <BlockDropZone containerRef={pageBodyRef} pageId={page.id} readOnly={readOnly} />
             <div className="page-below" aria-hidden="true" />
             </div>
             ) : null}
@@ -1210,6 +1438,35 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         create={{ label: "New collection", hint: "An empty table, stored in this page", icon: <Table2 size={14} />, onCreate: () => createDatabaseBlock(databaseCursor.current) }}
         onClose={() => setDatabasePickerOpen(false)}
         onPick={(databaseId) => linkDatabaseBlock(databaseId, databaseCursor.current)}
+      /> : null}
+      {moveIds ? <PagePickerDialog
+        open
+        title={moveIds.length === 1 ? "Move block to page" : `Move ${moveIds.length} blocks to page`}
+        subtitle={moveIds.length === 1 ? "It goes to the end of the page you pick." : "They go to the end of the page you pick."}
+        placeholder="Find a page…"
+        emptyText="No pages match."
+        filter={(item) => kindOf(item) === "page" && item.id !== page.id && !item.deletedAt}
+        onClose={() => setMoveIds(null)}
+        onPick={(targetId) => {
+          const state = useAppStore.getState();
+          void moveBlocksToPage(editor, moveIds, targetId, { append: state.appendBlocksToPage, notify: state.notify });
+        }}
+      /> : null}
+      {embedPick?.step === "page" ? <PagePickerDialog
+        open
+        title="Embed a block"
+        subtitle="Pick the page the block is on. The embed stays in sync with it."
+        placeholder="Find a page…"
+        emptyText="No pages match."
+        filter={(item) => kindOf(item) === "page" && !item.deletedAt}
+        onClose={() => setEmbedPick((current) => (current?.step === "page" ? null : current))}
+        onPick={(pageId) => setEmbedPick((current) => ({ step: "block", near: current?.near, pageId }))}
+      /> : null}
+      {embedPick?.step === "block" && embedPick.pageId ? <BlockPickerDialog
+        pageId={embedPick.pageId}
+        excludeBlockId={embedPick.pageId === page.id ? embedPick.near : undefined}
+        onClose={() => setEmbedPick(null)}
+        onPick={(blockId) => insertBlockEmbed(embedPick.pageId!, blockId, embedPick.near)}
       /> : null}
       {pickerOpen ? <PagePickerDialog
         open={pickerOpen}

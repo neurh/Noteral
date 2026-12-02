@@ -14,10 +14,14 @@ type searchTerm struct {
 	orNext bool   // joined to the next term by OR
 }
 
-// searchQuery is a parsed query: terms plus folder scopes (in:Folder).
+// searchQuery is a parsed query: terms plus folder scopes (in:Folder) and
+// tags (tag:name or #name; -tag:name leaves pages with that tag out). Tags are
+// lowercased, without the #, and do not count toward maxSearchTerms.
 type searchQuery struct {
 	terms   []searchTerm
 	folders []string
+	tags    []string
+	notTags []string
 }
 
 const maxSearchTerms = 12
@@ -30,6 +34,9 @@ const maxSearchTerms = 12
 //	a OR b          either one
 //	title:word      the title must contain it (also title:"a b")
 //	in:Folder       only pages inside that folder or page (also in:"Two words")
+//	tag:name, #name pages carrying that #tag (inline or as a Tags property);
+//	                a parent tag also matches its nested tags (tag:a finds #a/b)
+//	-tag:name       leave out pages carrying that tag
 //
 // Anything it does not understand is searched as plain words, so a stray
 // quote or colon never makes search fail.
@@ -50,7 +57,7 @@ func parseSearchQuery(query string) searchQuery {
 			i++
 		}
 		prefix := ""
-		for _, p := range []string{"title:", "in:"} {
+		for _, p := range []string{"title:", "in:", "tag:"} {
 			if hasPrefixFold(runes[i:], p) && i+len(p) < len(runes) && !unicode.IsSpace(runes[i+len(p)]) {
 				prefix = p
 				i += len([]rune(p))
@@ -85,6 +92,21 @@ func parseSearchQuery(query string) searchQuery {
 			}
 			continue
 		}
+		if prefix == "tag:" || (!quoted && prefix == "" && strings.HasPrefix(raw, "#")) {
+			if tag, ok := searchTag(raw); ok {
+				if negate {
+					q.notTags = append(q.notTags, tag)
+				} else {
+					q.tags = append(q.tags, tag)
+				}
+				continue
+			}
+			if prefix == "tag:" {
+				// tag:"two words" and the like name no tag: ignore them.
+				continue
+			}
+			// "#" alone or "#123": search the words as typed.
+		}
 		if !quoted && prefix == "" && !negate && raw == "OR" {
 			if n := len(q.terms); n > 0 && !q.terms[n-1].negate {
 				q.terms[n-1].orNext = true
@@ -116,6 +138,25 @@ func parseSearchQuery(query string) searchQuery {
 		}
 	}
 	return q
+}
+
+// searchTag normalizes a tag as typed in a query (#Work/, Work) to the form
+// tags are compared in, and reports whether it is a valid tag name under the
+// same rules findTags reads tags with.
+func searchTag(raw string) (string, bool) {
+	runes := []rune(strings.TrimPrefix(raw, "#"))
+	for len(runes) > 0 && (runes[len(runes)-1] == '-' || runes[len(runes)-1] == '/') {
+		runes = runes[:len(runes)-1]
+	}
+	if len(runes) == 0 || len(runes) > tagRuneCap || !tagStart(runes[0]) || !hasLetter(runes) {
+		return "", false
+	}
+	for _, r := range runes {
+		if !tagRune(r) {
+			return "", false
+		}
+	}
+	return strings.ToLower(string(runes)), true
 }
 
 func hasPrefixFold(runes []rune, prefix string) bool {

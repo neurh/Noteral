@@ -46,7 +46,7 @@ const RESERVED = new Set(
   [
     // App
     "mod+k", "mod+p", "mod+n", "mod+t", "mod+w", "mod+s", "mod+b", "mod+f", "mod+h", "mod+\\", "mod+shift+\\",
-    "mod+,", "mod+shift+p", "mod+shift+t", "mod+shift+n", "mod+shift+f",
+    "mod+,", "mod+shift+p", "mod+shift+t", "mod+shift+n", "mod+shift+f", "mod+shift+d", "mod+shift+a",
     // Editing
     "mod+z", "mod+y", "mod+shift+z", "mod+a", "mod+c", "mod+v", "mod+x", "mod+shift+v",
     "mod+i", "mod+u", "mod+e", "mod+shift+s", "mod+shift+x", "mod+shift+h", "mod+shift+e",
@@ -156,4 +156,29 @@ function eventKey(event: Pick<KeyboardEvent, "key" | "code">): string {
 export function matchesShortcut(shortcut: Shortcut, event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
   const mod = event.ctrlKey || event.metaKey;
   return mod === shortcut.mod && event.altKey === shortcut.alt && event.shiftKey === shortcut.shift && eventKey(event) === shortcut.key;
+}
+
+const MODIFIER_KEYS = new Set(["control", "shift", "alt", "meta", "altgraph", "os", "capslock", "fn", "hyper", "super", "numlock", "scrolllock"]);
+
+/**
+ * The shortcut a key press makes, for recording one: null for a press of only
+ * modifiers or of a key a shortcut cannot use. Letters, digits and punctuation
+ * come from the physical key, so Shift+1 is "Shift+1", not "!".
+ */
+export function shortcutFromEvent(event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): Shortcut | null {
+  const raw = (event.key ?? "").toLowerCase();
+  if (!raw || MODIFIER_KEYS.has(raw) || raw === "dead" || raw === "unidentified") return null;
+  const key = eventKey(event);
+  let name = "";
+  if (/^[a-z0-9]$/.test(key) || PUNCTUATION.has(key) || isFunctionKey(key) || key === " ") name = key;
+  else if (NAMED_KEYS[key]) name = NAMED_KEYS[key];
+  if (!name) return null;
+  return { mod: event.ctrlKey || event.metaKey, alt: event.altKey, shift: event.shiftKey, key: name };
+}
+
+/** The shortcut written the way settings store it and `parseShortcut` reads it: "Mod+Alt+K". */
+export function shortcutText(shortcut: Shortcut): string {
+  const names: Record<string, string> = { " ": "Space", arrowup: "ArrowUp", arrowdown: "ArrowDown", arrowleft: "ArrowLeft", arrowright: "ArrowRight", pageup: "PageUp", pagedown: "PageDown" };
+  const key = names[shortcut.key] ?? (shortcut.key.length === 1 ? shortcut.key.toUpperCase() : shortcut.key[0].toUpperCase() + shortcut.key.slice(1));
+  return [shortcut.mod && "Mod", shortcut.alt && "Alt", shortcut.shift && "Shift", key].filter(Boolean).join("+");
 }

@@ -169,6 +169,13 @@ describe("prepareNote + finishBlocks", () => {
     const blocks = finishBlocks(markdownToBlocks(`![pic](${placeholderUrl("file", 0)})`), { pageId: () => undefined, asset: () => undefined });
     expect(blocks).toEqual([]);
   });
+
+  it("turns display math into equation blocks and keeps comments as text", () => {
+    const blocks = finishBlocks(markdownToBlocks("Before\n\n$$\ne^{i\\pi} + 1 = 0\n$$\n\n<!-- database:db_1 -->"), { pageId: () => undefined, asset: () => undefined });
+    expect(blocks.map((block) => block.type)).toEqual(["paragraph", "math", "paragraph"]);
+    expect(blocks[1].props).toEqual({ latex: "e^{i\\pi} + 1 = 0" });
+    expect(typeof blocks[1].id).toBe("string");
+  });
 });
 
 describe("runImport", () => {

@@ -30,6 +30,7 @@ import {
   ExternalLink,
   Languages,
   Lightbulb,
+  Maximize2,
   Link2,
   Mail,
   MessageCircleQuestion,
@@ -49,6 +50,8 @@ import type { Mention } from "../assistant/mentions";
 import type { AssistantMode } from "../assistant/types";
 import { Favicon } from "../browser/WebTabIcon";
 import { openPageLink } from "../browser/open";
+import { VIEW_IMAGE_EVENT } from "../lib/editorBridge";
+import { parsePageHref } from "../lib/pageHref";
 import { useAppStore } from "../store";
 import { PageIcon } from "./PageIcon";
 
@@ -118,6 +121,7 @@ export function EditorFormattingToolbar() {
     <FormattingToolbar>
       {pick("blockTypeSelect")}
       {items.filter((item) => CONTEXT_ITEMS.has(String(item.key)))}
+      <ViewImageButton />
       <Separator />
       <BasicTextStyleButton key="bold" basicTextStyle="bold" />
       <BasicTextStyleButton key="italic" basicTextStyle="italic" />
@@ -131,6 +135,30 @@ export function EditorFormattingToolbar() {
       <Separator />
       <AskAssistantMenu />
     </FormattingToolbar>
+  );
+}
+
+/** "View full size" for a selected image: opens the page's image viewer at it. */
+function ViewImageButton() {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor<any, any, any>();
+  const blockId = useEditorState({
+    editor,
+    selector: ({ editor: live }) => {
+      const blocks = live ? selectedBlocks(live as AnyEditor) : [];
+      const block = blocks.length === 1 ? blocks[0] : null;
+      return block?.type === "image" && (block.props as { url?: string }).url ? block.id : null;
+    },
+  });
+  if (!blockId) return null;
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      mainTooltip="View full size"
+      label="View full size"
+      icon={<Maximize2 size={16} />}
+      onClick={() => editor.domElement?.dispatchEvent(new CustomEvent(VIEW_IMAGE_EVENT, { bubbles: true, detail: { blockId } }))}
+    />
   );
 }
 
@@ -284,8 +312,8 @@ export interface LinkTarget {
 
 /** How a link reads in the toolbar. */
 export function describeLink(url: string, pageTitle?: (id: string) => string | undefined): LinkTarget {
-  const page = /^noteral:\/\/page\/([\w-]+)/i.exec(url);
-  if (page) return { kind: "page", primary: pageTitle?.(page[1]) ?? "Missing page", secondary: "Page in this workspace", pageId: page[1] };
+  const page = parsePageHref(url);
+  if (page) return { kind: "page", primary: pageTitle?.(page.pageId) ?? "Missing page", secondary: page.blockId ? "Block in this workspace" : "Page in this workspace", pageId: page.pageId };
   if (/^mailto:/i.test(url)) return { kind: "mail", primary: decodeURIComponent(url.replace(/^mailto:/i, "").split("?")[0]), secondary: "Email" };
   try {
     const parsed = new URL(url);

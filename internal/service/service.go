@@ -189,6 +189,12 @@ func (s *AppService) MovePage(workspaceID, pageID, newParentID, beforeID string)
 	return s.store.MovePage(workspaceID, pageID, newParentID, beforeID)
 }
 
+// ReorderChildren puts a parent's children ("" for the top level) in the given order.
+// Unknown ids are ignored and children left out keep their order after the rest.
+func (s *AppService) ReorderChildren(workspaceID, parentID string, orderedIDs []string) ([]store.PageMeta, error) {
+	return s.store.ReorderChildren(workspaceID, parentID, orderedIDs)
+}
+
 func (s *AppService) SavePage(workspaceID, pageID, docJSON string, expectedRevision int64) (store.SaveResult, error) {
 	return s.store.SavePage(workspaceID, pageID, docJSON, expectedRevision)
 }
@@ -262,6 +268,18 @@ func (s *AppService) ListTags(workspaceID string) ([]store.TagInfo, error) {
 // the new name when that tag already exists. Each changed page gets a version.
 func (s *AppService) RenameTag(workspaceID, from, to string) (store.TagRenameResult, error) {
 	return s.store.RenameTag(workspaceID, from, to)
+}
+
+// PreviewReplace lists the pages where find occurs, with counts and snippets,
+// for the find and replace dialog.
+func (s *AppService) PreviewReplace(workspaceID, find string, matchCase bool) ([]store.ReplacePreview, error) {
+	return s.store.PreviewReplace(workspaceID, find, matchCase)
+}
+
+// ReplaceInPages replaces find with replacement on the listed pages, in one
+// transaction. Each changed page gets a version first.
+func (s *AppService) ReplaceInPages(workspaceID, find, replacement string, matchCase bool, pageIDs []string) (store.ReplaceResult, error) {
+	return s.store.ReplaceInPages(workspaceID, find, replacement, matchCase, pageIDs)
 }
 
 // GetLinkGraph returns every page-to-page link in the workspace, for the
@@ -417,6 +435,35 @@ func (s *AppService) ExportPageMarkdown(workspaceID, pageID string) (ExportResul
 		return ExportResult{}, err
 	}
 	return ExportResult{Path: path}, nil
+}
+
+// SaveTextFile asks where to save `content` (UTF-8 text the renderer built,
+// such as a CSV export) and writes it. `pattern` is a filter like "*.csv"; its
+// extension is added when the chosen name lacks it. A cancelled dialog returns
+// an empty path.
+func (s *AppService) SaveTextFile(title, filename, filterName, pattern, content string) (ExportResult, error) {
+	path, err := s.saveDialog(title, filename, filterName, pattern)
+	if err != nil || path == "" {
+		return ExportResult{Path: path}, err
+	}
+	path = withPatternExt(path, pattern)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return ExportResult{}, err
+	}
+	return ExportResult{Path: path}, nil
+}
+
+// withPatternExt adds the extension of a "*.ext" filter pattern to path when
+// path does not already end with it (case-insensitively).
+func withPatternExt(path, pattern string) string {
+	ext := strings.TrimPrefix(strings.TrimSpace(pattern), "*")
+	if !strings.HasPrefix(ext, ".") || strings.ContainsAny(ext, "*?;/\\ ") {
+		return path
+	}
+	if strings.HasSuffix(strings.ToLower(path), strings.ToLower(ext)) {
+		return path
+	}
+	return path + ext
 }
 
 func (s *AppService) saveDialog(title, filename, filterName, pattern string) (string, error) {

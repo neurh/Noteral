@@ -13,6 +13,18 @@ export function Toasts() {
             {toast.kind === "error" ? <AlertCircle size={16} /> : toast.kind === "success" ? <CheckCircle2 size={16} /> : <Info size={16} />}
           </span>
           <span>{toast.message}</span>
+          {toast.action ? (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                dismiss(toast.id);
+                toast.action?.run();
+              }}
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
           <button type="button" className="icon-button tiny" aria-label="Dismiss notification" title="Dismiss notification" onClick={() => dismiss(toast.id)}>
             <X size={13} />
           </button>

@@ -733,26 +733,84 @@ func (s *Store) MovePage(workspaceID, pageID, newParentID, beforeID string) ([]P
 }
 
 func renumberSiblings(tx *sql.Tx, parentID string) error {
-	rows, err := tx.Query(`SELECT id FROM pages WHERE parent_id=? AND deleted_at IS NULL ORDER BY position,title COLLATE NOCASE`, parentID)
+	ids, err := childIDs(tx, parentID)
 	if err != nil {
 		return err
 	}
+	return setPositions(tx, ids)
+}
+
+// childIDs lists a parent's non-deleted children in their sidebar order.
+func childIDs(tx *sql.Tx, parentID string) ([]string, error) {
+	rows, err := tx.Query(`SELECT id FROM pages WHERE parent_id=? AND deleted_at IS NULL ORDER BY position,title COLLATE NOCASE`, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	return ids, rows.Err()
+}
+
+// setPositions numbers ids 1024, 2048, … in the order given. It leaves updated_at alone:
+// reordering is not an edit.
+func setPositions(tx *sql.Tx, ids []string) error {
 	for i, id := range ids {
 		if _, err := tx.Exec(`UPDATE pages SET position=? WHERE id=?`, float64(i+1)*1024, id); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// ReorderChildren puts a parent's children (parentID "" for the top level) in the order
+// given. Ids that are not current children of that parent are ignored, and children left
+// out keep their relative order after the ones given, so a stale list from the UI can
+// never drop or move a page into another folder. The tree is returned.
+func (s *Store) ReorderChildren(workspaceID, parentID string, orderedIDs []string) ([]PageMeta, error) {
+	ws, err := s.workspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := ws.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	current, err := childIDs(tx, parentID)
+	if err != nil {
+		return nil, err
+	}
+	isChild := make(map[string]bool, len(current))
+	for _, id := range current {
+		isChild[id] = true
+	}
+	placed := make(map[string]bool, len(current))
+	next := make([]string, 0, len(current))
+	for _, id := range orderedIDs {
+		if isChild[id] && !placed[id] {
+			placed[id] = true
+			next = append(next, id)
+		}
+	}
+	for _, id := range current {
+		if !placed[id] {
+			next = append(next, id)
+		}
+	}
+	if err := setPositions(tx, next); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return listPages(ws.DB)
 }
 
 // ToggleFavorite returns the new favorite state.

@@ -3,12 +3,16 @@
  * menu (components/MentionMenu.tsx) stays a thin layer over BlockNote.
  */
 
+import { pageAliases } from "./pageProperties";
+
 export interface MentionPage {
   id: string;
   parentId?: string;
   title: string;
   kind?: string;
   updatedAt?: string;
+  /** Page data JSON; its "aliases" property gives other names to match. */
+  data?: string;
 }
 
 /** How well `title` matches `query`: 0 = no match, higher is better. */
@@ -32,8 +36,27 @@ export function titleScore(title: string, query: string): number {
 }
 
 /**
+ * The page's best-matching alias for `query`, scored one below the same match
+ * on a title so a page with that title wins a tie. Null when none match.
+ */
+export function aliasMatch(data: string | undefined, query: string): { alias: string; score: number } | null {
+  if (!query.trim()) return null;
+  let best: { alias: string; score: number } | null = null;
+  for (const alias of pageAliases(data)) {
+    const score = titleScore(alias, query) - 1;
+    if (score > 0 && (!best || score > best.score)) best = { alias, score };
+  }
+  return best;
+}
+
+/** A page's match on its title or any of its aliases. */
+export function pageScore(page: MentionPage, query: string): number {
+  return Math.max(titleScore(page.title, query), aliasMatch(page.data, query)?.score ?? 0);
+}
+
+/**
  * The pages to offer for `query`: recently visited first when nothing is typed,
- * best title match otherwise. Folders and the current page are left out; rows of
+ * best title (or alias) match otherwise. Folders and the current page are left out; rows of
  * a collection only show once something is typed.
  */
 export function rankMentionPages<T extends MentionPage>(pages: readonly T[], recentIds: readonly string[], query: string, currentId: string, limit = 8): T[] {
@@ -48,11 +71,25 @@ export function rankMentionPages<T extends MentionPage>(pages: readonly T[], rec
     return [...recent, ...rest].slice(0, limit);
   }
   return candidates
-    .map((page) => ({ page, score: titleScore(page.title, q) + (recentIds.includes(page.id) ? 5 : 0) }))
+    .map((page) => ({ page, score: pageScore(page, q) + (recentIds.includes(page.id) ? 5 : 0) }))
     .filter((entry) => entry.score > 5)
     .sort((a, b) => b.score - a.score || (a.page.title || "").localeCompare(b.page.title || ""))
     .slice(0, limit)
     .map((entry) => entry.page);
+}
+
+/**
+ * The page name inside an Obsidian-style "[[" link as it is being typed: the
+ * closing "]]" is dropped, and an alias ("|…") or a heading ref ("#…") is cut
+ * off, so "[[Roadmap#Q3|plan]]" searches for "Roadmap".
+ */
+export function wikiLinkQuery(raw: string): string {
+  let text = raw.replace(/\]+$/, "");
+  for (const mark of ["|", "#"]) {
+    const at = text.indexOf(mark);
+    if (at >= 0) text = text.slice(0, at);
+  }
+  return text.trim();
 }
 
 export interface MentionDate {

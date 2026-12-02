@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PageTasks } from "./api";
 import { formatMentionDate } from "./mentionSearch";
-import { dueBucket, dueDescription, dueLabel, overdueCount, splitByDue, taskDueDate } from "./taskDates";
+import { dueBucket, dueDescription, dueLabel, findTaskDate, overdueCount, splitByDue, taskDueDate } from "./taskDates";
 
 const today = new Date(2026, 10, 30, 15, 0); // Mon Nov 30 2026
 
@@ -26,6 +26,35 @@ describe("taskDueDate", () => {
   it("takes the first date written", () => {
     expect(taskDueDate("Move 2026-12-09 meeting to Dec 4, 2026")).toBe("2026-12-09");
     expect(taskDueDate("Due Dec 4, 2026 (was 2026-12-09)")).toBe("2026-12-04");
+  });
+});
+
+describe("findTaskDate", () => {
+  it("gives where an ISO date starts and ends", () => {
+    const text = "Send invoice 2026-12-03 to Sam";
+    expect(findTaskDate(text)).toEqual({ start: 13, end: 23, date: "2026-12-03" });
+    expect(findTaskDate("2026-12-03")).toEqual({ start: 0, end: 10, date: "2026-12-03" });
+    expect(findTaskDate("no date")).toBeNull();
+    expect(findTaskDate("Review 2026-02-30")).toBeNull();
+  });
+
+  it("gives the span of a written date in en-US and en-GB", () => {
+    const us = "Call Dec 3, 2026, 14:05 about rent";
+    const usHit = findTaskDate(us, "en-US");
+    expect(usHit?.date).toBe("2026-12-03");
+    expect(us.slice(usHit!.start, usHit!.end)).toBe("Dec 3, 2026");
+    const gb = "Call 3 Dec 2026 about rent";
+    const gbHit = findTaskDate(gb, "en-GB");
+    expect(gbHit?.date).toBe("2026-12-03");
+    expect(gb.slice(gbHit!.start, gbHit!.end)).toBe("3 Dec 2026");
+  });
+
+  it("picks the first date, as taskDueDate does", () => {
+    const text = "Dec 5, 2026 or 2026-12-01";
+    const hit = findTaskDate(text, "en-US");
+    expect(hit?.date).toBe("2026-12-05");
+    expect(hit?.start).toBe(0);
+    expect(taskDueDate(text, "en-US")).toBe(hit?.date);
   });
 });
 

@@ -51,6 +51,12 @@ export interface AppSettings {
     "spellcheck": boolean;
     "reduceMotion": boolean;
     "showStats": boolean;
+
+    /**
+     * Shortcuts maps a command id to the key the user bound to it, such as
+     * "app.tasks": "mod+alt+t".
+     */
+    "shortcuts": { [_ in string]?: string } | null;
 }
 
 /**
@@ -375,6 +381,40 @@ export interface PageVersionDocument {
      * history view can show what changed since this version.
      */
     "currentMarkdown": string;
+}
+
+/**
+ * ReplacePreview is one page that a find and replace would change.
+ */
+export interface ReplacePreview {
+    "pageId": string;
+    "title": string;
+    "kind": string;
+
+    /**
+     * Count is how many places would be replaced on the page.
+     */
+    "count": number;
+
+    /**
+     * Snippets show up to three of those places with the text around them.
+     */
+    "snippets": MentionSnippet[] | null;
+}
+
+/**
+ * ReplaceResult says what ReplaceInPages changed.
+ */
+export interface ReplaceResult {
+    /**
+     * Pages are the ids of the pages that changed.
+     */
+    "pages": string[] | null;
+
+    /**
+     * Places is how many matches were replaced in all.
+     */
+    "places": number;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Database, GripVertical, Lock, Pencil, Plus, Search, SlidersHorizontal, Smile, Table2, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Database, Download, GripVertical, Lock, Pencil, Plus, Search, SlidersHorizontal, Smile, Table2, Trash2, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { kindOf, useAppStore } from "../../store";
@@ -13,6 +13,7 @@ import {
   newView,
   parseSchema,
   propertyById,
+  rowsOf,
   seedValuesForView,
   serializeSchema,
   uid,
@@ -24,6 +25,9 @@ import {
   type RowValues,
   type ViewType,
 } from "../../lib/database";
+import { api, errorMessage } from "../../lib/api";
+import { csvFileName, toCSV } from "../../lib/databaseCsv";
+import { withFormulas } from "../../lib/databaseFormulas";
 import { adaptViewTo, moveItem, refsOf, reorderViews, resolveEntries, type ViewRef } from "../../lib/databaseRefs";
 import { openRowIn } from "../../lib/rowPeek";
 import { PageIcon } from "../PageIcon";
@@ -434,6 +438,27 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   const current = view;
   const tabViews = entries.map((item) => (item.view.id === current.id ? current : item.view));
   const sourceOf = (id: string) => entries.find((item) => item.view.id === id)?.source ?? source;
+
+  // Saves a view as CSV: its visible columns and the rows it shows. The open
+  // view keeps its search; another view is exported as configured.
+  async function exportCsv(target: View) {
+    const state = useAppStore.getState();
+    const from = sourceOf(target.id);
+    let data = { schema, rows: base.rows };
+    if (from !== source) {
+      const raw = state.pages.find((page) => page.id === from);
+      data = withFormulas(rowsOf(state.pages, from), parseSchema(raw?.data));
+    }
+    const exported = data.schema.views.find((item) => item.id === target.id) ?? target;
+    const rows = applyView(data.rows, data.schema, exported, target.id === current.id ? search : "");
+    const title = state.pages.find((page) => page.id === from)?.title ?? "";
+    try {
+      const result = await api.saveTextFile("Export view as CSV", csvFileName(title, exported.name), "CSV", "*.csv", toCSV(rows, data.schema, exported));
+      if (result?.path) state.notify(`Exported ${rows.length} ${rows.length === 1 ? "row" : "rows"} to ${result.path}`, "success");
+    } catch (error) {
+      state.notify(errorMessage(error), "error");
+    }
+  }
   // Blocks can mix sources; the database's own page cannot.
   const canLink = !!onRefsChange;
 
@@ -787,6 +812,17 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
               }}
             >
               <Copy size={14} /> Duplicate view
+            </button>
+            <button
+              type="button"
+              className="db-menu-item"
+              onClick={() => {
+                const target = viewMenu.view;
+                setViewMenu(null);
+                void exportCsv(target);
+              }}
+            >
+              <Download size={14} /> Export view as CSV…
             </button>
             {entries.length > 1 ? (
               <button

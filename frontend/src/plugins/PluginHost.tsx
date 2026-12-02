@@ -51,11 +51,14 @@ export function PluginHost() {
     return () => pluginRuntime.dispose();
   }, []);
 
-  // Key bindings of plugin commands. Capture phase, so a binding wins over the
-  // editor; the app's and the editor's own keys are reserved (lib/shortcuts.ts).
+  // Key bindings of commands: plugin manifest keys and the keys the user bound
+  // in Settings. Capture phase, so a binding wins over the editor; the app's
+  // and the editor's own keys are reserved (lib/shortcuts.ts).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      // Settings is recording a new shortcut: the press is not a command.
+      if ((event.target as Element | null)?.closest?.("[data-shortcut-capture]")) return;
       const command = commandRegistry.forKeyEvent(event);
       if (!command) return;
       event.preventDefault();

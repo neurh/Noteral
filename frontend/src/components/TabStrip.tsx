@@ -25,6 +25,8 @@ import {
   writeTabDrag,
 } from "../lib/dragTab";
 import { paneList, type PaneNode } from "../lib/panes";
+import { hasReopenable } from "../lib/closedTabs";
+import { pageHref } from "../lib/pageHref";
 import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, kindOf, useAppStore } from "../store";
 import { useBrowserStore } from "../browser/store";
 import { WebTabIcon } from "../browser/WebTabIcon";
@@ -168,6 +170,14 @@ export function TabStrip({ pane }: TabStripProps) {
           } satisfies PopupMenuItem]
         : []),
       { id: "new-tab", label: "New tab", icon: "plus", hint: "Ctrl+T", run: () => openHomeTab(undefined, pane.id) },
+      {
+        id: "reopen-tab",
+        label: "Reopen closed tab",
+        icon: "rotate-ccw",
+        hint: "Ctrl+Shift+T",
+        disabled: !hasReopenable(state.closedTabs, state.pages, new Set(paneList(state.layout).flatMap((item) => item.tabs))),
+        run: () => void useAppStore.getState().reopenClosedTab(),
+      },
       { id: "new-browser-tab", label: "New browser tab", icon: "globe", run: () => void useBrowserStore.getState().open("", { paneId: pane.id }) },
     ];
     if (isWebTab(tabId)) {
@@ -196,7 +206,7 @@ export function TabStrip({ pane }: TabStripProps) {
           },
         },
         { id: "duplicate", label: "Duplicate", icon: "copy", run: () => void state.duplicatePage(page.id, { open: true }) },
-        { id: "copy-link", label: "Copy link", icon: "link", run: () => void navigator.clipboard?.writeText(`noteral://page/${page.id}`) },
+        { id: "copy-link", label: "Copy link", icon: "link", run: () => void navigator.clipboard?.writeText(pageHref(page.id)) },
         { id: "copy-title", label: "Copy title", icon: "type", run: () => void navigator.clipboard?.writeText(page.title || "Untitled") },
         { id: "reveal", label: "Reveal in sidebar", icon: "folder-tree", run: () => revealInTree(page.id) },
       );
@@ -204,7 +214,7 @@ export function TabStrip({ pane }: TabStripProps) {
     const contributed = contributedMenuEntries({ menu: "tabItem", tabKey: tabId, ...(page ? { pageId: page.id, kind: page.kind ?? "page" } : {}) });
     if (contributed.length) items.push({ type: "separator" }, ...contributed);
     if (page) items.push({ type: "separator" }, { id: "trash", label: "Move to trash", icon: "trash-2", danger: true, run: () => void state.trashPage(page.id) });
-    void popups.contextMenu(event, items, { width: 230 });
+    void popups.contextMenu(event, items, { width: 250 });
   };
 
   const titleFor = useCallback(

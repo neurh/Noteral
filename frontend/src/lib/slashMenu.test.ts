@@ -38,11 +38,15 @@ describe("arrangeSlashItems", () => {
       { key: "paragraph", title: "Paragraph", group: "Basic blocks" },
       { title: "Kanban card", group: "Custom blocks" },
       { key: "database", title: "Database", group: "Noteral" },
+      { key: "math", title: "Equation", group: "Noteral" },
+      { key: "code_block", title: "Code Block", group: "Advanced" },
     ]);
     expect(arranged.map((item) => `${item.group}:${item.title}`)).toEqual([
       "Basic blocks:Paragraph",
       "Basic blocks:Callout",
       "Insert:Database",
+      "Insert:Code Block",
+      "Insert:Equation",
       "Media:Image",
       "More headings:Heading 4",
       "Plugins:Focus",

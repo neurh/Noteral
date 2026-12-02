@@ -173,3 +173,54 @@ func TestLinkMentionRewritesOneOccurrence(t *testing.T) {
 		t.Fatalf("missing block err = %v", err)
 	}
 }
+
+func TestPageAliasesFromData(t *testing.T) {
+	data := `{"properties":[{"id":"p1","name":"Aliases","type":"multiSelect","options":[{"id":"o1","name":"Q3 plan"},{"id":"o2","name":"Plan"}]},{"id":"p2","name":"alias","type":"text"},{"id":"p3","name":"Tags","type":"multiSelect","options":[{"id":"o3","name":"work"}]}],"values":{"p1":["o1","o2","gone"],"p2":"Road map, RM\nPlan B","p3":["o3"]}}`
+	got := pageAliases(data)
+	want := []string{"Q3 plan", "Plan", "Road map", "RM", "Plan B"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("aliases = %q, want %q", got, want)
+	}
+	if pageAliases("") != nil || pageAliases("not json") != nil {
+		t.Fatal("empty or broken data has no aliases")
+	}
+	// Trimmed, deduped case-insensitively, short names dropped, longest first.
+	needles := mentionNeedles("Roadmap", `{"properties":[{"id":"a","name":"aliases","type":"text"}],"values":{"a":"roadmap, RM, Q3 Roadmap,  Plan "}}`)
+	var names []string
+	for _, n := range needles {
+		names = append(names, string(n))
+	}
+	if strings.Join(names, "|") != "Q3 Roadmap|Roadmap|Plan" {
+		t.Fatalf("needles = %q", names)
+	}
+}
+
+func TestPageMentionsFindAliases(t *testing.T) {
+	st, _ := openTestStore(t)
+	target := newTitledPage(t, st, "Roadmap 2026")
+	if _, err := st.SetPageData("ws_default", target, `{"properties":[{"id":"a","name":"aliases","type":"multiSelect","options":[{"id":"o1","name":"Q3 plan"}]}],"values":{"a":["o1"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	source := newTitledPage(t, st, "Notes")
+	save(t, st, source, inlineDoc(
+		[]any{txt("We agreed on the q3 plan today.")},
+		[]any{txt("See Roadmap 2026 for dates.")},
+	))
+	got, err := st.GetPageMentions("ws_default", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Unlinked) != 1 || got.Unlinked[0].Count != 2 || got.Unlinked[0].Snippets[0].Match != "q3 plan" {
+		t.Fatalf("unlinked = %+v", got.Unlinked)
+	}
+	if _, err := st.LinkMention("ws_default", source, "ma", target); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := st.OpenPage("ws_default", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(doc.DocJSON, `"text":"We agreed on the "`) || !strings.Contains(doc.DocJSON, `"pageId":"`+target+`"`) {
+		t.Fatalf("doc = %s", doc.DocJSON)
+	}
+}

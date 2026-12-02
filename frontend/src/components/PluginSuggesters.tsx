@@ -16,6 +16,8 @@ import type { SuggestContext, SuggestItem } from "../sdk-host/types";
 const ANSWER_TIMEOUT = 3000;
 export const MENTION_TRIGGER = "@";
 export const TAG_TRIGGER = "#";
+/** Obsidian-style page links; Noteral's own menu is MentionMenu.WikiLinkMenu. */
+export const WIKI_TRIGGER = "[[";
 
 function clip(value: unknown, max: number): string {
   return typeof value === "string" ? value.slice(0, max) : "";
@@ -100,8 +102,11 @@ export async function itemsFor(editor: BlockNoteEditor<any, any, any>, pageId: s
 
 export function PluginSuggesters({ editor, pageId }: { editor: BlockNoteEditor<any, any, any>; pageId: string }) {
   const suggesters = useSyncExternalStore(pluginExtensions.subscribe, pluginExtensions.getSuggesters);
-  // "@" and "#" items join the built-in mention menu (MentionMenu) and tag menu (TagMenu) instead of opening a second menu.
-  const triggers = Array.from(new Set(suggesters.map((item) => item.trigger))).filter((trigger) => trigger !== MENTION_TRIGGER && trigger !== TAG_TRIGGER);
+  // "@", "#" and "[[" items join the built-in mention menu (MentionMenu), tag menu (TagMenu) and page-link menu
+  // (WikiLinkMenu) instead of opening a second menu.
+  const triggers = Array.from(new Set(suggesters.map((item) => item.trigger))).filter(
+    (trigger) => trigger !== MENTION_TRIGGER && trigger !== TAG_TRIGGER && trigger !== WIKI_TRIGGER,
+  );
   return (
     <>
       {triggers.map((trigger) => (

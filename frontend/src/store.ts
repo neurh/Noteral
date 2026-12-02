@@ -3,10 +3,17 @@ import { api, errorMessage, list } from "./lib/api";
 import type { AppSettings, BackupPageRestore, Bootstrap, Info, PageDocument, PageMeta, Workspace, WorkspaceSnapshot } from "./lib/api";
 import { editorBridge, type OutlineItem } from "./lib/editorBridge";
 import { sameOutline } from "./lib/docStats";
+import { popReopenable, pushClosed, type ClosedTab } from "./lib/closedTabs";
+import { appendBlocksToDoc } from "./lib/blockActions";
+import { captureBlocks } from "./lib/quickCapture";
+import { setTaskDuesInDoc } from "./lib/taskDue";
+import { completeRecurringInDoc, nextDueMessage, taskOptionsFor } from "./lib/taskRecurrence";
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
 import { TEMPLATES_FOLDER_TITLE, dailyNoteTemplate, fillTemplateDoc, findTemplatesFolder, isTemplate, templatePageTitle, templateValues } from "./lib/templates";
+import { isPageReadOnly, withPageReadOnly } from "./lib/pageProperties";
+import { sameOrder, siblingsInOrder, sortedSiblingIds, type PageSortBy } from "./lib/pageSort";
 import { JOURNAL_FOLDER_TITLE, addDays, adjacentDailyNote, dailyNoteInsertBefore, dailyNoteTitle, findDailyNote, findJournalFolder, isDailyNote } from "./lib/dailyNotes";
 import {
   addTab as addTabToPane,
@@ -33,7 +40,7 @@ import {
 } from "./lib/panes";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
-export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | "backup-pages" | null;
+export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | "backup-pages" | "replace" | "capture" | null;
 /** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
@@ -81,6 +88,13 @@ export interface Toast {
   id: number;
   message: string;
   kind: "info" | "success" | "error";
+  /** One optional button, such as "Undo". */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 export const defaultSettings: AppSettings = {
@@ -99,6 +113,7 @@ export const defaultSettings: AppSettings = {
   spellcheck: true,
   reduceMotion: false,
   showStats: true,
+  shortcuts: {},
 };
 
 function clamp(value: number, min: number, max: number, fallback: number): number {
@@ -136,6 +151,8 @@ interface AppState {
   layout: LayoutNode;
   focusedPaneId: string;
   maximizedPaneId: string;
+  /** Distraction-free writing: only the focused pane's page shows. Never saved, so a restart brings the chrome back. */
+  focusMode: boolean;
   trash: PageMeta[];
   activeTabId: string;
   activePageId: string;
@@ -191,6 +208,7 @@ interface AppState {
   dropTabInPane: (tabId: string, targetPaneId: string, zone: PaneDropZone) => void;
   splitPane: (paneId: string, side: SplitSide) => void;
   toggleMaximize: (paneId: string) => void;
+  toggleFocusMode: (on?: boolean) => void;
   closePane: (paneId: string) => void;
   resizeSplit: (splitId: string, index: number, delta: number) => void;
   resetSplit: (splitId: string) => void;
@@ -203,6 +221,16 @@ interface AppState {
   openDailyNote: (offsetDays?: number) => Promise<void>;
   /** Open (creating if needed) the daily note for a calendar day. */
   openDailyNoteFor: (day: Date) => Promise<void>;
+  /**
+   * The daily note for `day`, creating it (and the Journal folder) if needed. Opens it when
+   * `open` is true. Null when there is no workspace or creation failed (notified).
+   */
+  ensureDailyNote: (day: Date, open: boolean) => Promise<PageMeta | null>;
+  /**
+   * Appends `text` to the end of today's daily note without opening it (each line a paragraph,
+   * or a checklist item for `[ ]` lines or when `asTask`). False on failure (notified).
+   */
+  captureToDailyNote: (text: string, asTask: boolean) => Promise<boolean>;
   /** From the daily note in front, open the nearest earlier (-1) or later (+1) existing one. */
   stepDailyNote: (direction: -1 | 1) => Promise<void>;
   /**
@@ -215,6 +243,25 @@ interface AppState {
   ) => Promise<PageMeta | null>;
   /** Copy a page (and its sub-pages) into the Templates folder, creating the folder if needed. */
   saveAsTemplate: (pageId: string) => Promise<void>;
+  /**
+   * New sub-page of `sourcePageId` holding `blocksJson` (a BlockNote block array), not opened.
+   * The caller removes the blocks from the source page once this resolves. Null on failure (notified).
+   */
+  extractBlocksToPage: (sourcePageId: string, blocksJson: string, title: string) => Promise<PageMeta | null>;
+  /**
+   * Adds `blocksJson` (a BlockNote block array) to the end of an existing page, saving its
+   * open editor first and reloading it after. The caller removes the blocks from their
+   * source once this resolves. Null on failure (notified), with the target unchanged.
+   */
+  appendBlocksToPage: (targetPageId: string, blocksJson: string) => Promise<PageMeta | null>;
+  /**
+   * Sets (YYYY-MM-DD) or clears (null) the due date written in checklist items of one page,
+   * in one save. An open editor is saved first and reloaded after. False when nothing was
+   * saved (problems and errors are notified).
+   */
+  setTaskDue: (pageId: string, edits: { blockId: string; due: string | null }[]) => Promise<boolean>;
+  /** Ticks a recurring task on a page that is not open, adding its next copy below it. */
+  completeRecurringTask: (pageId: string, blockId: string) => Promise<boolean>;
   /** Creates a page, folder or database. Pages and databases open in a tab unless `open` is false. */
   createItem: (
     kind: ItemKind,
@@ -225,7 +272,13 @@ interface AppState {
   createItems: (kind: ItemKind, parentId: string, items: { title?: string; data?: string }[]) => Promise<PageMeta[]>;
   /** Replaces a page's structured data (database schema or row values). Optimistic. */
   setPageData: (pageId: string, data: string) => Promise<void>;
+  /** Locks a page against editing in the app (or unlocks it). Unsaved edits are saved first. */
+  setPageReadOnly: (pageId: string, readOnly: boolean) => Promise<void>;
   closeTab: (pageId: string) => Promise<void>;
+  /** Recently closed page tabs, newest last (memory only, this workspace). */
+  closedTabs: ClosedTab[];
+  /** Reopens the most recently closed page tab that still exists (Ctrl/⌘+Shift+T). */
+  reopenClosedTab: () => Promise<void>;
   renamePage: (pageId: string, title: string) => Promise<void>;
   setPageAppearance: (pageId: string, icon: string, cover: string) => Promise<void>;
   trashPage: (pageId: string, options?: { quiet?: boolean }) => Promise<void>;
@@ -234,6 +287,12 @@ interface AppState {
   emptyTrash: () => Promise<void>;
   duplicatePage: (pageId: string, options?: { open?: boolean }) => Promise<void>;
   movePage: (pageId: string, newParentId: string, beforeId: string) => Promise<void>;
+  /** Sorts a parent's children ("" = top level) once; drag-and-drop still works after. */
+  sortChildren: (parentId: string, by: PageSortBy) => Promise<void>;
+  /** Puts back the order from before the last sort. */
+  undoSortChildren: () => Promise<void>;
+  /** The order before the last sort, for undo. */
+  lastSort: { workspaceId: string; parentId: string; previousIds: string[] } | null;
   toggleFavorite: (pageId: string) => Promise<void>;
   /** Records an edit. Cheap on purpose: it runs on every keystroke. */
   markDirty: (pageId: string) => void;
@@ -262,7 +321,7 @@ interface AppState {
   restoreBackupPage: (backupId: string, sourceWorkspaceId: string, pageId: string) => Promise<BackupPageRestore | null>;
   loadPlugins: () => Promise<void>;
   bumpPlugins: () => void;
-  notify: (message: string, kind?: Toast["kind"]) => void;
+  notify: (message: string, kind?: Toast["kind"], action?: ToastAction) => void;
   dismissToast: (id: number) => void;
 }
 
@@ -276,8 +335,14 @@ const editVersions = new Map<string, number>();
 const savedVersions = new Map<string, number>();
 const pageLoads = new Map<string, Promise<LoadedDocument | null>>();
 let toastSequence = 0;
-/** One daily-note open at a time, so a double press never creates the day twice. */
-let dailyNoteInFlight: Promise<void> | null = null;
+
+/** The server's tree, keeping structured-data writes still in flight (they win over the server's copy). */
+function mergeTree(server: PageMeta[], local: readonly PageMeta[]): PageMeta[] {
+  const byId = new Map(local.map((page) => [page.id, page]));
+  return server.map((page) => (dataQueues.has(page.id) ? { ...page, data: byId.get(page.id)?.data ?? page.data } : page));
+}
+/** One find-or-create per daily note title, so a double press (or a capture racing an open) never creates the day twice. */
+const dailyNoteInFlight = new Map<string, Promise<PageMeta | null>>();
 const HOME_TAB_PREFIX = "home:";
 let homeTabSequence = 0;
 
@@ -603,6 +668,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   layout: createPane(),
   focusedPaneId: "",
   maximizedPaneId: "",
+  focusMode: false,
   trash: [],
   activeTabId: "",
   activePageId: "",
@@ -613,6 +679,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   resolvedTheme: "light",
   outline: [],
   backlinks: [],
+  closedTabs: [],
   liveWordCount: 0,
   liveBlockCount: 0,
   leftTab: "tree",
@@ -625,6 +692,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   plugins: [],
   pluginRevision: 0,
   toasts: [],
+  lastSort: null,
   busy: false,
 
   bootstrapApp: async () => {
@@ -679,6 +747,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         workspace: snapshot.workspace,
         workspaces,
+        closedTabs: [],
         pages: normalized.pages,
         favorites: normalized.favorites,
         recent: normalized.recent,
@@ -689,6 +758,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         layout: normalized.layout,
         focusedPaneId: normalized.focusedPaneId,
         maximizedPaneId: normalized.maximizedPaneId,
+        focusMode: false,
         trash: normalized.trash,
         activeTabId: normalized.activeTabId,
         activePageId: normalized.active,
@@ -739,6 +809,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       savedVersions.clear();
       const normalized = normalizeSnapshot(snapshot);
       set({
+        closedTabs: [],
         pages: normalized.pages,
         favorites: normalized.favorites,
         recent: normalized.recent,
@@ -1046,32 +1117,61 @@ export const useAppStore = create<AppState>((set, get) => ({
   openDailyNote: (offsetDays = 0) => get().openDailyNoteFor(addDays(new Date(), offsetDays)),
 
   openDailyNoteFor: async (day) => {
-    if (dailyNoteInFlight) return dailyNoteInFlight;
-    const run = async () => {
-      if (!get().workspace) return;
-      const title = dailyNoteTitle(day);
+    await get().ensureDailyNote(day, true);
+  },
+
+  ensureDailyNote: async (day, open) => {
+    const title = dailyNoteTitle(day);
+    const pending = dailyNoteInFlight.get(title);
+    if (pending) {
+      const page = await pending;
+      if (page && open) await get().selectPage(page.id);
+      return page;
+    }
+    const run = async (): Promise<PageMeta | null> => {
+      if (!get().workspace) return null;
       let folder = findJournalFolder(get().pages);
       if (folder) {
         const existing = findDailyNote(get().pages, folder.id, title);
         if (existing) {
-          await get().selectPage(existing.id);
-          return;
+          if (open) await get().selectPage(existing.id);
+          return existing;
         }
       } else {
         folder = (await get().createItem("folder", "", { title: JOURNAL_FOLDER_TITLE, open: false })) ?? undefined;
-        if (!folder) return;
+        if (!folder) return null;
       }
       const before = dailyNoteInsertBefore(get().pages, folder.id, title);
       const template = dailyNoteTemplate(get().pages);
       const created = template
-        ? await get().createFromTemplate(template.id, { parentId: folder.id, title, day })
-        : await get().createItem("page", folder.id, { title });
+        ? await get().createFromTemplate(template.id, { parentId: folder.id, title, day, open })
+        : await get().createItem("page", folder.id, { title, open });
       if (created && before) await get().movePage(created.id, folder.id, before);
+      return created ? (get().pages.find((page) => page.id === created.id) ?? created) : null;
     };
-    dailyNoteInFlight = run().finally(() => {
-      dailyNoteInFlight = null;
+    const promise = run().finally(() => {
+      dailyNoteInFlight.delete(title);
     });
-    return dailyNoteInFlight;
+    dailyNoteInFlight.set(title, promise);
+    return promise;
+  },
+
+  captureToDailyNote: async (text, asTask) => {
+    if (!get().workspace) return false;
+    const blocks = captureBlocks(text, asTask);
+    if (blocks.length === 0) return false;
+    // The day is taken at submit time, so a capture typed across midnight lands in the new day.
+    const note = await get().ensureDailyNote(new Date(), false);
+    if (!note) return false;
+    const current = get().pages.find((page) => page.id === note.id) ?? note;
+    if (isPageReadOnly(current.data)) {
+      get().notify(`“${current.title}” is locked. Unlock it to add to it.`, "error");
+      return false;
+    }
+    const updated = await get().appendBlocksToPage(note.id, JSON.stringify(blocks));
+    if (!updated) return false;
+    get().notify(`Added to ${current.title}`, "success");
+    return true;
   },
 
   createFromTemplate: async (templateId, options = {}) => {
@@ -1104,6 +1204,111 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (error) {
       get().notify(errorMessage(error), "error");
       return null;
+    }
+  },
+
+  extractBlocksToPage: async (sourcePageId, blocksJson, title) => {
+    const workspaceId = get().workspace?.id;
+    if (!workspaceId || !get().pages.some((page) => page.id === sourcePageId)) return null;
+    try {
+      const created = await get().createItem("page", sourcePageId, { title, open: false });
+      if (!created) return null;
+      if (blocksJson && blocksJson !== "[]") {
+        const revision = get().documents[created.id]?.revision ?? 1;
+        const result = await api.savePage(workspaceId, created.id, blocksJson, revision).catch(async (error) => {
+          // Don't leave an empty page behind when its blocks could not be written.
+          await get().trashPage(created.id, { quiet: true }).catch(() => undefined);
+          throw error;
+        });
+        set((state) => {
+          const doc = state.documents[created.id];
+          if (!doc) return {};
+          const next = { ...doc, docJson: blocksJson, revision: result.revision, updatedAt: result.updatedAt, wordCount: result.wordCount, blockCount: result.blockCount };
+          return { documents: { ...state.documents, [created.id]: next } };
+        });
+      }
+      return get().pages.find((page) => page.id === created.id) ?? created;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return null;
+    }
+  },
+
+  appendBlocksToPage: async (targetPageId, blocksJson) => {
+    const workspaceId = get().workspace?.id;
+    const target = get().pages.find((page) => page.id === targetPageId);
+    if (!workspaceId || !target || target.kind !== "page" || target.deletedAt) {
+      get().notify("That page can't take blocks.", "error");
+      return null;
+    }
+    try {
+      if (get().documents[targetPageId] && !(await get().saveNow(targetPageId))) return null;
+      const doc = await api.openPage(workspaceId, targetPageId);
+      const result = await api.savePage(workspaceId, targetPageId, appendBlocksToDoc(doc.docJson, blocksJson), doc.revision);
+      if (get().workspace?.id !== workspaceId) return null;
+      set((state) => ({ pages: state.pages.map((page) => (page.id === targetPageId ? { ...page, updatedAt: result.updatedAt } : page)) }));
+      if (get().documents[targetPageId]) await get().reloadPage(targetPageId);
+      return get().pages.find((page) => page.id === targetPageId) ?? target;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return null;
+    }
+  },
+
+  setTaskDue: async (pageId, edits) => {
+    const workspaceId = get().workspace?.id;
+    const page = get().pages.find((item) => item.id === pageId);
+    if (!workspaceId || !page || page.deletedAt || edits.length === 0) return false;
+    if (isPageReadOnly(page.data)) {
+      get().notify(`“${page.title || "Untitled"}” is locked. Unlock it to change its tasks.`, "error");
+      return false;
+    }
+    try {
+      if (get().documents[pageId] && !(await get().saveNow(pageId))) return false;
+      const doc = await api.openPage(workspaceId, pageId);
+      const pages = get().pages;
+      const titles = new Map(pages.filter((item) => !item.deletedAt).map((item) => [item.id, item.title]));
+      const journal = findJournalFolder(pages);
+      const result = setTaskDuesInDoc(doc.docJson, edits, {
+        titleOf: (id) => titles.get(id),
+        dailyNoteFor: (iso) => (journal ? findDailyNote(pages, journal.id, iso)?.id : undefined),
+      });
+      if (result.problem) get().notify(result.problem, "error");
+      if (!result.changed) return false;
+      const saved = await api.savePage(workspaceId, pageId, result.docJson, doc.revision);
+      if (get().workspace?.id !== workspaceId) return false;
+      set((state) => ({ pages: state.pages.map((item) => (item.id === pageId ? { ...item, updatedAt: saved.updatedAt } : item)) }));
+      if (get().documents[pageId]) await get().reloadPage(pageId);
+      return true;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return false;
+    }
+  },
+
+  completeRecurringTask: async (pageId, blockId) => {
+    const workspaceId = get().workspace?.id;
+    const page = get().pages.find((item) => item.id === pageId);
+    if (!workspaceId || !page || page.deletedAt) return false;
+    if (isPageReadOnly(page.data)) {
+      get().notify(`“${page.title || "Untitled"}” is locked. Unlock it to change its tasks.`, "error");
+      return false;
+    }
+    try {
+      if (get().documents[pageId] && !(await get().saveNow(pageId))) return false;
+      const doc = await api.openPage(workspaceId, pageId);
+      const result = completeRecurringInDoc(doc.docJson, blockId, taskOptionsFor(get().pages));
+      if (result.problem) get().notify(result.problem, "error");
+      if (!result.changed) return false;
+      const saved = await api.savePage(workspaceId, pageId, result.docJson, doc.revision);
+      if (get().workspace?.id !== workspaceId) return false;
+      set((state) => ({ pages: state.pages.map((item) => (item.id === pageId ? { ...item, updatedAt: saved.updatedAt } : item)) }));
+      if (get().documents[pageId]) await get().reloadPage(pageId);
+      if (result.nextDue) get().notify(nextDueMessage(result.nextDue), "success");
+      return true;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return false;
     }
   },
 
@@ -1256,6 +1461,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (dataQueues.get(pageId) === queued) dataQueues.delete(pageId);
   },
 
+  setPageReadOnly: async (pageId, readOnly) => {
+    const page = get().pages.find((item) => item.id === pageId);
+    if (!page || page.kind !== "page" || isPageReadOnly(page.data) === readOnly) return;
+    // What is typed before the lock is kept, not lost when the editor stops taking edits.
+    if (readOnly && get().documents[pageId]) await get().saveNow(pageId);
+    const current = get().pages.find((item) => item.id === pageId);
+    if (!current) return;
+    await get().setPageData(pageId, withPageReadOnly(current.data, readOnly));
+  },
+
   closeTab: async (tabId) => {
     const initialPane = paneOfTab(get().layout, tabId);
     if (!initialPane) return;
@@ -1269,6 +1484,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const state = get();
     const pane = paneOfTab(state.layout, tabId);
     if (!pane) return;
+    if (!isVirtualTab(tabId) && state.pages.some((page) => page.id === tabId)) {
+      set((current) => ({ closedTabs: pushClosed(current.closedTabs, { pageId: tabId, paneId: pane.id }) }));
+    }
     const panes = paneList(state.layout);
     const paneIndex = panes.findIndex((item) => item.id === pane.id);
     const isLastPane = panes.length === 1;
@@ -1322,6 +1540,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().refreshBacklinks();
     }
     scheduleTabs(get);
+  },
+
+  reopenClosedTab: async () => {
+    const state = get();
+    const open = new Set(paneList(state.layout).flatMap((pane) => pane.tabs));
+    const { entry, rest } = popReopenable(state.closedTabs, state.pages, open);
+    set({ closedTabs: rest });
+    if (!entry) {
+      state.notify("No closed tabs to reopen.", "info");
+      return;
+    }
+    if (entry.paneId !== state.focusedPaneId && findPane(state.layout, entry.paneId)) get().focusPane(entry.paneId);
+    await get().selectPage(entry.pageId);
   },
 
   renamePage: async (pageId, title) => {
@@ -1482,13 +1713,44 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const pages = await api.movePage(workspaceId, pageId, newParentId, beforeId);
       if (get().workspace?.id !== workspaceId) return;
-      set((state) => {
-        // Structured-data writes still in flight win over the server's copy.
-        const local = new Map(state.pages.map((page) => [page.id, page]));
-        return {
-          pages: list(pages).map((page) => (dataQueues.has(page.id) ? { ...page, data: local.get(page.id)?.data ?? page.data } : page)),
-        };
-      });
+      set((state) => ({ pages: mergeTree(list(pages), state.pages) }));
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+    }
+  },
+
+  sortChildren: async (parentId, by) => {
+    const workspaceId = get().workspace?.id;
+    if (!workspaceId) return;
+    const before = siblingsInOrder(get().pages, parentId).map((page) => page.id);
+    const ordered = sortedSiblingIds(get().pages, parentId, by);
+    if (ordered.length < 2) return;
+    if (sameOrder(before, ordered)) {
+      get().notify("Already in that order.");
+      return;
+    }
+    try {
+      const pages = await api.reorderChildren(workspaceId, parentId, ordered);
+      if (get().workspace?.id !== workspaceId) return;
+      set((state) => ({ pages: mergeTree(list(pages), state.pages), lastSort: { workspaceId, parentId, previousIds: before } }));
+      get().notify(`Sorted ${ordered.length} pages.`, "success", { label: "Undo", run: () => void get().undoSortChildren() });
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+    }
+  },
+
+  undoSortChildren: async () => {
+    const last = get().lastSort;
+    const workspaceId = get().workspace?.id;
+    if (!last || last.workspaceId !== workspaceId) {
+      get().notify("There is no page sort to undo.");
+      return;
+    }
+    try {
+      const pages = await api.reorderChildren(workspaceId, last.parentId, last.previousIds);
+      if (get().workspace?.id !== workspaceId) return;
+      set((state) => ({ pages: mergeTree(list(pages), state.pages), lastSort: null }));
+      get().notify("Put the pages back in their earlier order.");
     } catch (error) {
       get().notify(errorMessage(error), "error");
     }
@@ -1562,6 +1824,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       maximizedPaneId: current.maximizedPaneId === paneId ? "" : paneId,
     }));
     scheduleTabs(get);
+  },
+
+  toggleFocusMode: (on) => {
+    set((current) => ({ focusMode: on ?? !current.focusMode }));
   },
 
   closePane: (paneId) => {
@@ -1860,10 +2126,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   bumpPlugins: () => set({ pluginRevision: get().pluginRevision + 1 }),
 
-  notify: (message, kind = "info") => {
+  notify: (message, kind = "info", action) => {
     const id = ++toastSequence;
-    set((state) => ({ toasts: [...state.toasts, { id, message, kind }].slice(-4) }));
-    setTimeout(() => get().dismissToast(id), 4600);
+    set((state) => ({ toasts: [...state.toasts, { id, message, kind, ...(action ? { action } : {}) }].slice(-4) }));
+    // A toast with a button stays longer, so there is time to press it.
+    setTimeout(() => get().dismissToast(id), action ? 9000 : 4600);
   },
 
   dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),

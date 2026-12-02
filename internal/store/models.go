@@ -164,6 +164,9 @@ type AppSettings struct {
 	Spellcheck    bool    `json:"spellcheck"`
 	ReduceMotion  bool    `json:"reduceMotion"`
 	ShowStats     bool    `json:"showStats"`
+	// Shortcuts maps a command id to the key the user bound to it, such as
+	// "app.tasks": "mod+alt+t".
+	Shortcuts map[string]string `json:"shortcuts"`
 }
 
 // DefaultAppSettings returns the initial visual layout.
@@ -184,6 +187,7 @@ func DefaultAppSettings() AppSettings {
 		Spellcheck:    true,
 		ReduceMotion:  false,
 		ShowStats:     true,
+		Shortcuts:     map[string]string{},
 	}
 }
 

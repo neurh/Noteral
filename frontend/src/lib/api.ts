@@ -36,6 +36,8 @@ import type {
   TaskItem,
   PageVersion,
   PageVersionDocument,
+  ReplacePreview,
+  ReplaceResult,
   SaveResult,
   SearchHit,
   Workspace,
@@ -61,7 +63,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupPage, BackupPageDocument, BackupPageRestore, RestoredBackupPage, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, BackupPage, BackupPageDocument, BackupPageRestore, RestoredBackupPage, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, ReplacePreview, ReplaceResult, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -90,6 +92,8 @@ export const api = {
   duplicatePage: (workspaceId: string, pageId: string) => AppService.DuplicatePage(workspaceId, pageId),
   movePage: (workspaceId: string, pageId: string, newParentId: string, beforeId: string) =>
     AppService.MovePage(workspaceId, pageId, newParentId, beforeId),
+  /** Puts a parent's children ("" = top level) in the given order; returns the whole tree. */
+  reorderChildren: (workspaceId: string, parentId: string, orderedIds: string[]) => AppService.ReorderChildren(workspaceId, parentId, orderedIds),
   savePage: (workspaceId: string, pageId: string, docJson: string, expectedRevision: number) =>
     AppService.SavePage(workspaceId, pageId, docJson, expectedRevision),
   listPageVersions: (workspaceId: string, pageId: string) => AppService.ListPageVersions(workspaceId, pageId),
@@ -122,6 +126,9 @@ export const api = {
   listTasks: (workspaceId: string) => AppService.ListTasks(workspaceId),
   listTags: (workspaceId: string) => AppService.ListTags(workspaceId),
   renameTag: (workspaceId: string, from: string, to: string) => AppService.RenameTag(workspaceId, from, to),
+  previewReplace: (workspaceId: string, find: string, matchCase: boolean) => AppService.PreviewReplace(workspaceId, find, matchCase),
+  replaceInPages: (workspaceId: string, find: string, replacement: string, matchCase: boolean, pageIds: string[]) =>
+    AppService.ReplaceInPages(workspaceId, find, replacement, matchCase, pageIds),
   setTaskChecked: (workspaceId: string, pageId: string, blockId: string, checked: boolean) =>
     AppService.SetTaskChecked(workspaceId, pageId, blockId, checked),
   getLinkGraph: (workspaceId: string) => AppService.GetLinkGraph(workspaceId),
@@ -133,6 +140,11 @@ export const api = {
     AppService.ImportAsset(workspaceId, pageId, imagesOnly),
   exportJson: (workspaceId: string, pageId: string) => AppService.ExportPageJSON(workspaceId, pageId),
   exportMarkdown: (workspaceId: string, pageId: string) => AppService.ExportPageMarkdown(workspaceId, pageId),
+  /** Saves the page as one HTML file; `bodyHtml` is the editor body (EditorHandle.getHTML). */
+  exportHtml: (workspaceId: string, pageId: string, bodyHtml: string) => AppService.ExportPageHTML(workspaceId, pageId, bodyHtml),
+  /** Asks where to save `content` and writes it; a cancelled dialog gives an empty path. */
+  saveTextFile: (title: string, filename: string, filterName: string, pattern: string, content: string) =>
+    AppService.SaveTextFile(title, filename, filterName, pattern, content),
   getSettings: () => AppService.GetSettings(),
   saveSettings: (settings: AppSettings) => AppService.SaveSettings(settings),
   getDataDir: () => AppService.GetDataDir(),

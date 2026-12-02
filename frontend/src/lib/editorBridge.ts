@@ -55,6 +55,8 @@ export interface EditorHandle {
   getJSON: () => string;
   /** Whole document (or the given blocks) as Markdown. Lossy for custom blocks. */
   getMarkdown?: (blockIds?: string[]) => string;
+  /** Whole document as HTML for a standalone export (BlockNote's external HTML). Pages only. */
+  getHTML?: () => string;
   getBlocks?: () => BlockSummary[];
   getSelection?: () => EditorSelection;
   /** One block, with its children, parent and neighbours. */
@@ -94,6 +96,10 @@ export interface EditorHandle {
   blockMenu?: () => BlockMenuEntry[];
   /** Insert a block-menu entry at the cursor, or next to `target` (a drop). */
   insertMenuBlock?: (key: string, target?: { blockId: string; placement: "before" | "after" }) => void;
+  /** Insert one paragraph with a link chip per page, next to `target` (a drop) or the cursor. */
+  /** Opens the full-size image viewer at blockId's image (else the first). False when the page has none. */
+  openImageViewer?: (blockId?: string) => boolean;
+  insertPageLinks?: (pageIds: string[], target?: { blockId: string; placement: "before" | "after" }) => void;
 }
 
 export interface BlockMenuEntry {
@@ -107,6 +113,13 @@ export interface BlockMenuEntry {
 
 /** dataTransfer type for a block dragged from the Blocks tab; the value is the entry key. */
 export const BLOCK_MENU_MIME = "application/x-noteral-block";
+/** dataTransfer type for a page dragged from the page tree; the value is the page id. */
+/** Dispatched (bubbling) from inside a page body to open its image viewer; detail: { blockId }. */
+export const VIEW_IMAGE_EVENT = "noteral:view-image";
+
+export const PAGE_MIME = "application/x-noteral-page";
+/** dataTransfer type for a page tree drag; the value is a JSON array of every dragged page id, in tree order. */
+export const PAGES_MIME = "application/x-noteral-pages";
 
 const handles = new Map<string, EditorHandle>();
 const selectionListeners = new Set<(pageId: string) => void>();

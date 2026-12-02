@@ -27,13 +27,20 @@ const EDGE_ZONE = 0.32;
 export function Panes() {
   const layout = useAppStore((state) => state.layout);
   const maximizedPaneId = useAppStore((state) => state.maximizedPaneId);
+  const focusMode = useAppStore((state) => state.focusMode);
+  const focusedPaneId = useAppStore((state) => state.focusedPaneId);
+  // Focus mode shows the focused pane alone without touching the saved
+  // maximized pane, so leaving it restores the split exactly as it was.
+  const soloId = maximizedPaneId || (focusMode ? focusedPaneId : "");
 
-  if (maximizedPaneId) {
-    const pane = paneList(layout).find((item) => item.id === maximizedPaneId);
+  if (soloId) {
+    const pane = paneList(layout).find((item) => item.id === soloId);
     if (pane) {
+      // Same key as in the tree, so a lone pane keeps its editor (cursor,
+      // undo history) when focus mode turns on or off.
       return (
         <div className="panes-root">
-          <PaneView pane={pane} />
+          <PaneView key={pane.id} pane={pane} />
         </div>
       );
     }

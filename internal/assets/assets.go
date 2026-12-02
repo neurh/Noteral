@@ -202,6 +202,10 @@ func validWorkspaceID(id string) bool {
 	return true
 }
 
+// ContentType is the media type for a file extension such as ".png" (any
+// case), or "" when it is unknown.
+func ContentType(ext string) string { return contentType(strings.ToLower(ext)) }
+
 func contentType(ext string) string {
 	switch ext {
 	case ".png":

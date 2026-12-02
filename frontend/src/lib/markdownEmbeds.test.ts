@@ -49,6 +49,45 @@ describe("markdownEmbeds", () => {
     expect(databaseMarkerIds(markdown)).toEqual(["db_1", "db_2"]);
   });
 
+  it("writes an equation block as display math", () => {
+    const blocks: EmbedBlock[] = [para("Area"), { id: "m1", type: "math", props: { latex: "\\int_0^1 x^2\\,dx" } }, para("Done")];
+    expect(embedsToMarkdown(blocks, toMd, titleOf)).toBe("Area\n\n$$\n\\int_0^1 x^2\\,dx\n$$\n\nDone");
+  });
+
+  it("reads display math back into equation blocks", () => {
+    const blocks = markdownToEmbedBlocks("Area\n$$\n\\int_0^1 x^2\\,dx\n\\quad + 1\n$$\nDone", parse);
+    expect(blocks.map((block) => block.type)).toEqual(["paragraph", "math", "paragraph"]);
+    expect(blocks[1].props).toEqual({ latex: "\\int_0^1 x^2\\,dx\n\\quad + 1" });
+    expect(blocks[0].content).toEqual([{ type: "text", text: "Area" }]);
+  });
+
+  it("reads display math written on one line", () => {
+    const blocks = markdownToEmbedBlocks("$$ E = mc^2 $$\n\nAfter", parse, { newId: () => "new" });
+    expect(blocks[0]).toEqual({ id: "new", type: "math", props: { latex: "E = mc^2" }, children: [] });
+    expect(blocks[1].type).toBe("paragraph");
+  });
+
+  it("leaves $$ inside fenced code alone", () => {
+    const markdown = "```tex\n$$\nx^2\n$$\n```";
+    const blocks = markdownToEmbedBlocks(markdown, parse);
+    expect(blocks.map((block) => block.type)).toEqual(["paragraph"]);
+    expect((blocks[0].content as { text: string }[])[0].text).toBe(markdown);
+  });
+
+  it("keeps an unclosed $$ as text", () => {
+    const blocks = markdownToEmbedBlocks("Costs $$\n\n$$\nnot closed\n\nstill text", parse);
+    expect(blocks.every((block) => block.type === "paragraph")).toBe(true);
+    expect(blocks.map((block) => (block.content as { text: string }[])[0].text)).toEqual(["Costs $$", "$$\nnot closed", "still text"]);
+  });
+
+  it("round-trips an equation through markdownDoc", () => {
+    const doc = JSON.stringify([{ id: "m1", type: "math", props: { latex: "a^2 + b^2 = c^2" }, children: [] }]);
+    const markdown = docJsonToMarkdown(doc);
+    expect(markdown).toContain("$$\na^2 + b^2 = c^2\n$$");
+    const back = JSON.parse(markdownToDocJson(markdown, doc)) as EmbedBlock[];
+    expect(back.find((block) => block.type === "math")?.props).toMatchObject({ latex: "a^2 + b^2 = c^2" });
+  });
+
   it("indexes nested blocks", () => {
     expect([...blocksById([{ id: "a", children: [{ id: "b" }] }]).keys()]).toEqual(["a", "b"]);
   });

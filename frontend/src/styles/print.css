@@ -1,0 +1,42 @@
+/* ── Print / Save as PDF ─────────────────────────────────────────────────
+   lib/pagePrint.ts copies one page into #print-root. On screen it is never
+   shown; on paper it is the only thing shown, always in light colours, in
+   the reading font. Rules follow the HTML export (internal/service/htmlexport.go). */
+#print-root { display: none; }
+
+@page { margin: 18mm; }
+
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root {
+    display: block;
+    color: #2c2822; background: #fff;
+    font: 11.5pt/1.6 var(--font-reading, "Newsreader", Georgia, serif);
+    overflow-wrap: break-word;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  #print-root * { color: inherit; }
+  /* Embedded blocks print their text through the Markdown view: reading font, page size. */
+  #print-root .md { font: inherit; }
+  #print-root h1, #print-root h2, #print-root h3, #print-root h4, #print-root th, #print-root figcaption { font-family: var(--font-ui, "Inter", system-ui, sans-serif); }
+  #print-root .print-title { font-size: 24pt; line-height: 1.2; margin: 0 0 0.6em; }
+  #print-root h1, #print-root h2, #print-root h3, #print-root h4 { line-height: 1.3; margin: 1.3em 0 0.4em; break-after: avoid; page-break-after: avoid; }
+  #print-root p { margin: 0.35em 0; orphans: 3; widows: 3; }
+  #print-root a { color: #8f3f2c; text-decoration: underline; }
+  #print-root img, #print-root video { max-width: 100%; height: auto; border-radius: 4px; }
+  #print-root figure { margin: 1em 0; }
+  #print-root figcaption { color: #6f665a; font-size: 0.875em; }
+  #print-root blockquote { margin: 0.6em 0; padding: 0 0 0 1em; border-left: 3px solid #d8cebf; color: #5f574c; }
+  #print-root code { font: 0.86em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f3eee6; padding: 0.1em 0.3em; border-radius: 4px; }
+  #print-root pre { background: #f6f2ec; border: 1px solid #e4dcd0; padding: 10px 14px; border-radius: 6px; white-space: pre-wrap; }
+  #print-root pre code { background: none; padding: 0; }
+  #print-root table { border-collapse: collapse; margin: 1em 0; }
+  #print-root th, #print-root td { border: 1px solid #d8cebf; padding: 5px 9px; text-align: left; vertical-align: top; }
+  #print-root th { background: #f3eee6; }
+  #print-root hr { border: 0; border-top: 1px solid #d8cebf; margin: 1.5em 0; }
+  #print-root ul, #print-root ol { padding-left: 1.6em; }
+  #print-root input[type="checkbox"] { margin-right: 0.45em; accent-color: #2c2822; }
+  #print-root [data-content-type="callout"], #print-root .callout { background: #f3eee6; border-radius: 6px; padding: 10px 14px; margin: 0.6em 0; }
+  #print-root pre, #print-root table, #print-root blockquote, #print-root img, #print-root figure { break-inside: avoid; page-break-inside: avoid; }
+}

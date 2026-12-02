@@ -1,5 +1,7 @@
 import { openExternal } from "../components/home/widgets";
 import { isWebTab, useAppStore } from "../store";
+import { openPageAtBlock } from "../lib/mentions";
+import { parsePageHref } from "../lib/pageHref";
 import { useBrowserStore } from "./store";
 
 /**
@@ -55,15 +57,17 @@ export interface OpenLinkOptions {
 }
 
 /**
- * Open a link clicked in a page: `noteral://page/<id>` opens the page, web
+ * Open a link clicked in a page: `noteral://page/<id>` (or the older
+ * `noteral-page://<id>`) opens the page, scrolling to `#<blockId>` when the
+ * link names a block; web
  * addresses open in a browser tab here, anything else (mail, other apps) goes
  * to the system.
  */
 export function openPageLink(href: string, options: OpenLinkOptions = {}) {
   const app = useAppStore.getState();
-  const page = /^noteral:\/\/page\/([\w-]+)/i.exec(href);
+  const page = parsePageHref(href);
   if (page) {
-    if (app.pages.some((item) => item.id === page[1])) void app.selectPage(page[1]);
+    if (app.pages.some((item) => item.id === page.pageId)) void openPageAtBlock(app.selectPage, page.pageId, page.blockId);
     else app.notify("That page no longer exists.", "error");
     return;
   }

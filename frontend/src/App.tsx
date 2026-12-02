@@ -2,7 +2,11 @@ import { useEffect } from "react";
 import { Events } from "@wailsio/runtime";
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react";
 import { api, errorMessage } from "./lib/api";
+import { exportPageAsHtml } from "./lib/pageExport";
+import { printPage } from "./lib/pagePrint";
 import { commandRegistry, type AppCommand } from "./lib/commands";
+import { PAGE_SORT_LABELS, type PageSortBy } from "./lib/pageSort";
+import { isPageReadOnly } from "./lib/pageProperties";
 import { applyTheme, resolveTheme } from "./lib/theme";
 import { isWebTab, useAppStore } from "./store";
 import { useAppStore as store } from "./store";
@@ -22,6 +26,8 @@ import { TasksDialog } from "./components/TasksDialog";
 import { CalendarDialog } from "./components/CalendarDialog";
 import { BackupPagesDialog } from "./components/BackupPagesDialog";
 import { TagsDialog } from "./components/TagsDialog";
+import { ReplaceDialog } from "./components/ReplaceDialog";
+import { QuickCaptureDialog } from "./components/QuickCaptureDialog";
 import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
@@ -38,6 +44,9 @@ import { newBrowserTab, routeWindowOpen, showBrowser } from "./browser/open";
 import { isNativeWebview, resetZoom, startZoom, zoomIn, zoomOut } from "./lib/zoom";
 import { startContextMenuGuard } from "./lib/contextMenuGuard";
 
+/** Open things that Escape should close before it leaves focus mode. */
+const FOCUS_ESCAPE_BLOCKERS = '[role="dialog"], [role="menu"], [role="listbox"], .bn-suggestion-menu, .find-bar';
+
 /** A short "Zoom 110%" note after the zoom changes. */
 function showZoom(zoom: number) {
   const state = useAppStore.getState();
@@ -53,7 +62,7 @@ function isEditable(target: EventTarget | null): boolean {
   return tag === "input" || tag === "textarea" || tag === "select";
 }
 
-function makeCommands(): AppCommand[] {
+export function makeCommands(): AppCommand[] {
   return [
     {
       id: "app.palette",
@@ -132,12 +141,32 @@ function makeCommands(): AppCommand[] {
       run: () => void store.getState().openDailyNote(0),
     },
     {
+      id: "app.quick-capture",
+      title: "Quick capture to today's note…",
+      category: "Pages",
+      description: "Add a line or a task to the end of today's daily note without leaving this page",
+      keywords: "inbox jot capture quick note journal daily task",
+      shortcut: "Ctrl/⌘ Shift A",
+      run: () => {
+        if (store.getState().workspace) store.getState().setOverlay("capture");
+      },
+    },
+    {
       id: "app.calendar",
       title: "Open calendar",
       category: "Navigation",
       description: "A month of days: daily notes, tasks due and pages started on each day",
       keywords: "calendar month journal daily notes dates due agenda",
       run: () => store.getState().setOverlay("calendar"),
+    },
+    {
+      id: "app.replace-all",
+      title: "Find and replace in all pages…",
+      category: "Pages",
+      description: "Replace a word or phrase on every page and database row, page by page, with each old text kept in history",
+      keywords: "find replace search rename text everywhere all pages bulk",
+      shortcut: "Ctrl/⌘ Shift F",
+      run: () => store.getState().setOverlay("replace"),
     },
     {
       id: "app.backup-pages",
@@ -218,6 +247,33 @@ function makeCommands(): AppCommand[] {
       },
     },
     {
+      id: "app.reopen-tab",
+      title: "Reopen closed tab",
+      category: "Tabs",
+      description: "Bring back the page tab closed most recently",
+      keywords: "undo close restore",
+      shortcut: "Ctrl/⌘ ⇧ T",
+      run: () => void store.getState().reopenClosedTab(),
+    },
+    ...(Object.keys(PAGE_SORT_LABELS) as PageSortBy[]).map((by) => ({
+      id: by === "name-asc" ? "app.sort-root" : `app.sort-root.${by}`,
+      title: `Sort top-level pages: ${PAGE_SORT_LABELS[by]}`,
+      category: "Pages",
+      description: "Reorder the pages and folders at the top of the sidebar once. Undo puts them back.",
+      keywords: "sort order arrange alphabetical name date created edited sidebar root",
+      run: () => {
+        if (store.getState().workspace) void store.getState().sortChildren("", by);
+      },
+    })),
+    {
+      id: "app.undo-sort",
+      title: "Undo page sort",
+      category: "Pages",
+      description: "Put the pages back in the order they had before the last sort",
+      keywords: "sort order revert restore arrange",
+      run: () => void store.getState().undoSortChildren(),
+    },
+    {
       id: "app.split-right",
       title: "Split right",
       category: "View",
@@ -251,6 +307,15 @@ function makeCommands(): AppCommand[] {
         const state = store.getState();
         state.toggleMaximize(state.focusedPaneId);
       },
+    },
+    {
+      id: "app.focus-mode",
+      title: "Toggle focus mode",
+      category: "View",
+      description: "Hide everything but the page you're writing",
+      keywords: "zen distraction free writing hide sidebar chrome",
+      shortcut: "Ctrl/⌘ .",
+      run: () => store.getState().toggleFocusMode(),
     },
     ...(isNativeWebview()
       ? [
@@ -365,6 +430,14 @@ function makeCommands(): AppCommand[] {
       run: () => store.getState().setOverlay("import"),
     },
     {
+      id: "app.import-csv",
+      title: "Import CSV as database…",
+      category: "Noteral",
+      description: "Turn a spreadsheet export into a new database with typed columns",
+      keywords: "spreadsheet excel table rows",
+      run: () => store.getState().setOverlay("import"),
+    },
+    {
       id: "app.export-workspace-markdown",
       title: "Export workspace as Markdown…",
       category: "Noteral",
@@ -411,6 +484,48 @@ function makeCommands(): AppCommand[] {
       },
     },
     {
+      id: "app.export-html",
+      title: "Export page as HTML",
+      category: "Pages",
+      description: "Save one self-contained web page with its images, ready to share or print",
+      keywords: "save download web share",
+      run: async () => {
+        const state = store.getState();
+        if (!state.workspace || !state.activePageId) return;
+        await exportPageAsHtml(state.workspace.id, state.activePageId, state.notify);
+      },
+    },
+    {
+      // No default key: Ctrl/⌘ P is the quick switcher. Users can bind one
+      // under Settings → Shortcuts → Command shortcuts.
+      id: "app.print",
+      title: "Print or save as PDF",
+      category: "Pages",
+      description: "Print the open page, or save it as a PDF from the print dialog",
+      keywords: "print pdf paper save",
+      run: async () => {
+        const state = store.getState();
+        if (!state.activePageId) return;
+        await printPage(state.activePageId, state.notify);
+      },
+    },
+    {
+      id: "app.view-images",
+      title: "View images full size",
+      category: "Pages",
+      description: "Open the page's images in the full-size viewer",
+      keywords: "image picture photo lightbox zoom gallery viewer",
+      run: () => {
+        const state = store.getState();
+        const handle = state.activePageId ? editorBridge.get(state.activePageId) : undefined;
+        if (!handle?.openImageViewer) {
+          state.notify("Open a page to view its images.");
+          return;
+        }
+        handle.openImageViewer();
+      },
+    },
+    {
       id: "app.export-json",
       title: "Export page as JSON",
       category: "Pages",
@@ -453,6 +568,7 @@ export default function App() {
   const bootError = useAppStore((state) => state.bootError);
   const bootstrap = useAppStore((state) => state.bootstrap);
   const activeTitle = useAppStore((state) => state.documents[state.activePageId]?.title ?? "Noteral");
+  const focusMode = useAppStore((state) => state.focusMode);
   const settings = useAppStore((state) => state.settings);
   const bootstrapApp = useAppStore((state) => state.bootstrapApp);
 
@@ -464,6 +580,36 @@ export default function App() {
     const dispose = commandRegistry.registerMany(makeCommands());
     return dispose;
   }, []);
+
+  // "Lock page" / "Unlock page" for the page in front, named for what it will do.
+  const activeLock = useAppStore((state) => {
+    const page = state.pages.find((item) => item.id === state.activePageId);
+    return !page || page.kind !== "page" ? "none" : isPageReadOnly(page.data) ? "locked" : "unlocked";
+  });
+  useEffect(() => {
+    const locked = activeLock === "locked";
+    return commandRegistry.register({
+      id: "app.toggle-lock",
+      title: locked ? "Unlock page" : "Lock page",
+      category: "Pages",
+      description: locked ? "Let the current page be edited again" : "Prevent accidental edits to the current page; it can still be read, searched and copied",
+      keywords: "lock unlock read only readonly protect freeze edit",
+      run: () => {
+        const state = store.getState();
+        const page = state.pages.find((item) => item.id === state.activePageId);
+        if (!page || page.kind !== "page") {
+          state.notify("Only pages can be locked.", "info");
+          return;
+        }
+        void state.setPageReadOnly(page.id, !isPageReadOnly(page.data));
+      },
+    });
+  }, [activeLock]);
+
+  // Keys the user bound to commands in Settings → Shortcuts.
+  useEffect(() => {
+    commandRegistry.setUserBindings(settings.shortcuts);
+  }, [settings.shortcuts]);
 
   useEffect(() => {
     startBrowser();
@@ -497,7 +643,20 @@ export default function App() {
         else state.goForward();
         return;
       }
+      if (event.key === "Escape" && state.focusMode && !mod && !event.altKey && !event.shiftKey) {
+        // Escape leaves focus mode only when nothing else wanted it: no
+        // overlay, no open menu, popup or dialog, no editor menu.
+        if (event.defaultPrevented || state.overlay || document.querySelector(FOCUS_ESCAPE_BLOCKERS)) return;
+        event.preventDefault();
+        state.toggleFocusMode(false);
+        return;
+      }
       if (!mod) return;
+      if (key === "." && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        state.toggleFocusMode();
+        return;
+      }
       if (key === "k" && event.defaultPrevented) {
         // The editor already used Ctrl/Cmd+K to add a link to the selection.
         return;
@@ -508,6 +667,11 @@ export default function App() {
           event.preventDefault();
           handle.openFind(key === "h");
         }
+        return;
+      }
+      if (key === "f" && event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        state.setOverlay("replace");
         return;
       }
       if (key === "k" || key === "p") {
@@ -526,6 +690,12 @@ export default function App() {
       } else if (key === "d" && event.shiftKey && !event.altKey) {
         event.preventDefault();
         void state.openDailyNote(0);
+      } else if (key === "a" && event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        if (state.workspace) state.setOverlay("capture");
+      } else if (key === "t" && event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        void state.reopenClosedTab();
       } else if (key === "t") {
         event.preventDefault();
         state.openHomeTab();
@@ -534,11 +704,19 @@ export default function App() {
         if (state.activeTabId) void state.closeTab(state.activeTabId);
       } else if (key === "j" && !event.shiftKey && !event.altKey) {
         event.preventDefault();
+        // The assistant lives in the right panel, which focus mode hides.
+        if (state.focusMode) state.toggleFocusMode(false);
         toggleAssistant();
       } else if (key === "b") {
         // Ctrl/Cmd+B is bold while writing; only toggle outside editable fields.
         if (isEditable(event.target) && !event.shiftKey) return;
         event.preventDefault();
+        if (state.focusMode) {
+          // The panels are hidden in focus mode: leave it and show the one asked for.
+          state.toggleFocusMode(false);
+          state.updateSettings(event.shiftKey ? { rightOpen: true } : { leftOpen: true });
+          return;
+        }
         state.updateSettings(event.shiftKey ? { rightOpen: !state.settings.rightOpen } : { leftOpen: !state.settings.leftOpen });
       } else if (key === "o" && event.shiftKey && !event.altKey) {
         event.preventDefault();
@@ -640,7 +818,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell" data-platform={bootstrap.platform}>
+    <div className="app-shell" data-platform={bootstrap.platform} data-focus={focusMode ? "true" : undefined}>
       <TopBar />
       <div className="app-body">
         <div className="left-panel">
@@ -664,6 +842,8 @@ export default function App() {
       <CalendarDialog />
       <BackupPagesDialog />
       <TagsDialog />
+      <ReplaceDialog />
+      <QuickCaptureDialog />
       <PluginManager />
       <HostDialogs />
       <OverlayLayer />

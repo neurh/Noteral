@@ -93,6 +93,25 @@
 .noteral-editor .bn-block-content[data-content-type="codeBlock"] > div > select:focus { opacity: 1; color: var(--text-soft); }
 .noteral-editor .bn-block-content[data-content-type="codeBlock"] > div > select > option { color: var(--text); background: var(--bg-raised); }
 .noteral-editor .bn-block-content[data-content-type="codeBlock"]:focus-within { border-color: color-mix(in srgb, var(--accent) 38%, var(--border)); }
+/* Syntax colours: shiki writes both themes as variables on each token span;
+   the app theme picks one. Tokens with no colour keep the block's text. */
+.noteral-editor .bn-block-content[data-content-type="codeBlock"] code span { color: var(--shiki-light, inherit); }
+:root[data-theme="dark"] .noteral-editor .bn-block-content[data-content-type="codeBlock"] code span { color: var(--shiki-dark, inherit); }
+.noteral-editor .bn-block-content[data-content-type="codeBlock"] > .code-copy {
+  position: absolute; top: 4px; right: 6px; z-index: 1;
+  display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted);
+  cursor: pointer; opacity: 0; transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+.noteral-editor .bn-block-content[data-content-type="codeBlock"]:hover > .code-copy,
+.noteral-editor .bn-block-content[data-content-type="codeBlock"]:focus-within > .code-copy,
+.noteral-editor .bn-block-content[data-content-type="codeBlock"] > .code-copy:focus-visible,
+.noteral-editor .bn-block-content[data-content-type="codeBlock"] > .code-copy[data-copied] { opacity: 1; }
+.noteral-editor .bn-block-content[data-content-type="codeBlock"] > .code-copy:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.noteral-editor .bn-block-content[data-content-type="codeBlock"] > .code-copy[data-copied] { color: var(--success, var(--accent)); }
+@media (hover: none) {
+  .noteral-editor .bn-block-content[data-content-type="codeBlock"] > .code-copy { opacity: 0.8; }
+}
 
 /* ── Table ───────────────────────────────────────────────────────────── */
 .noteral-editor .bn-block-content[data-content-type="table"] table {
@@ -174,7 +193,7 @@
 .noteral-editor .callout .callout-icon:hover { background: color-mix(in srgb, var(--tone-fg, var(--text)) 16%, transparent); }
 
 /* ── Noteral blocks: shared frame ────────────────────────────────────── */
-.noteral-editor .bn-block-content:is([data-content-type="toc"], [data-content-type="bookmark"], [data-content-type="subpages"]) { padding: 4px 0; }
+.noteral-editor .bn-block-content:is([data-content-type="toc"], [data-content-type="bookmark"], [data-content-type="subpages"], [data-content-type="math"], [data-content-type="blockEmbed"]) { padding: 4px 0; }
 .toc-block, .subpages-block {
   width: 100%; padding: 12px 12px 10px; font-family: var(--font-ui);
   border: 1px solid var(--border); border-radius: 12px;
@@ -186,8 +205,8 @@
 }
 .noteral-editor :is(.toc-empty, .subpages-empty) { margin: 2px 6px 4px; font-family: var(--font-ui); color: var(--text-faint); font-size: 13px; line-height: 1.5; }
 /* These blocks draw their own ring when picked, instead of BlockNote's blue wash. */
-.noteral-editor :is(.bn-block-content.ProseMirror-selectednode, .ProseMirror-selectednode > .bn-block-content):is([data-content-type="toc"], [data-content-type="bookmark"], [data-content-type="subpages"]) > *::after { display: none; }
-.noteral-editor .ProseMirror-focused .ProseMirror-selectednode :is(.toc-block, .subpages-block, .bookmark-card, .bookmark-empty) {
+.noteral-editor :is(.bn-block-content.ProseMirror-selectednode, .ProseMirror-selectednode > .bn-block-content):is([data-content-type="toc"], [data-content-type="bookmark"], [data-content-type="subpages"], [data-content-type="math"], [data-content-type="blockEmbed"]) > *::after { display: none; }
+.noteral-editor .ProseMirror-focused .ProseMirror-selectednode :is(.toc-block, .subpages-block, .bookmark-card, .bookmark-empty, .math-block, .block-embed) {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
@@ -235,6 +254,52 @@
   border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 12.5px; cursor: pointer;
 }
 .subpages-add:hover { background: var(--bg-hover); color: var(--text); }
+
+/* Embedded block: a read-only copy of a block on another page. The left rule
+   says "this lives elsewhere"; the body reads like the page around it. */
+.block-embed {
+  width: 100%; padding: 6px 12px 10px 14px;
+  border: 1px solid var(--border); border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 2%, var(--bg));
+}
+.block-embed.is-broken { border-left-color: var(--border); }
+.block-embed-head {
+  display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px;
+  color: var(--text-faint); font-family: var(--font-ui); font-size: 12px;
+}
+.block-embed-icon { flex: 0 0 auto; display: grid; place-items: center; width: 16px; height: 16px; color: var(--text-muted); font-size: 13px; }
+.block-embed-from { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.block-embed-title { color: var(--text-muted); font-weight: 560; }
+.block-embed-open {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font: inherit; cursor: pointer;
+}
+.block-embed-open:hover { background: var(--bg-hover); color: var(--text); }
+.block-embed-open:focus-visible, .block-embed-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.noteral-editor .block-embed-body {
+  margin-top: 2px; color: var(--text); font-family: var(--font-reading);
+  font-size: var(--editor-font-size, 17px); line-height: var(--editor-line-height, 1.68);
+}
+[data-editor-font="sans"] .noteral-editor .block-embed-body { font-family: var(--font-ui); }
+.noteral-editor .block-embed-body p { margin: 0 0 6px; }
+/* Lists and tasks at reading size, indented like the editor's own. */
+.noteral-editor .block-embed-body :is(ul, ol) { margin: 0 0 4px; padding-left: 1.5em; }
+.noteral-editor .block-embed-body li { margin: 1px 0; }
+.noteral-editor .block-embed-body .md-task { margin-left: -1.5em; gap: 0.45em; }
+/* .md-check sets a 9px font for its tick, so size it from the reading text. */
+.noteral-editor .block-embed-body .md-check { font-size: inherit; width: 0.85em; height: 0.85em; margin-top: 0.4em; border-radius: 4px; }
+.noteral-editor .block-embed-body .md-check svg { width: 0.6em; height: 0.6em; }
+.noteral-editor .block-embed-body li > span > p { margin: 0; }
+.noteral-editor .block-embed-body > :last-child, .noteral-editor .block-embed-body li > span > :last-child { margin-bottom: 0; }
+.noteral-editor .block-embed-note {
+  display: flex; align-items: center; gap: 6px; margin: 2px 0 4px;
+  color: var(--text-faint); font-family: var(--font-ui); font-size: 13px; line-height: 1.5;
+}
+.block-embed-remove {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; margin-top: 2px; padding: 0 8px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); font-family: var(--font-ui); font-size: 12.5px; cursor: pointer;
+}
+.block-embed-remove:hover { background: var(--bg-hover); color: var(--danger); }
 
 /* Bookmark */
 .bookmark-block { width: 100%; container-type: inline-size; font-family: var(--font-ui); }

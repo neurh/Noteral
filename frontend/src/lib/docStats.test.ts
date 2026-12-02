@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countWords, sameOutline, statsOfDoc, type DocNode } from "./docStats";
+import { countWords, pageLinksOfDoc, sameOutline, statsOfDoc, type DocNode } from "./docStats";
 
 function node(name: string, children: DocNode[] = [], attrs: Record<string, unknown> = {}, textblock = false): DocNode {
   return {
@@ -72,5 +72,21 @@ describe("sameOutline", () => {
     expect(sameOutline(a, [{ id: "x", text: "One", level: 1 }])).toBe(true);
     expect(sameOutline(a, [{ id: "x", text: "One", level: 2 }])).toBe(false);
     expect(sameOutline(a, [])).toBe(false);
+  });
+});
+
+describe("pageLinksOfDoc", () => {
+  it("lists mentioned pages and embedded blocks' pages once each, in order", () => {
+    const mention = (pageId: string) => node("pageLink", [], { pageId });
+    const embed = (pageId: string) => node("blockEmbed", [], { pageId, blockId: "b" });
+    const doc = node("doc", [
+      node("blockGroup", [
+        block("1", para(text("See "), mention("a"))),
+        block("2", embed("b")),
+        block("3", para(mention("b"), mention("c"))),
+        block("4", embed("")),
+      ]),
+    ]);
+    expect(pageLinksOfDoc(doc)).toEqual(["a", "b", "c"]);
   });
 });

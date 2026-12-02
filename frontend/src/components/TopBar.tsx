@@ -17,6 +17,8 @@ export function TopBar() {
   const assistantOpen = useAppStore((state) => state.settings.rightOpen && state.rightTab === "assistant");
   const updateSettings = useAppStore((state) => state.updateSettings);
   const setOverlay = useAppStore((state) => state.setOverlay);
+  const focusMode = useAppStore((state) => state.focusMode);
+  const toggleFocusMode = useAppStore((state) => state.toggleFocusMode);
   const isMac = platform === "darwin";
 
   return (
@@ -38,6 +40,14 @@ export function TopBar() {
         </button>
       </div>
       <div className="topbar-center">
+        {focusMode ? (
+          // In focus mode the bar only shows on hover; its middle becomes the
+          // way out (the right end keeps the window controls).
+          <button type="button" className="focus-exit" onClick={() => toggleFocusMode(false)} title={`Exit focus mode (${isMac ? "⌘." : "Ctrl+."} or Esc)`}>
+            Exit focus mode
+            <kbd>{isMac ? "⌘." : "Ctrl ."}</kbd>
+          </button>
+        ) : null}
         <div className="topbar-search-box">
           <button
             type="button"

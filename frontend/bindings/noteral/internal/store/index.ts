@@ -25,6 +25,8 @@ export type {
     PageTasks,
     PageVersion,
     PageVersionDocument,
+    ReplacePreview,
+    ReplaceResult,
     SaveResult,
     SearchHit,
     TagInfo,

@@ -45,6 +45,60 @@ func Parse(raw string) ([]any, error) {
 	return nil, fmt.Errorf("invalid note document: expected an array of blocks")
 }
 
+// Link schemes that point at a page in this workspace. The app writes
+// noteral://page/<id>; Markdown import and older documents use
+// noteral-page://<id>. Either may carry a #<blockId> suffix.
+var pageLinkPrefixes = []string{"noteral://page/", "noteral-page://"}
+
+// PageLinkTarget reports the page (and optional block) a link href points at.
+// It accepts both page-link schemes, case-insensitively, and ignores any query
+// string. Anything else, or a link with no page id, is not a page link.
+func PageLinkTarget(href string) (pageID, blockID string, ok bool) {
+	href = strings.TrimSpace(href)
+	rest := ""
+	for _, prefix := range pageLinkPrefixes {
+		if len(href) >= len(prefix) && strings.EqualFold(href[:len(prefix)], prefix) {
+			rest = href[len(prefix):]
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return "", "", false
+	}
+	fragment := ""
+	if i := strings.IndexByte(rest, '#'); i >= 0 {
+		rest, fragment = rest[:i], rest[i+1:]
+	}
+	if i := strings.IndexByte(rest, '?'); i >= 0 {
+		rest = rest[:i]
+	}
+	rest = strings.TrimSuffix(rest, "/")
+	if !isLinkID(rest) {
+		return "", "", false
+	}
+	if i := strings.IndexByte(fragment, '?'); i >= 0 {
+		fragment = fragment[:i]
+	}
+	if !isLinkID(fragment) {
+		fragment = ""
+	}
+	return rest, fragment, true
+}
+
+// isLinkID accepts the characters page and block ids are made of.
+func isLinkID(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
 // Analyze extracts searchable text, page-link targets, asset references and
 // statistics from a document.
 func Analyze(raw string) (Analysis, error) {
@@ -85,14 +139,14 @@ func Analyze(raw string) (Analysis, error) {
 				if u, ok := props["url"].(string); ok {
 					collectAsset(u, assets)
 				}
-				if href, ok := props["href"].(string); ok && strings.HasPrefix(href, "noteral-page://") {
-					if id := strings.TrimPrefix(href, "noteral-page://"); id != "" {
+				if href, ok := props["href"].(string); ok {
+					if id, _, ok := PageLinkTarget(href); ok {
 						links[id] = struct{}{}
 					}
 				}
 			}
-			if href, ok := c["href"].(string); ok && strings.HasPrefix(href, "noteral-page://") {
-				if id := strings.TrimPrefix(href, "noteral-page://"); id != "" {
+			if href, ok := c["href"].(string); ok {
+				if id, _, ok := PageLinkTarget(href); ok {
 					links[id] = struct{}{}
 				}
 			}
@@ -127,6 +181,18 @@ func Analyze(raw string) (Analysis, error) {
 			if typ == "database" {
 				if id, ok := props["databaseId"].(string); ok && id != "" {
 					links[id] = struct{}{}
+				}
+			}
+			if typ == "blockEmbed" {
+				// An embedded block shows another page's content: count it as a backlink.
+				if id, ok := props["pageId"].(string); ok && id != "" {
+					links[id] = struct{}{}
+				}
+			}
+			if typ == "math" {
+				// Equations keep their TeX in a prop; index it so search finds them.
+				if latex, ok := props["latex"].(string); ok {
+					text.WriteString(strings.TrimSpace(latex))
 				}
 			}
 		}

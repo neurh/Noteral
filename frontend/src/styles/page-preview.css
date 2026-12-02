@@ -1,0 +1,68 @@
+/* Page link hover card (components/PageHoverCard.tsx). */
+.page-hover-card {
+  z-index: 1250;
+  width: min(360px, calc(100vw - 16px));
+  padding: 10px 12px 12px;
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  animation: page-hover-in 120ms ease-out;
+}
+@keyframes page-hover-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-hover-card { animation: none; }
+}
+
+.page-hover-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin: 0; padding: 2px 4px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.page-hover-head:hover { background: var(--bg-hover); }
+.page-hover-head:focus-visible { outline: none; box-shadow: var(--focus); }
+.page-hover-icon { flex: none; display: inline-grid; place-items: center; width: 20px; color: var(--text-muted); }
+.page-hover-titles { min-width: 0; display: flex; flex-direction: column; }
+.page-hover-crumbs, .page-hover-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-hover-crumbs { color: var(--text-faint); font-size: 11px; line-height: 1.3; }
+.page-hover-title { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.page-hover-meta { margin: 2px 4px 8px 32px; color: var(--text-muted); font-size: 11.5px; }
+
+.page-hover-note {
+  display: flex; align-items: center; gap: 6px;
+  margin: 4px 4px 0; color: var(--text-muted);
+}
+
+.page-hover-body {
+  position: relative;
+  max-height: 280px; overflow: hidden;
+  margin: 0 4px;
+  padding-top: 8px; border-top: 1px solid var(--border);
+}
+/* Long pages fade out at the bottom instead of ending mid-line. */
+.page-hover-body::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 248px; height: 32px;
+  background: linear-gradient(to bottom, transparent, var(--bg-raised));
+  pointer-events: none;
+}
+.page-hover-md {
+  font-family: var(--font-reading);
+  font-size: 14px; line-height: 1.5; color: var(--text-soft);
+}
+.page-hover-md > :first-child { margin-top: 0; }
+.page-hover-md h1, .page-hover-md h2, .page-hover-md h3 { font-size: 15px; margin: 0.6em 0 0.3em; color: var(--text); }
+.page-hover-md p { margin: 0.3em 0; }
+
+.page-hover-children { list-style: none; margin: 0 4px; padding: 6px 0 0; border-top: 1px solid var(--border); }
+.page-hover-children li { padding: 3px 0 3px 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); }
+.page-hover-children .page-hover-more { color: var(--text-faint); }
+
+@media print {
+  .page-hover-card { display: none !important; }
+}

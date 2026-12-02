@@ -74,6 +74,7 @@ func main() {
 	svc.SetApp(app)
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		application.InvokeSync(enableFrameCORS)
+		application.InvokeSync(enableSpellChecking)
 	})
 
 	windowOptions := application.WebviewWindowOptions{

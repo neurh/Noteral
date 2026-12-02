@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, FileText, FolderInput, FolderOpen, LoaderCircle } from "lucide-react";
+import { CircleAlert, CircleCheck, FileText, FolderInput, FolderOpen, LoaderCircle, Table2 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
+import { serializeSchema } from "../lib/database";
+import { CSV_IMPORT_ROW_LIMIT, csvBaseName, csvToDatabase, parseCSV } from "../lib/databaseCsv";
 import { markdownToBlocks } from "../lib/markdownDoc";
 import { buildImportPlan, runImport, sourcesFromFiles, type ImportPlan, type ImportProgress, type ImportResult } from "../lib/markdownImport";
-import { useAppStore } from "../store";
+import { kindOf, useAppStore } from "../store";
 import { Modal } from "./Modal";
 import "../styles/import.css";
 
-type Step = { kind: "pick" } | { kind: "review"; plan: ImportPlan } | { kind: "running"; plan: ImportPlan; label: string; progress: ImportProgress | null } | { kind: "done"; plan: ImportPlan; result: ImportResult; backedUp: boolean };
+type Step = { kind: "pick" } | { kind: "csv"; name: string; label: string } | { kind: "review"; plan: ImportPlan } | { kind: "running"; plan: ImportPlan; label: string; progress: ImportProgress | null } | { kind: "done"; plan: ImportPlan; result: ImportResult; backedUp: boolean };
 
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
 
+/** Rows sent per createItems call (the store caps a batch at 1000). */
+const CSV_BATCH = 500;
+
 /**
  * Import a folder of Markdown notes (an Obsidian vault, or any Markdown export).
  * Everything lands under one new folder, and a backup is taken first.
+ * A CSV file becomes a new database instead.
  */
 export function ImportDialog() {
   const open = useAppStore((state) => state.overlay === "import");
@@ -28,7 +34,8 @@ export function ImportDialog() {
   const [step, setStep] = useState<Step>({ kind: "pick" });
   const folderInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
-  const running = step.kind === "running";
+  const csvInput = useRef<HTMLInputElement>(null);
+  const running = step.kind === "running" || step.kind === "csv";
 
   useEffect(() => {
     if (!open) setStep({ kind: "pick" });
@@ -83,6 +90,50 @@ export function ImportDialog() {
     }
   }
 
+  // The new database goes under the open page (or folder), else at the top.
+  function csvParent(): { id: string; name: string } {
+    const state = useAppStore.getState();
+    const active = state.pages.find((page) => page.id === state.activePageId && !page.deletedAt);
+    const parent = active ? state.pages.find((page) => page.id === active.parentId) : undefined;
+    const kind = kindOf(active);
+    if (active && (kind === "page" || kind === "folder") && kindOf(parent) !== "database") return { id: active.id, name: active.title || "Untitled" };
+    return { id: "", name: workspace?.name ?? "this workspace" };
+  }
+
+  async function importCsv(file: File) {
+    const name = csvBaseName(file.name);
+    setStep({ kind: "csv", name, label: `Reading ${file.name}…` });
+    let createdId = "";
+    try {
+      const table = csvToDatabase(parseCSV(await file.text()));
+      if (!table) {
+        notify("That file has no rows.", "error");
+        setStep({ kind: "pick" });
+        return;
+      }
+      const parent = csvParent();
+      const state = useAppStore.getState();
+      const database = await state.createItem("database", parent.id, { title: name, data: serializeSchema(table.schema), open: false });
+      if (!database) throw new Error("The database could not be created.");
+      createdId = database.id;
+      for (let start = 0; start < table.rows.length; start += CSV_BATCH) {
+        setStep({ kind: "csv", name, label: `Adding rows ${(start + 1).toLocaleString()}–${Math.min(start + CSV_BATCH, table.rows.length).toLocaleString()} of ${table.rows.length.toLocaleString()}…` });
+        await createItems("page", database.id, table.rows.slice(start, start + CSV_BATCH));
+      }
+      setOverlay(null);
+      await selectPage(database.id);
+      const where = parent.id ? ` in “${parent.name}”` : "";
+      if (table.skipped) {
+        notify(`Imported the first ${plural(CSV_IMPORT_ROW_LIMIT, "row")} into “${name}”${where}. ${plural(table.skipped, "more row was", "more rows were")} left out.`, "info");
+      } else {
+        notify(`Imported ${plural(table.rows.length, "row")} into “${name}”${where}.`, "success");
+      }
+    } catch (error) {
+      notify(`Import stopped: ${errorMessage(error)}${createdId ? " The rows added so far are in the new database." : ""}`, "error");
+      setStep({ kind: "pick" });
+    }
+  }
+
   async function openImported(result: ImportResult) {
     setOverlay(null);
     await selectPage(result.rootId);
@@ -110,7 +161,7 @@ export function ImportDialog() {
     ) : null;
 
   return (
-    <Modal open={open} title="Import Markdown" subtitle="Bring notes in from Obsidian or any folder of .md files." onClose={close} width="medium" className="import-modal" footer={footer}>
+    <Modal open={open} title="Import" subtitle="Bring notes in from Obsidian or any folder of .md files, or a spreadsheet as a database." onClose={close} width="medium" className="import-modal" footer={footer}>
       <input
         ref={folderInput}
         type="file"
@@ -131,6 +182,18 @@ export function ImportDialog() {
         onChange={(event) => {
           picked(event.currentTarget.files);
           event.currentTarget.value = "";
+        }}
+      />
+
+      <input
+        ref={csvInput}
+        type="file"
+        hidden
+        accept=".csv,text/csv"
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void importCsv(file);
         }}
       />
 
@@ -160,6 +223,16 @@ export function ImportDialog() {
             </li>
             <li>Everything goes into one new folder, and a backup is taken first. Nothing you already have is changed.</li>
           </ul>
+          <div className="import-csv">
+            <span className="import-section-label">Spreadsheet</span>
+            <button type="button" className="import-choice import-choice-row" onClick={() => csvInput.current?.click()}>
+              <Table2 size={18} aria-hidden />
+              <span className="import-choice-copy">
+                <span className="import-choice-title">Choose a CSV file</span>
+                <span className="import-choice-desc">Becomes a new database. The first column names the rows; numbers, dates, checkboxes and repeated values become typed properties.</span>
+              </span>
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -184,6 +257,16 @@ export function ImportDialog() {
             It will be added as a new folder named “{step.plan.root.name}” at the top of {workspace?.name ?? "this workspace"}. Only attachments that notes use are copied.
             {step.plan.skipped ? ` ${plural(step.plan.skipped, "hidden file")} (such as .obsidian settings) will be skipped.` : ""}
           </p>
+        </div>
+      ) : null}
+
+      {step.kind === "csv" ? (
+        <div className="import-running" role="status" aria-live="polite">
+          <LoaderCircle size={18} className="spin" aria-hidden />
+          <div className="import-running-copy">
+            <span className="import-running-label">Importing “{step.name}”</span>
+            <span className="import-running-meta">{step.label}</span>
+          </div>
         </div>
       ) : null}
 

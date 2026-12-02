@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mentionDates, rankMentionPages, titleScore } from "./mentionSearch";
+import { aliasMatch, mentionDates, rankMentionPages, titleScore, wikiLinkQuery } from "./mentionSearch";
 
 const pages = [
   { id: "a", title: "Meeting notes", updatedAt: "2026-11-01" },
@@ -37,5 +37,48 @@ describe("mentionDates", () => {
     expect(mentionDates("in 3 days", now)[0].date.getDate()).toBe(2);
     expect(mentionDates("2026-12-25", now)[0].date.getMonth()).toBe(11);
     expect(mentionDates("2026-02-31", now)).toEqual([]);
+  });
+});
+
+describe("wikiLinkQuery", () => {
+  it("strips the closing brackets, an alias and a heading ref", () => {
+    expect(wikiLinkQuery("Foo]]")).toBe("Foo");
+    expect(wikiLinkQuery("Foo|alias]]")).toBe("Foo");
+    expect(wikiLinkQuery("Foo#Heading")).toBe("Foo");
+    expect(wikiLinkQuery("Road map#Q3|plan]]")).toBe("Road map");
+    expect(wikiLinkQuery("  ]]")).toBe("");
+    expect(wikiLinkQuery("")).toBe("");
+    expect(wikiLinkQuery(" Meeting notes ")).toBe("Meeting notes");
+  });
+});
+
+describe("aliases", () => {
+  const aliased = (names: string[]) =>
+    JSON.stringify({
+      properties: [{ id: "a", name: "aliases", type: "multiSelect", options: names.map((name, i) => ({ id: `o${i}`, name, color: "gray" })) }],
+      values: { a: names.map((_, i) => `o${i}`) },
+    });
+  const list = [
+    { id: "js", title: "JavaScript", data: aliased(["JS", "ECMAScript"]) },
+    { id: "ecma", title: "ECMAScript" },
+    { id: "py", title: "Python" },
+    { id: "folder", title: "JS folder", kind: "folder", data: aliased(["JS"]) },
+  ];
+
+  it("finds a page by an alias", () => {
+    expect(rankMentionPages(list, [], "ecma", "")[0].id).toBe("ecma");
+    expect(rankMentionPages(list, [], "js", "").map((page) => page.id)).toEqual(["js"]);
+    expect(aliasMatch(list[0].data, "js")).toEqual({ alias: "JS", score: 99 });
+    expect(aliasMatch(list[0].data, "")).toBeNull();
+    expect(aliasMatch(undefined, "js")).toBeNull();
+  });
+
+  it("ranks an exact title above the same alias", () => {
+    const ranked = rankMentionPages(list, [], "ECMAScript", "");
+    expect(ranked.map((page) => page.id)).toEqual(["ecma", "js"]);
+  });
+
+  it("keeps the current page and folders out", () => {
+    expect(rankMentionPages(list, [], "js", "js").map((page) => page.id)).toEqual([]);
   });
 });

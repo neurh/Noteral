@@ -21,6 +21,7 @@ import { Modal } from "./Modal";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { BackupSettings } from "./BackupSettings";
 import { MarkdownExportRow } from "./MarkdownExportRow";
+import { CommandShortcuts } from "./CommandShortcuts";
 import "../styles/backups.css";
 import { customizations } from "../lib/customizations";
 
@@ -132,6 +133,7 @@ export function SettingsDialog() {
         { label: "New tab", keys: [mod, "T"] },
         { label: "Save now", keys: [mod, "S"] },
         { label: "Close tab", keys: [mod, "W"] },
+        { label: "Quick capture to today's note", keys: [mod, "⇧", "A"] },
       ],
     },
     {
@@ -263,8 +265,8 @@ export function SettingsDialog() {
                 </div>
                 <div className="settings-row">
                   <span className="settings-row-copy">
-                    <span className="settings-row-title">Import Markdown</span>
-                    <span className="settings-row-desc">Bring in an Obsidian vault or a folder of .md notes as a new folder.</span>
+                    <span className="settings-row-title">Import Markdown or CSV</span>
+                    <span className="settings-row-desc">Bring in an Obsidian vault or a folder of .md notes as a new folder, or a CSV file as a database.</span>
                   </span>
                   <button type="button" className="secondary-button" onClick={() => setOverlay("import")}>
                     <FolderInput size={14} /> Import…
@@ -285,7 +287,7 @@ export function SettingsDialog() {
           ) : null}
 
           {section === "shortcuts" ? (
-            <SettingsPane title="Shortcuts" description={`A small set of keys that keep your hands on the page. Use ${mod} on this platform.`}>
+            <SettingsPane title="Shortcuts" description={`A small set of keys that keep your hands on the page, and any command you give one. Use ${mod} on this platform.`}>
               {shortcutGroups.map((group) => (
                 <section className="settings-group" key={group.title}>
                   <div className="settings-group-head">
@@ -305,6 +307,7 @@ export function SettingsDialog() {
                   </dl>
                 </section>
               ))}
+              <CommandShortcuts />
             </SettingsPane>
           ) : null}
 

@@ -23,7 +23,7 @@ func (s *Store) Search(workspaceID, query string, limit int) ([]SearchHit, error
 	}
 	q := parseSearchQuery(query)
 	match := q.match()
-	if match == "" && len(q.folders) == 0 {
+	if match == "" && len(q.folders) == 0 && len(q.tags) == 0 {
 		return []SearchHit{}, nil
 	}
 	out, err := s.searchIndex(ws, q, limit)
@@ -33,11 +33,14 @@ func (s *Store) Search(workspaceID, query string, limit int) ([]SearchHit, error
 	if match == "" {
 		return nil, err
 	}
+	// The fallback is a plain LIKE scan for the words; it does not read tags.
 	return s.searchFallback(ws, q.plain(), limit)
 }
 
-// searchIndex runs a parsed query against pages_fts. With only in:Folder and
-// no words it lists that folder's pages, most recently edited first.
+// searchIndex runs a parsed query against pages_fts. With only in:Folder or
+// tag: and no words it lists the matching pages, most recently edited first.
+// Tags are narrowed in SQL with a LIKE and then checked against each page's
+// real tags (inline #tags outside code and links, plus a Tags property).
 func (s *Store) searchIndex(ws *WorkspaceDB, q searchQuery, limit int) ([]SearchHit, error) {
 	var sql strings.Builder
 	var args []any
@@ -54,13 +57,23 @@ func (s *Store) searchIndex(ws *WorkspaceDB, q searchQuery, limit int) ([]Search
 	}
 	match := q.match()
 	if match != "" {
-		sql.WriteString(`SELECT p.id,p.title,snippet(pages_fts,1,?,?,'…',24),p.updated_at,p.doc_json
+		sql.WriteString(`SELECT p.id,p.title,snippet(pages_fts,1,?,?,'…',24),p.updated_at,p.doc_json,p.data
 			FROM pages_fts JOIN pages p ON p.seq=pages_fts.rowid
 			WHERE pages_fts MATCH ? AND p.deleted_at IS NULL`)
 		args = append(args, snipStart, snipEnd, match)
 	} else {
-		sql.WriteString(`SELECT p.id,p.title,substr(p.text_content,1,180),p.updated_at,''
+		sql.WriteString(`SELECT p.id,p.title,substr(p.text_content,1,180),p.updated_at,p.doc_json,p.data
 			FROM pages p WHERE p.deleted_at IS NULL AND p.kind <> 'folder'`)
+	}
+	for _, tag := range q.tags {
+		// LIKE folds ASCII case only, so a tag with other letters is narrowed
+		// to pages with any # or a Tags property and checked below.
+		docLike, dataLike := "%#"+tag+"%", "%"+tag+"%"
+		if !isASCII(tag) {
+			docLike, dataLike = "%#%", `%"tag%`
+		}
+		sql.WriteString(` AND (p.doc_json LIKE ? OR p.data LIKE ?)`)
+		args = append(args, docLike, dataLike)
 	}
 	if len(q.folders) > 0 {
 		sql.WriteString(` AND p.id IN (SELECT id FROM scope WHERE depth > 0)`)
@@ -74,23 +87,128 @@ func (s *Store) searchIndex(ws *WorkspaceDB, q searchQuery, limit int) ([]Search
 	} else {
 		sql.WriteString(` ORDER BY p.updated_at DESC LIMIT ?`)
 	}
-	args = append(args, limit)
+	tagged := len(q.tags) > 0 || len(q.notTags) > 0
+	sqlLimit := limit
+	if tagged {
+		// Some rows the LIKE lets through carry no such tag; read more so the page still fills.
+		sqlLimit = min(limit*5, searchTagScanCap)
+	}
+	args = append(args, sqlLimit)
+	var titles map[string]string
+	if tagged {
+		var err error
+		if titles, err = pageTitles(ws.DB); err != nil {
+			return nil, err
+		}
+	}
 	rows, err := ws.DB.Query(sql.String(), args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []SearchHit{}
-	for rows.Next() {
+	for rows.Next() && len(out) < limit {
 		var h SearchHit
-		var doc string
-		if err := rows.Scan(&h.PageID, &h.Title, &h.Snippet, &h.UpdatedAt, &doc); err != nil {
+		var doc, data string
+		if err := rows.Scan(&h.PageID, &h.Title, &h.Snippet, &h.UpdatedAt, &doc, &data); err != nil {
 			return nil, err
+		}
+		if tagged {
+			if len(q.notTags) > 0 {
+				if _, _, has := pageHasTag(doc, data, titles, q.notTags, false); has {
+					continue
+				}
+			}
+			if len(q.tags) > 0 {
+				blockID, snippet, ok := pageHasTag(doc, data, titles, q.tags, true)
+				if !ok {
+					continue
+				}
+				if match == "" {
+					// Only tags (and folders) asked for: open the page at the tag.
+					h.BlockID = blockID
+					if snippet != nil {
+						h.Snippet = snippet.Before + snipStart + snippet.Match + snipEnd + snippet.After
+					}
+					out = append(out, h)
+					continue
+				}
+			}
 		}
 		h.BlockID = firstMatchingBlock(doc, q)
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// searchTagScanCap bounds the rows a tag search reads before filtering.
+const searchTagScanCap = 250
+
+// tagMatches reports whether a page's tag (any case) is want or nested under it.
+func tagMatches(tag, want string) bool {
+	tag = strings.ToLower(tag)
+	return tag == want || strings.HasPrefix(tag, want+"/")
+}
+
+// pageHasTag reports whether a page carries the tags in want: every one of
+// them when all is set, any one otherwise. A page's tags are its inline #tags
+// (not in code or link text) and its Tags property. blockID and snippet are
+// where the first inline tag in want sits, when one does.
+func pageHasTag(doc, data string, titles map[string]string, want []string, all bool) (blockID string, snippet *MentionSnippet, ok bool) {
+	found := make([]bool, len(want))
+	mark := func(tag string) bool {
+		hit := false
+		for i, w := range want {
+			if !found[i] && tagMatches(tag, w) {
+				found[i] = true
+				hit = true
+			}
+		}
+		return hit
+	}
+	for _, name := range propertyTags(data) {
+		mark(name)
+	}
+	done := func() bool {
+		count := 0
+		for _, f := range found {
+			if f {
+				count++
+			}
+		}
+		return (all && count == len(want)) || (!all && count > 0)
+	}
+	// The walk goes on past a property match to find a block to open at.
+	eachTagText(doc, titles, func(id string, text []rune, mask []bool) {
+		if snippet != nil && done() {
+			return
+		}
+		for _, span := range findTags(text, mask) {
+			tag := string(text[span.start+1 : span.end])
+			matched := false
+			for _, w := range want {
+				if tagMatches(tag, w) {
+					matched = true
+				}
+			}
+			mark(tag)
+			if matched && snippet == nil {
+				cut := cutSnippet(id, text, span)
+				snippet = &cut
+				blockID = id
+			}
+		}
+	})
+	return blockID, snippet, done()
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Store) searchFallback(ws *WorkspaceDB, query string, limit int) ([]SearchHit, error) {
