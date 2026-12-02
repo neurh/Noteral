@@ -2,8 +2,9 @@
 # workflow starts this after every version tag; you can also run it by hand.
 # The GitHub release matching packaging/npm/package.json's version must exist.
 #
-# Uses npm trusted publishing (OIDC): no token. On npmjs.com, noteral-app's
-# trusted publisher is GitHub Actions, neurh/Noteral, workflow npm-publish.yml.
+# Uses npm trusted publishing (OIDC). On npmjs.com, noteral-app's trusted
+# publisher must be GitHub Actions, neurh/Noteral, workflow npm-publish.yml,
+# no environment. The NPM_TOKEN secret is the fallback if that is missing.
 name: Publish npm
 on:
   workflow_dispatch:
@@ -31,4 +32,7 @@ jobs:
       - name: Publish
         if: env.skip != '1'
         working-directory: packaging/npm
+        # npm tries trusted publishing (OIDC) first and falls back to this
+        # token when npmjs.com refuses the OIDC exchange (it answers 404).
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
         run: npm publish --provenance --access public
