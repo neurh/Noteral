@@ -82,6 +82,7 @@ func TestRenameTagRewritesTextAndSubTags(t *testing.T) {
 
 func TestRenameTagMergesAndProperties(t *testing.T) {
 	st, _ := openTestStore(t)
+	removeWelcomeLibrary(t, st)
 	a := newTitledPage(t, st, "A")
 	save(t, st, a, blocksDoc(t, para("a1", txt("#reading list"))))
 	b := newTitledPage(t, st, "B")

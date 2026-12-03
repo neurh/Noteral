@@ -44,6 +44,7 @@ func TestFindTags(t *testing.T) {
 
 func TestListTags(t *testing.T) {
 	st, _ := openTestStore(t)
+	removeWelcomeLibrary(t, st)
 	lisbon := newTitledPage(t, st, "Lisbon")
 	trip := newTitledPage(t, st, "Trip")
 	save(t, st, trip, blocksDoc(t,

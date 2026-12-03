@@ -29,7 +29,7 @@ func TestBackupNowAndRestoreAsNewWorkspace(t *testing.T) {
 	if !backup.Manual || len(backup.Workspaces) != 1 || backup.Workspaces[0].ID != "ws_default" {
 		t.Fatalf("unexpected backup info: %+v", backup)
 	}
-	if backup.Workspaces[0].Name != "Default Workspace" || backup.Workspaces[0].PageCount != 1 || !backup.Workspaces[0].Exists {
+	if backup.Workspaces[0].Name != "Default Workspace" || backup.Workspaces[0].PageCount != len(welcomeLibrary()) || !backup.Workspaces[0].Exists {
 		t.Fatalf("unexpected backup workspace: %+v", backup.Workspaces[0])
 	}
 
@@ -48,7 +48,7 @@ func TestBackupNowAndRestoreAsNewWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	if restored.ID == "ws_default" || !strings.HasPrefix(restored.Name, "Default Workspace (restored ") || restored.PageCount != 1 {
+	if restored.ID == "ws_default" || !strings.HasPrefix(restored.Name, "Default Workspace (restored ") || restored.PageCount != len(welcomeLibrary()) {
 		t.Fatalf("unexpected restored workspace: %+v", restored)
 	}
 	doc, err := st.OpenPage(restored.ID, "pg_welcome")

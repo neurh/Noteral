@@ -39,6 +39,26 @@ func newTitledPage(t *testing.T, st *Store, title string) string {
 	return page.ID
 }
 
+// removeWelcomeLibrary deletes the seeded Welcome folder, for tests that need
+// a workspace with no tags or links of its own.
+func removeWelcomeLibrary(t *testing.T, st *Store) {
+	t.Helper()
+	snap, err := st.Snapshot("ws_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range snap.Pages {
+		if p.ParentID == "" && p.Kind == KindFolder && p.Title == "Welcome" {
+			if err := st.TrashPage("ws_default", p.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.DeletePagePermanently("ws_default", p.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestPageMentionsLinkedWithContext(t *testing.T) {
 	st, _ := openTestStore(t)
 	target := newTitledPage(t, st, "Lisbon")

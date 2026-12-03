@@ -32,11 +32,13 @@ func TestFirstLaunchSeedsWelcomeExactlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
-	if ws.Workspace.Name != "Default Workspace" || len(ws.Pages) != 1 {
+	seededPages := len(welcomeLibrary())
+	if ws.Workspace.Name != "Default Workspace" || len(ws.Pages) != seededPages {
 		t.Fatalf("unexpected default workspace: %+v", ws)
 	}
-	if ws.Pages[0].ID != "pg_welcome" || ws.Pages[0].Title != "Welcome to Noteral" {
-		t.Fatalf("unexpected seeded page: %+v", ws.Pages[0])
+	welcome, err := st.PageMetaByID("ws_default", "pg_welcome")
+	if err != nil || welcome.Title != "Welcome to Noteral" {
+		t.Fatalf("unexpected seeded page: %+v %v", welcome, err)
 	}
 	if len(ws.Tabs) != 1 || ws.Tabs[0] != "pg_welcome" {
 		t.Fatalf("unexpected tabs: %#v", ws.Tabs)
@@ -55,7 +57,7 @@ func TestFirstLaunchSeedsWelcomeExactlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot after reopen: %v", err)
 	}
-	if len(ws2.Pages) != 1 {
+	if len(ws2.Pages) != seededPages {
 		t.Fatalf("welcome should not be re-seeded, pages=%d", len(ws2.Pages))
 	}
 	var initialized, seeded string
@@ -72,7 +74,7 @@ func TestSaveReopenConflictAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open page: %v", err)
 	}
-	modified := strings.Replace(doc.DocJSON, "A calmer place to think", "A unique zebra workspace", 1)
+	modified := strings.Replace(doc.DocJSON, "Take the tour", "A unique zebra workspace", 1)
 	if modified == doc.DocJSON {
 		t.Fatal("failed to modify document")
 	}
@@ -231,15 +233,16 @@ func TestHomeTabsPersist(t *testing.T) {
 
 func TestBacklinksFavoritesTabsAndTrash(t *testing.T) {
 	st, _ := openTestStore(t)
+	target := newTitledPage(t, st, "Target")
 	child, err := st.CreatePage("ws_default", "")
 	if err != nil {
 		t.Fatalf("create page: %v", err)
 	}
-	linkDoc := `[{"id":"b1","type":"paragraph","props":{},"content":[{"type":"pageLink","props":{"pageId":"pg_welcome"}}],"children":[]}]`
+	linkDoc := `[{"id":"b1","type":"paragraph","props":{},"content":[{"type":"pageLink","props":{"pageId":"` + target + `"}}],"children":[]}]`
 	if _, err := st.SavePage("ws_default", child.ID, linkDoc, child.Revision); err != nil {
 		t.Fatalf("save link doc: %v", err)
 	}
-	backlinks, err := st.GetBacklinks("ws_default", "pg_welcome")
+	backlinks, err := st.GetBacklinks("ws_default", target)
 	if err != nil {
 		t.Fatalf("backlinks: %v", err)
 	}
