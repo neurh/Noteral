@@ -172,7 +172,10 @@ export const useBrowserStore = create<BrowserStore>((set, get) => {
     const tab = get().tab(tabId);
     const location = currentLocation(tab);
     const previous = get().views[tabId];
-    const frameKey = (previous?.frameKey ?? 0) + (force ? 1 : 0);
+    // After a single-page site moved its own address, the frame still has its
+    // first address: going back to it must load it again, not keep the page.
+    const moved = previous !== undefined && previous.frameSrc === location && previous.location !== location;
+    const frameKey = (previous?.frameKey ?? 0) + (force || moved ? 1 : 0);
     set((state) => ({
       views: {
         ...state.views,

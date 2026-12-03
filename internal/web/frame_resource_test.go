@@ -16,7 +16,7 @@ func TestRewriteMarkup(t *testing.T) {
 		`<script src="https://cdn.test/lib.js" integrity="sha-y" crossorigin="anonymous"></script>` +
 		`<img src="/i.png" crossorigin><link rel="icon" href="/f.ico">` +
 		`<script type="module">import "./boot.js"; import("/lazy.js")</script></head>`
-	out := string(rewriteMarkup([]byte(in), base, "wails://localhost"))
+	out := string(rewriteMarkup([]byte(in), base, "wails://localhost", ""))
 	for _, want := range []string{
 		`href="wails://localhost/__browse/r/https/site.test/a.css"`,
 		`href="wails://localhost/__browse/r/https/site.test/docs/m.js"`,
@@ -42,7 +42,7 @@ func TestRewriteModuleAndCSS(t *testing.T) {
 	if !strings.Contains(js, `from"./a.js"`) || !strings.Contains(js, `from "/__browse/r/https/site.test/b.js"`) || !strings.Contains(js, `from'/__browse/r/https/cdn.test/c.js'`) || !strings.Contains(js, `"/not-an-import"`) {
 		t.Fatalf("module rewrite: %s", js)
 	}
-	css := string(rewriteCSS([]byte(`a{background:url(/bg.png)}b{background:url("img/x.png")}@font-face{src:url('https://fonts.test/f.woff2')}`), base))
+	css := string(rewriteCSS([]byte(`a{background:url(/bg.png)}b{background:url("img/x.png")}@font-face{src:url('https://fonts.test/f.woff2')}`), base, ""))
 	if !strings.Contains(css, `url(/__browse/r/https/site.test/bg.png)`) || !strings.Contains(css, `url("img/x.png")`) || !strings.Contains(css, `url('/__browse/r/https/fonts.test/f.woff2')`) {
 		t.Fatalf("css rewrite: %s", css)
 	}

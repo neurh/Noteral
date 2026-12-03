@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"mime"
 	"net/http"
-	"net/http/cookiejar"
 	"regexp"
 	"strings"
 	"sync"
@@ -46,14 +45,16 @@ var frameBridge string
 // are never shared with the assistant or plugin requests.
 var (
 	frameJarOnce sync.Once
-	frameJar     http.CookieJar
+	frameJar     *pageCookieJar
 )
 
+func framePageJar() *pageCookieJar {
+	frameJarOnce.Do(func() { frameJar = newPageCookieJar() })
+	return frameJar
+}
+
 func (c *Client) frameClient() *http.Client {
-	frameJarOnce.Do(func() {
-		jar, _ := cookiejar.New(nil)
-		frameJar = jar
-	})
+	framePageJar()
 	client := *c.http
 	client.Jar = frameJar
 	return &client
@@ -64,7 +65,8 @@ var htmlOpen = regexp.MustCompile(`(?i)<html(\s[^>]*)?>`)
 
 // ServeFrame implements FramePath.
 func (c *Client) ServeFrame(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, ResourcePath) {
+	raw, opts, mirrored := frameTarget(r)
+	if !mirrored && strings.HasPrefix(r.URL.Path, ResourcePath) {
 		c.serveResource(w, r)
 		return
 	}
@@ -81,10 +83,9 @@ func (c *Client) ServeFrame(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	raw := r.URL.Query().Get("url")
 	u, err := parseHTTPURL(raw)
 	if err != nil {
-		writeFrameError(w, raw, "This address can't be opened", err.Error(), http.StatusBadRequest)
+		writeFrameError(w, r, raw, "This address can't be opened", err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -92,7 +93,7 @@ func (c *Client) ServeFrame(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		writeFrameError(w, raw, "This address can't be opened", "invalid URL", http.StatusBadRequest)
+		writeFrameError(w, r, raw, "This address can't be opened", "invalid URL", http.StatusBadRequest)
 		return
 	}
 	req.Header.Set("User-Agent", c.userAgent)
@@ -104,7 +105,7 @@ func (c *Client) ServeFrame(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := c.frameClient().Do(req)
 	if err != nil {
-		writeFrameError(w, u.String(), "This site can't be reached", humanize(ctx, err).Error(), http.StatusBadGateway)
+		writeFrameError(w, r, u.String(), "This site can't be reached", humanize(ctx, err).Error(), http.StatusBadGateway)
 		return
 	}
 	defer res.Body.Close()
@@ -123,7 +124,7 @@ func (c *Client) ServeFrame(w http.ResponseWriter, r *http.Request) {
 
 	body, _, err := readLimited(res.Body, maxFrameBody)
 	if err != nil {
-		writeFrameError(w, final, "This page didn't finish loading", humanize(ctx, err).Error(), http.StatusBadGateway)
+		writeFrameError(w, r, final, "This page didn't finish loading", humanize(ctx, err).Error(), http.StatusBadGateway)
 		return
 	}
 	if mediaType == "" && !strings.HasPrefix(http.DetectContentType(body), "text/html") {
@@ -131,15 +132,41 @@ func (c *Client) ServeFrame(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, final, http.StatusFound)
 		return
 	}
+	scheme := validScheme(opts.Get("scheme"))
+	app := appOriginFrom(r, opts.Get("app"))
+	if mirrored && final != u.String() {
+		// The site redirected: move the frame too, so the page's own
+		// location (which its scripts route on) is the final address.
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, MirrorAddress(res.Request.URL, opts.Get("app"), scheme), http.StatusFound)
+		return
+	}
 	body = toUTF8(body, ctHeader, true)
-	body = rewriteMarkup(body, res.Request.URL, appOrigin(r))
+	body = rewriteMarkup(body, res.Request.URL, app, scheme)
 
 	setFrameHeaders(w, final)
 	w.WriteHeader(res.StatusCode)
 	if r.Method == http.MethodHead {
 		return
 	}
-	_, _ = w.Write(injectBridge(body, final, res.StatusCode))
+	_, _ = w.Write(injectBridge(body, frameConfig{
+		URL:     final,
+		Status:  res.StatusCode,
+		Scheme:  scheme,
+		Cookies: framePageJar().ScriptCookies(res.Request.URL),
+	}))
+}
+
+// frameConfig is what the bridge learns about its page (window.__noteralFrame).
+type frameConfig struct {
+	URL    string `json:"url"`
+	Status int    `json:"status"`
+	Error  string `json:"error,omitempty"`
+	// Scheme is the app's theme, "dark" or "light", when the page should follow it.
+	Scheme string `json:"scheme,omitempty"`
+	// Cookies are the ones the site set that its scripts may read
+	// (document.cookie), so pages that send a CSRF token from a cookie work.
+	Cookies string `json:"cookies,omitempty"`
 }
 
 func setFrameHeaders(w http.ResponseWriter, final string) {
@@ -154,12 +181,26 @@ func setFrameHeaders(w http.ResponseWriter, final string) {
 	}
 }
 
+// frameScrollbars gives pages the app's slim, rounded scrollbars in place of
+// the engine's default ones. A mid gray reads on light and dark pages alike.
+// The page's own scrollbar sits outside its canvas, so its track takes the
+// page's background (the bridge sets --noteral-page-bg), not the frame's.
+// It comes first in the page's head, so a site that styles its own
+// scrollbars (or hides them with scrollbar-width) keeps its design.
+const frameScrollbars = `::-webkit-scrollbar{width:10px;height:10px}` +
+	`::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}` +
+	`html::-webkit-scrollbar-track,html::-webkit-scrollbar-corner,body::-webkit-scrollbar-track,body::-webkit-scrollbar-corner{background:var(--noteral-page-bg,Canvas)}` +
+	`::-webkit-scrollbar-thumb{background:rgba(128,128,128,.4);border:3px solid transparent;background-clip:padding-box;border-radius:8px;min-height:32px}` +
+	`::-webkit-scrollbar-thumb:hover{background:rgba(128,128,128,.6);border-width:2px;background-clip:padding-box}` +
+	`::-webkit-scrollbar-thumb:active{background:rgba(128,128,128,.75);border-width:2px;background-clip:padding-box}`
+
 // injectBridge puts the base URL and the bridge script in front of the page's
 // own markup, so relative links and assets resolve against the site and the
 // bridge runs before any of the page's scripts.
-func injectBridge(body []byte, final string, status int) []byte {
-	config, _ := json.Marshal(map[string]any{"url": final, "status": status})
-	prelude := `<meta charset="utf-8"><base href="` + template.HTMLEscapeString(final) + `">` +
+func injectBridge(body []byte, cfg frameConfig) []byte {
+	config, _ := json.Marshal(cfg)
+	prelude := `<meta charset="utf-8"><base data-noteral href="` + template.HTMLEscapeString(cfg.URL) + `">` +
+		`<style data-noteral>` + frameScrollbars + `</style>` +
 		`<script>window.__noteralFrame=` + string(config) + `;` + frameBridge + `</script>`
 	if loc := headOpen.FindIndex(body); loc != nil {
 		return splice(body, loc[1], prelude)
@@ -190,11 +231,15 @@ code{font-size:12.5px;opacity:.75}
 </style></head><body><main><h1>{{.Title}}</h1><p>{{.Detail}}</p>{{if .URL}}<p><code>{{.URL}}</code></p>{{end}}</main>
 <script>window.__noteralFrame={{.Config}};{{.Bridge}}</script></body></html>`))
 
-func writeFrameError(w http.ResponseWriter, rawURL, title, detail string, status int) {
+func writeFrameError(w http.ResponseWriter, r *http.Request, rawURL, title, detail string, status int) {
 	setFrameHeaders(w, "")
 	w.WriteHeader(status)
-	config := map[string]any{"url": rawURL, "status": status, "error": detail}
-	_ = frameErrorPage.Execute(w, map[string]any{
+	_, opts, _ := frameTarget(r)
+	scheme := validScheme(opts.Get("scheme"))
+	config := frameConfig{URL: rawURL, Status: status, Error: detail, Scheme: scheme}
+	var page bytes.Buffer
+	defer func() { _, _ = w.Write(forceMarkupColorScheme(page.Bytes(), scheme)) }()
+	_ = frameErrorPage.Execute(&page, map[string]any{
 		"Title":  title,
 		"Detail": detail,
 		"URL":    rawURL,

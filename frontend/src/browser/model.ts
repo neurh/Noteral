@@ -416,6 +416,8 @@ export function serializeBrowserData(data: BrowserData, openTabs: Iterable<strin
 
 /** Where the app serves web pages for browser tabs (see internal/web/frame.go). */
 export const FRAME_PATH = "/__browse";
+/** Marks a page frame address (web.MirrorParam). */
+export const FRAME_PARAM = "__noteral";
 
 /**
  * Sites that only work as themselves: their pages need scripts and cookies
@@ -436,8 +438,9 @@ export function isDirectFrame(location: string): boolean {
   return Boolean(directSite(location));
 }
 
-/** The address the page frame loads for a location. */
-export function frameSource(location: string): string {
+/** The address the page frame loads for a location. With a scheme, pages that
+ * support light and dark follow the app's theme instead of the system's. */
+export function frameSource(location: string, scheme?: "light" | "dark"): string {
   if (!isWebLocation(location)) return "";
   const site = directSite(location);
   if (site) {
@@ -446,15 +449,31 @@ export function frameSource(location: string): string {
     url.searchParams.set(site.param[0], site.param[1]);
     return url.toString();
   }
-  // The page's <base> points at the site, so the frame handler needs the
-  // app's own origin to write addresses that load through it.
+  // Pages load at the site's own path on the app's origin, so single-page
+  // sites start on the right route (internal/web/frame_mirror.go). The
+  // marker parameter carries the site's origin, the app's origin (the page's
+  // <base> points at the site, so rewritten addresses need it) and the theme.
+  const url = new URL(location);
+  const options = new URLSearchParams({ o: url.origin });
   const app = typeof window === "undefined" ? "" : window.location.origin;
-  const appParam = app && app !== "null" ? `&app=${encodeURIComponent(app)}` : "";
-  return `${FRAME_PATH}?url=${encodeURIComponent(location)}${appParam}`;
+  if (app && app !== "null") options.set("app", app);
+  if (scheme) options.set("scheme", scheme);
+  const query = url.search ? `${url.search}&` : "?";
+  return `${url.pathname || "/"}${query}${FRAME_PARAM}=${encodeURIComponent(options.toString())}${url.hash}`;
 }
 
 /** Drops parameters frameSource added, so the address bar shows the real address. */
 export function cleanLocation(location: string): string {
+  if (location.includes(`${FRAME_PARAM}=`)) {
+    // The page frame's own marker never belongs in a site's address.
+    try {
+      const url = new URL(location);
+      url.searchParams.delete(FRAME_PARAM);
+      location = url.toString();
+    } catch {
+      // Not an address; nothing to strip.
+    }
+  }
   const site = directSite(location);
   if (!site?.param) return location;
   try {

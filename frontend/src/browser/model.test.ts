@@ -95,9 +95,12 @@ describe("search engines", () => {
   });
 
   it("frames sites through the app unless they allow framing", () => {
-    expect(frameSource("https://example.com/a?b=1")).toBe("/__browse?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1");
+    expect(frameSource("https://example.com/a?b=1#c")).toBe(`/a?b=1&__noteral=${encodeURIComponent(`o=https%3A%2F%2Fexample.com`)}#c`);
     expect(frameSource("https://www.google.com/search?q=x")).toBe("https://www.google.com/search?q=x&igu=1");
     expect(cleanLocation("https://www.google.com/search?q=x&igu=1")).toBe("https://www.google.com/search?q=x");
+    expect(frameSource("https://example.com/", "dark")).toBe(`/?__noteral=${encodeURIComponent(`o=https%3A%2F%2Fexample.com&scheme=dark`)}`);
+    expect(frameSource("https://www.bing.com/", "dark")).toBe("https://www.bing.com/");
+    expect(cleanLocation("https://react.dev/learn?__noteral=o%3Dx&__noteral=o%3Dx")).toBe("https://react.dev/learn");
     expect(frameSource("")).toBe("");
   });
 

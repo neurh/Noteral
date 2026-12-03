@@ -4,6 +4,9 @@
   var parent = window.parent;
   if (!parent || parent === window) return;
   var base = config.url || "";
+  var scheme = config.scheme === "dark" || config.scheme === "light" ? config.scheme : "";
+  var appBase = location.protocol + "//" + location.host;
+  var resourcePath = "/__browse/r/";
 
   function send(message) {
     message.source = "noteral-browse";
@@ -11,12 +14,61 @@
       parent.postMessage(message, "*");
     } catch (error) {}
   }
+  // The frame's own marker parameter (web.MirrorParam): the page lives at
+  // the site's path on the app's origin, with this added to its query.
+  var mirrorParam = "__noteral";
+  var mirrorPair = (function () {
+    var pairs = location.search.slice(1).split("&");
+    for (var i = 0; i < pairs.length; i++) if (pairs[i].indexOf(mirrorParam + "=") === 0) return pairs[i];
+    return "";
+  })();
+  function withoutMirror(search) {
+    var kept = String(search || "").replace(/^\?/, "").split("&").filter(function (pair) {
+      return pair && pair.indexOf(mirrorParam + "=") !== 0;
+    });
+    return kept.length ? "?" + kept.join("&") : "";
+  }
+  function withMirror(search) {
+    if (!mirrorPair) return search;
+    var clean = withoutMirror(search);
+    return (clean ? clean + "&" : "?") + mirrorPair;
+  }
+  // The document lives at the app's address, so addresses scripts build from
+  // location point at the app; those were meant for the site.
+  function toSite(u) {
+    if (u.protocol + "//" + u.host !== appBase) return u;
+    if (u.pathname.indexOf("/__browse") === 0 && !mirrorPair) {
+      var site = unproxy(u.href);
+      return site ? new URL(site) : u;
+    }
+    if (u.pathname.indexOf(resourcePath) === 0) {
+      var resource = unproxy(u.href);
+      if (resource) return new URL(resource);
+    }
+    return new URL(u.pathname + withoutMirror(u.search) + u.hash, base);
+  }
   function absolute(href) {
     try {
-      return new URL(href, base || document.baseURI).href;
+      var u = toSite(new URL(href, base || document.baseURI));
+      // Relative addresses resolve against the site, so one a script built
+      // from location.search still carries the frame's marker.
+      if (mirrorPair && u.search.indexOf(mirrorParam + "=") >= 0) u.search = withoutMirror(u.search);
+      return u.href;
     } catch (error) {
       return "";
     }
+  }
+  // The site address behind a resource-proxy address, or "".
+  function unproxy(href) {
+    var at = String(href || "").indexOf(appBase + resourcePath);
+    if (at !== 0) return "";
+    var rest = String(href).slice(appBase.length + resourcePath.length);
+    if (rest.charAt(0) === "~") rest = rest.slice(rest.indexOf("/") + 1);
+    var cut = rest.indexOf("/");
+    if (cut < 0) return "";
+    var proto = rest.slice(0, cut);
+    if (proto !== "http" && proto !== "https") return "";
+    return proto + "://" + rest.slice(cut + 1);
   }
   function samePage(target) {
     try {
@@ -27,6 +79,8 @@
       return false;
     }
   }
+
+  var nativeFetch = window.fetch;
 
   // The page runs in an opaque origin, where touching storage or cookies
   // throws. Give it in-memory stand-ins so ordinary sites keep working.
@@ -50,10 +104,18 @@
       } catch (ignored) {}
     }
   });
+  // document.cookie starts with the cookies the site set for scripts, and
+  // cookies scripts set go to the app's jar too, so the site's own requests
+  // (which the proxy makes) carry them.
+  var cookieWrites = Promise.resolve();
   try {
     document.cookie;
   } catch (error) {
     var jar = {};
+    String(config.cookies || "").split(/;\s*/).forEach(function (pair) {
+      var at = pair.indexOf("=");
+      if (at > 0) jar[pair.slice(0, at).trim()] = pair.slice(at + 1).trim();
+    });
     try {
       Object.defineProperty(document, "cookie", {
         configurable: true,
@@ -61,9 +123,28 @@
           return Object.keys(jar).map(function (k) { return k + "=" + jar[k]; }).join("; ");
         },
         set: function (value) {
-          var pair = String(value).split(";")[0];
+          var text = String(value);
+          var pair = text.split(";")[0];
           var at = pair.indexOf("=");
-          if (at > 0) jar[pair.slice(0, at).trim()] = pair.slice(at + 1).trim();
+          if (at <= 0) return;
+          var name = pair.slice(0, at).trim();
+          var expired = /;\s*max-age\s*=\s*(0|-\d+)\s*(;|$)/i.test(text) || (function () {
+            var match = /;\s*expires\s*=\s*([^;]+)/i.exec(text);
+            var when = match ? Date.parse(match[1]) : NaN;
+            return !isNaN(when) && when <= Date.now();
+          })();
+          if (expired) delete jar[name];
+          else jar[name] = pair.slice(at + 1).trim();
+          if (typeof nativeFetch === "function" && /^https?:/i.test(base)) {
+            var write = nativeFetch(appBase + resourcePath + "~cookie", {
+              method: "POST",
+              mode: "no-cors",
+              credentials: "omit",
+              keepalive: true,
+              body: JSON.stringify({ url: base, cookie: text }),
+            }).then(function () {}, function () {});
+            cookieWrites = Promise.all([cookieWrites, write]).then(function () {});
+          }
         },
       });
     } catch (ignored) {}
@@ -131,9 +212,7 @@
   // sites don't accept the page's opaque origin. Send them through the app's
   // resource proxy, which makes the same request with the page's cookies and
   // lets the page read the answer.
-  var appBase = location.protocol + "//" + location.host;
-  var resourcePath = "/__browse/r/";
-  function proxied(target) {
+  function proxied(target, sheetScheme) {
     var u;
     try {
       u = new URL(String(target), base || document.baseURI);
@@ -143,6 +222,7 @@
     if (u.protocol + "//" + u.host === appBase) {
       // Scripts that build addresses from location get the app's own
       // origin back; anything outside the proxy was meant for the site.
+      if (u.pathname.indexOf(resourcePath) === 0) return u.href;
       if (u.pathname.indexOf("/__browse") === 0) return "";
       try {
         u = new URL(u.pathname + u.search, base);
@@ -151,12 +231,11 @@
       }
     }
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
-    return appBase + resourcePath + u.protocol.slice(0, -1) + "/" + u.host + u.pathname + u.search;
+    return appBase + resourcePath + (sheetScheme ? "~" + sheetScheme + "/" : "") + u.protocol.slice(0, -1) + "/" + u.host + u.pathname + u.search;
   }
   function unsafe(method) {
     return !/^(get|head)$/i.test(method || "GET");
   }
-  var nativeFetch = window.fetch;
   if (typeof nativeFetch === "function") {
     window.fetch = function (input, init) {
       var isRequest = typeof Request !== "undefined" && input instanceof Request;
@@ -174,13 +253,47 @@
       options.headers = headers;
       if (options.mode === "navigate" || options.mode === "same-origin") delete options.mode;
       if (isRequest && unsafe(options.method) && !(init && "body" in init)) {
-        return input.clone().arrayBuffer().then(function (body) {
-          options.body = body;
+        return Promise.all([input.clone().arrayBuffer(), cookieWrites]).then(function (done) {
+          options.body = done[0];
           return nativeFetch(to, options);
         });
       }
-      return nativeFetch(to, options);
+      return cookieWrites.then(function () {
+        return nativeFetch(to, options);
+      });
     };
+  }
+
+  // Answers name the proxy as their address; scripts that check where a
+  // request ended up (redirect handling, Turbo, htmx) want the site's.
+  function siteAddress(raw, final) {
+    if (final) return final;
+    return unproxy(raw) || raw;
+  }
+  function patchGetter(proto, name, wrap) {
+    var desc = proto && Object.getOwnPropertyDescriptor(proto, name);
+    if (!desc || !desc.get) return;
+    try {
+      Object.defineProperty(proto, name, {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: function () { return wrap.call(this, desc.get.call(this)); },
+      });
+    } catch (ignored) {}
+  }
+  if (typeof Response !== "undefined") {
+    patchGetter(Response.prototype, "url", function (raw) {
+      var final = "";
+      try { final = unproxy(raw) ? this.headers.get("X-Noteral-Url") || "" : ""; } catch (error) {}
+      return siteAddress(raw, final);
+    });
+  }
+  if (typeof XMLHttpRequest !== "undefined") {
+    patchGetter(XMLHttpRequest.prototype, "responseURL", function (raw) {
+      var final = "";
+      try { final = unproxy(raw) && this.readyState >= 2 ? this.getResponseHeader("X-Noteral-Url") || "" : ""; } catch (error) {}
+      return siteAddress(raw, final);
+    });
   }
   if (typeof XMLHttpRequest !== "undefined") {
     var xhrOpen = XMLHttpRequest.prototype.open;
@@ -218,20 +331,253 @@
     window.EventSource.prototype = NativeEventSource.prototype;
   }
 
-  // Single-page sites change the address with the History API. The document
-  // itself lives at the app's /__browse address, so the real call would throw;
-  // keep the state and tell the app the new address instead.
+  // Scripts and stylesheets a page adds itself get the same treatment the
+  // proxy gives the ones in its markup: module scripts and stylesheets load
+  // through the proxy (they need CORS, and stylesheets follow the app's
+  // theme), and other scripts drop crossorigin/integrity so they load
+  // without CORS, which every site allows.
+  function prepare(node) {
+    if (!node || node.nodeType !== 1) return;
+    var tag = node.tagName;
+    if (tag === "SCRIPT") {
+      var src = node.getAttribute("src");
+      if (!src) return;
+      if (/^\s*module\s*$/i.test(node.getAttribute("type") || "")) {
+        var to = unproxy(node.src) ? "" : proxied(src);
+        if (to) node.setAttribute("src", to);
+      } else {
+        node.removeAttribute("crossorigin");
+      }
+      node.removeAttribute("integrity");
+    } else if (tag === "LINK") {
+      var href = node.getAttribute("href");
+      if (!href) return;
+      var rel = " " + String(node.getAttribute("rel") || "").toLowerCase() + " ";
+      var as = String(node.getAttribute("as") || "").toLowerCase();
+      var sheet = rel.indexOf(" stylesheet ") >= 0 || (rel.indexOf(" preload ") >= 0 && as === "style");
+      var cors = sheet || rel.indexOf(" modulepreload ") >= 0 || (rel.indexOf(" preload ") >= 0 && (as === "font" || as === "fetch" || as === "script"));
+      if (cors && !unproxy(node.href)) {
+        var next = proxied(href, sheet ? scheme : "");
+        if (next) node.setAttribute("href", next);
+      }
+      node.removeAttribute("integrity");
+    } else if (tag === "STYLE" && scheme) {
+      themeStyle(node);
+    }
+  }
+  function prepareTree(node) {
+    if (!node) return;
+    if (node.nodeType === 11) {
+      for (var child = node.firstChild; child; child = child.nextSibling) prepareTree(child);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    prepare(node);
+    if (node.querySelectorAll && node.firstElementChild) {
+      var inner = node.querySelectorAll("script[src], link[href], style");
+      for (var i = 0; i < inner.length; i++) prepare(inner[i]);
+    }
+  }
+  function patchInsert(proto, name, nodesAt) {
+    var original = proto && proto[name];
+    if (typeof original !== "function") return;
+    proto[name] = function () {
+      for (var i = nodesAt; i < arguments.length; i++) {
+        if (arguments[i] && typeof arguments[i] === "object") prepareTree(arguments[i]);
+      }
+      return original.apply(this, arguments);
+    };
+  }
+  patchInsert(Node.prototype, "appendChild", 0);
+  patchInsert(Node.prototype, "insertBefore", 0);
+  patchInsert(Node.prototype, "replaceChild", 0);
+  patchInsert(Element.prototype, "append", 0);
+  patchInsert(Element.prototype, "prepend", 0);
+  patchInsert(Element.prototype, "before", 0);
+  patchInsert(Element.prototype, "after", 0);
+  patchInsert(Element.prototype, "replaceWith", 0);
+  patchInsert(Element.prototype, "insertAdjacentElement", 1);
+
+  // The app's theme. The proxy already rewrote the page's own stylesheets;
+  // media queries scripts ask about, and styles they add, follow it here.
+  var colorSchemeQuery = /\(\s*prefers-color-scheme\s*:\s*(dark|light|no-preference)\s*\)/gi;
+  var colorSchemeBoth = /(color-scheme\s*:\s*)(light\s+dark|dark\s+light)\b/gi;
+  function themeCss(css) {
+    if (!scheme || !css || String(css).indexOf("color-scheme") < 0) return css;
+    return String(css)
+      .replace(colorSchemeQuery, function (match, want) {
+        return want.toLowerCase() === scheme ? "(min-width:0px)" : "(min-width:100000px)";
+      })
+      .replace(colorSchemeBoth, "$1" + scheme);
+  }
+  // Styles scripts build (web components' constructed sheets) name images
+  // relative to the site. Mask images and fonts always load with CORS, which
+  // an opaque origin fails against the site, so send them through the proxy.
+  var cssUrl = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
+  function sheetCss(css) {
+    if (css == null) return css;
+    var text = String(css);
+    if (text.indexOf("url(") >= 0) {
+      text = text.replace(cssUrl, function (match, quote, ref) {
+        if (/^(data|blob|about):|^#/i.test(ref)) return match;
+        var next = proxied(ref, "");
+        return next ? "url(" + quote + next + quote + ")" : match;
+      });
+    }
+    return themeCss(text);
+  }
+  function themeStyle(node) {
+    var text = node.textContent;
+    var next = sheetCss(text);
+    if (next !== text) node.textContent = next;
+  }
+  if (typeof CSSStyleSheet !== "undefined") {
+    var sheetProto = CSSStyleSheet.prototype;
+    ["insertRule", "replace", "replaceSync"].forEach(function (name) {
+      var original = sheetProto[name];
+      if (typeof original !== "function") return;
+      sheetProto[name] = function (text) {
+        var args = Array.prototype.slice.call(arguments);
+        args[0] = sheetCss(text);
+        return original.apply(this, args);
+      };
+    });
+  }
+  if (scheme) {
+    var nativeMatchMedia = window.matchMedia;
+    if (typeof nativeMatchMedia === "function") {
+      window.matchMedia = function (query) {
+        return nativeMatchMedia.call(window, themeCss(String(query)));
+      };
+    }
+  }
+  // Style text that scripts write (CSS-in-JS libraries, web components'
+  // shadow roots): only <style> elements are watched for text changes, not
+  // the whole page. Rewriting is idempotent, so a rewrite never loops.
+  var styleText = new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var node = records[i].target;
+      while (node && node.tagName !== "STYLE") node = node.parentNode;
+      if (node) themeStyle(node);
+    }
+  });
+  function watchStyle(node) {
+    if (node.__noteralWatched) return;
+    node.__noteralWatched = true;
+    themeStyle(node);
+    styleText.observe(node, { subtree: true, childList: true, characterData: true });
+  }
+  var styleAdded = new MutationObserver(function (records) {
+    for (var i = 0; i < records.length; i++) {
+      var added = records[i].addedNodes;
+      for (var j = 0; j < added.length; j++) {
+        var node = added[j];
+        if (node.nodeType !== 1 && node.nodeType !== 11) continue;
+        if (node.tagName === "STYLE") watchStyle(node);
+        else if (node.querySelectorAll) {
+          var inner = node.querySelectorAll("style");
+          for (var k = 0; k < inner.length; k++) watchStyle(inner[k]);
+        }
+      }
+    }
+  });
+  styleAdded.observe(document, { subtree: true, childList: true });
+  var nativeAttachShadow = Element.prototype.attachShadow;
+  if (typeof nativeAttachShadow === "function") {
+    Element.prototype.attachShadow = function () {
+      var root = nativeAttachShadow.apply(this, arguments);
+      try {
+        styleAdded.observe(root, { subtree: true, childList: true });
+      } catch (error) {}
+      return root;
+    };
+  }
+
+  // The page's scrollbar track (frame.go, frameScrollbars) takes the page's
+  // own background, so a dark page never gets a white strip beside it.
+  function pageBackground() {
+    var nodes = [document.body, document.documentElement];
+    for (var i = 0; i < nodes.length; i++) {
+      if (!nodes[i]) continue;
+      var color = getComputedStyle(nodes[i]).backgroundColor;
+      if (color && !/^(transparent|rgba\([^)]*,\s*0\))$/.test(color)) return color;
+    }
+    return "";
+  }
+  // Written into the bridge's own <style>, never onto <html>, so pages that
+  // hydrate their root element see the markup they rendered.
+  var pageBg = null;
+  var scrollStyle = null;
+  var scrollCss = "";
+  function syncPageBackground() {
+    if (!scrollStyle) {
+      scrollStyle = document.querySelector("style[data-noteral]");
+      if (!scrollStyle) return;
+      scrollCss = scrollStyle.textContent;
+    }
+    var color = pageBackground();
+    if (color === pageBg) return;
+    pageBg = color;
+    scrollStyle.textContent = scrollCss + (color ? ":root{--noteral-page-bg:" + color + "}" : "");
+  }
+  var pageBgQueued = false;
+  function queuePageBackground() {
+    if (pageBgQueued) return;
+    pageBgQueued = true;
+    setTimeout(function () {
+      pageBgQueued = false;
+      syncPageBackground();
+    }, 50);
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    syncPageBackground();
+    // Sites switch themes by changing a class or attribute on <html> or <body>.
+    var themeWatch = new MutationObserver(queuePageBackground);
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "data-color-mode", "theme", "dark"] });
+    if (document.body) themeWatch.observe(document.body, { attributes: true, attributeFilter: ["class", "data-theme"] });
+  });
+  window.addEventListener("load", function () {
+    syncPageBackground();
+    setTimeout(syncPageBackground, 1000);
+  });
+
+  // Single-page sites change the address with the History API. The page
+  // lives at the site's path on the app's origin, so the frame's real
+  // address moves along (location.pathname, .search and .hash stay right
+  // for the site's router); the app is told the site address either way.
+  var siteOrigin = "";
+  try {
+    siteOrigin = new URL(base).origin;
+  } catch (error) {}
   ["pushState", "replaceState"].forEach(function (name) {
     var original = history[name];
     if (typeof original !== "function") return;
     history[name] = function (state, title, url) {
-      try {
-        original.call(history, state, title);
-      } catch (error) {}
+      var moved = false;
+      if (url != null && url !== "" && mirrorPair) {
+        try {
+          var target = new URL(absolute(String(url)));
+          if (target.origin === siteOrigin) {
+            // Absolute: a relative address would resolve against the
+            // site's <base>, which the frame's own URL may not change to.
+            original.call(history, state, title, appBase + target.pathname + withMirror(target.search) + target.hash);
+            moved = true;
+          }
+        } catch (error) {}
+      }
+      if (!moved) {
+        try {
+          original.call(history, state, title);
+        } catch (error) {}
+      }
       if (url != null && url !== "") {
         var next = absolute(String(url));
         if (/^https?:/i.test(next)) {
           base = next;
+          // Relative addresses resolve against the new address, as they
+          // would on the site.
+          var baseTag = document.querySelector("base[data-noteral]");
+          if (baseTag) baseTag.setAttribute("href", next);
           send({ type: "location", url: next, soft: name === "pushState" ? "push" : "replace" });
         }
       }
@@ -249,8 +595,11 @@
     while (node && node.nodeType !== 1) node = node.parentNode;
     return node && node.closest ? node.closest("a[href], area[href]") : null;
   }
+  // Links are handled after the page's own handlers, so single-page sites
+  // route in place (and load their data) the way they do in a browser. Only
+  // a click the page left alone becomes an app navigation.
   function onClick(event) {
-    if (event.defaultPrevented || event.button > 1) return;
+    if (event.defaultPrevented || event.button > 1 || event.__noteralDone) return;
     var link = linkFrom(event);
     if (!link || link.hasAttribute("download")) return;
     var href = link.getAttribute("href") || "";
@@ -259,14 +608,32 @@
     var target = absolute(href);
     if (!/^https?:/i.test(target)) return;
     if (samePage(target)) return;
+    event.__noteralDone = true;
     event.preventDefault();
-    var newTab = event.ctrlKey || event.metaKey || event.button === 1 || link.target === "_blank";
+    var newTab = event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1 || (link.target && link.target !== "_self" && link.target !== "_top" && link.target !== "_parent");
     send({ type: "navigate", url: target, newTab: !!newTab, background: !!(event.ctrlKey || event.metaKey || event.button === 1) });
   }
-  document.addEventListener("click", onClick, true);
-  document.addEventListener("auxclick", function (event) {
+  // A page that stops the click on its way up still gets its default
+  // navigation, which would leave the proxy: catch it right after that
+  // handler has run.
+  function watchStop(event) {
+    ["stopPropagation", "stopImmediatePropagation"].forEach(function (name) {
+      var original = event[name];
+      event[name] = function () {
+        if (!event.__noteralWatched) {
+          event.__noteralWatched = true;
+          Promise.resolve().then(function () { onClick(event); });
+        }
+        return original.apply(event, arguments);
+      };
+    });
+  }
+  window.addEventListener("click", watchStop, true);
+  window.addEventListener("auxclick", watchStop, true);
+  window.addEventListener("click", onClick);
+  window.addEventListener("auxclick", function (event) {
     if (event.button === 1) onClick(event);
-  }, true);
+  });
 
   document.addEventListener("submit", function (event) {
     var form = event.target;
@@ -319,7 +686,7 @@
         return;
       }
       event.preventDefault();
-      send({ type: "navigate", url: target, newTab: false, replace: event.navigationType === "replace" });
+      send({ type: "navigate", url: target, newTab: false, replace: event.navigationType === "replace" || event.navigationType === "reload" });
     });
   }
 
@@ -337,9 +704,111 @@
     send({ type: "key", key: key, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, shift: event.shiftKey });
   }, true);
 
+  // Right-click: the app draws the menu, with what was under the pointer.
+  // Pages that draw their own menu (they cancel the event) keep it.
+  var menuTarget = null;
+  function editableFrom(node) {
+    while (node && node.nodeType !== 1) node = node.parentNode;
+    if (!node) return null;
+    if (node.tagName === "TEXTAREA") return node.disabled ? null : node;
+    if (node.tagName === "INPUT") {
+      var type = (node.getAttribute("type") || "text").toLowerCase();
+      if (!/^(text|search|url|email|tel|password|number)$/.test(type) || node.disabled) return null;
+      return node;
+    }
+    if (node.isContentEditable) {
+      while (node.parentNode && node.parentNode.isContentEditable) node = node.parentNode;
+      return node;
+    }
+    return null;
+  }
+  function selectedText(editable) {
+    if (editable && (editable.tagName === "INPUT" || editable.tagName === "TEXTAREA")) {
+      try {
+        if (editable.selectionStart != null && editable.selectionEnd > editable.selectionStart) return editable.value.slice(editable.selectionStart, editable.selectionEnd);
+      } catch (error) {}
+      return "";
+    }
+    var selection = window.getSelection();
+    return selection ? String(selection) : "";
+  }
+  window.addEventListener("contextmenu", function (event) {
+    if (event.defaultPrevented) return;
+    // The element really clicked, inside web components' shadow roots too
+    // (event.target stops at their host).
+    var path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    var node = path.length ? path[0] : event.target;
+    while (node && node.nodeType !== 1) node = node.parentNode;
+    if (!node) return;
+    event.preventDefault();
+    var link = null;
+    var media = null;
+    var editable = null;
+    var chain = path.length ? path : [node];
+    for (var i = 0; i < chain.length; i++) {
+      var el = chain[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (!link && (el.tagName === "A" || el.tagName === "AREA") && el.hasAttribute("href")) link = el;
+      if (!media && /^(IMG|VIDEO|AUDIO)$/.test(el.tagName)) media = el;
+      if (!editable) editable = editableFrom(el);
+    }
+    menuTarget = { editable: editable };
+    var info = { type: "contextmenu", x: event.clientX, y: event.clientY, selection: selectedText(editable).slice(0, 20000) };
+    if (link) {
+      var href = absolute(link.getAttribute("href") || "");
+      if (/^https?:/i.test(href)) info.link = { url: href, text: String(link.textContent || "").trim().slice(0, 300) };
+    }
+    if (media) {
+      var src = absolute(media.currentSrc || media.getAttribute("src") || "");
+      if (/^https?:/i.test(src)) info.media = { kind: media.tagName.toLowerCase(), url: src, alt: String(media.getAttribute("alt") || "").slice(0, 300) };
+    }
+    if (editable) {
+      var password = editable.tagName === "INPUT" && /^password$/i.test(editable.getAttribute("type") || "");
+      info.editable = { password: password, empty: editable.isContentEditable ? !String(editable.textContent || "").trim() : !editable.value };
+      if (password) info.selection = "";
+    }
+    send(info);
+  });
+  function runCommand(data) {
+    var editable = (menuTarget && menuTarget.editable) || editableFrom(document.activeElement);
+    if (editable && editable.focus) editable.focus();
+    switch (data.command) {
+      case "paste":
+        if (!editable) return;
+        if (!document.execCommand("insertText", false, String(data.text || "")) && (editable.tagName === "INPUT" || editable.tagName === "TEXTAREA")) {
+          var start = editable.selectionStart || 0;
+          var end = editable.selectionEnd || 0;
+          editable.setRangeText(String(data.text || ""), start, end, "end");
+          editable.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        return;
+      case "cut":
+        if (editable) document.execCommand("delete");
+        return;
+      case "undo":
+      case "redo":
+        document.execCommand(data.command);
+        return;
+      case "selectAll":
+        if (editable && editable.select) editable.select();
+        else if (editable) {
+          var range = document.createRange();
+          range.selectNodeContents(editable);
+          var selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        } else document.execCommand("selectAll");
+        return;
+    }
+  }
+
   window.addEventListener("message", function (event) {
     if (event.source !== parent) return;
     var data = event.data || {};
+    if (data.type === "noteral-command") {
+      runCommand(data);
+      return;
+    }
     if (data.type === "noteral-selection") {
       var selection = window.getSelection();
       var html = "";

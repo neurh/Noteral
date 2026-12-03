@@ -216,7 +216,6 @@
 .browser-reader-body.md table { font-family: var(--font-ui); font-size: 0.8em; }
 .browser-reader ::selection { background: var(--selection); }
 .browser-reader-more { margin: 26px 0 0; font: 13px var(--font-ui); color: var(--text-muted); }
-.browser-reader-foot { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--border); font-family: var(--font-ui); }
 
 .browser-reader-skeleton .sk { height: 12px; margin: 0 0 11px; border-radius: 6px; background: var(--bg-sunken); }
 .browser-reader-skeleton .sk-title { height: 26px; width: 84%; margin: 14px 0 10px; }

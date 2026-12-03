@@ -47,8 +47,11 @@ func TestServeFrame(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, `<base href="`+site.URL+`/page">`) || !strings.Contains(body, "window.__noteralFrame=") {
+	if !strings.Contains(body, `<base data-noteral href="`+site.URL+`/page">`) || !strings.Contains(body, "window.__noteralFrame=") {
 		t.Fatalf("bridge not injected: %s", body[:min(300, len(body))])
+	}
+	if !strings.Contains(body, "<style data-noteral>::-webkit-scrollbar{") || strings.Index(body, "<style data-noteral>") > strings.Index(body, "<title>") {
+		t.Fatal("scrollbar style must come before the page's own styles")
 	}
 	if strings.Index(body, "window.__noteralFrame") > strings.Index(body, "<title>") {
 		t.Fatal("bridge must run before the page's own head")

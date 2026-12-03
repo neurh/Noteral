@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
   Bookmark,
   Check,
@@ -22,6 +21,7 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { Clipboard } from "@wailsio/runtime";
 import { openExternal } from "../components/home/widgets";
 import { PagePickerDialog } from "../components/PagePickerDialog";
 import { PageIcon } from "../components/PageIcon";
@@ -29,7 +29,9 @@ import { openSettings } from "../components/SettingsDialog";
 import { Markdown } from "../lib/markdownView";
 import { popups, type PopupMenuItem } from "../lib/popups";
 import { errorMessage } from "../lib/api";
+import { modKeyLabel } from "../lib/toastUndo";
 import { useAppStore } from "../store";
+import { pageMenuItems, type PageTarget } from "./contextMenu";
 import { CLIP_FOLDER_TITLE, clipToNewPage, clipToPage, fragmentMarkdown, selectionMarkdown, type ClipInput } from "./clip";
 import {
   READER_SIZES,
@@ -67,7 +69,34 @@ type BridgeMessage =
   | FrameMessage
   | { type: "navigate"; url: string; newTab?: boolean; background?: boolean; external?: boolean; replace?: boolean }
   | { type: "key"; key: string; ctrl?: boolean; meta?: boolean; alt?: boolean; shift?: boolean }
-  | { type: "selection"; id: number; text?: string; html?: string };
+  | { type: "selection"; id: number; text?: string; html?: string }
+  | ({ type: "contextmenu"; x: number; y: number } & PageTarget);
+
+/** Copy text, falling back to the desktop clipboard where the web one is refused. */
+async function copyText(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // Fall through to the native clipboard.
+  }
+  await Clipboard.SetText(text).catch(() => undefined);
+}
+
+/** The clipboard's text: the desktop clipboard, or the browser's in the server build. Empty when unreadable. */
+async function readClipboard(): Promise<string> {
+  try {
+    return (await Clipboard.Text()) ?? "";
+  } catch {
+    try {
+      return (await navigator.clipboard?.readText()) ?? "";
+    } catch {
+      return "";
+    }
+  }
+}
 
 let selectionRequests = 0;
 
@@ -99,6 +128,12 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
   const selectionWaiters = useRef(new Map<number, (value: { text: string; html: string }) => void>());
   const [notice, setNotice] = useState<{ text: string; pageId?: string; error?: boolean; busy?: boolean } | null>(null);
   const [picker, setPicker] = useState<Picker>(null);
+  const theme = useAppStore((state) => state.resolvedTheme);
+  const mod = useAppStore((state) => modKeyLabel(state.bootstrap?.platform));
+  // The theme the page frame was loaded with. Pages follow the app's theme,
+  // so a change reloads the frame, once the tab is on screen.
+  const [frameScheme, setFrameScheme] = useState(theme);
+  const pageMenu = useRef<(target: PageTarget, x: number, y: number) => void>(() => undefined);
 
   useEffect(() => {
     if (active) browser().ensureLoaded(tabId);
@@ -154,6 +189,23 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
           window.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, ctrlKey: Boolean(data.ctrl), metaKey: Boolean(data.meta), altKey: Boolean(data.alt), shiftKey: Boolean(data.shift), bubbles: true, cancelable: true }));
           return;
         }
+        case "contextmenu": {
+          // Frame coordinates are relative to the frame; the menu opens in the app.
+          const rect = frame.getBoundingClientRect();
+          const x = Number(data.x) || 0;
+          const y = Number(data.y) || 0;
+          pageMenu.current(
+            {
+              selection: typeof data.selection === "string" ? data.selection : "",
+              link: data.link && typeof data.link.url === "string" && /^https?:/i.test(data.link.url) ? { url: data.link.url, text: String(data.link.text ?? "") } : undefined,
+              media: data.media && typeof data.media.url === "string" && /^https?:/i.test(data.media.url) ? { kind: String(data.media.kind ?? "img"), url: data.media.url, alt: String(data.media.alt ?? "") } : undefined,
+              editable: data.editable ? { password: Boolean(data.editable.password), empty: Boolean(data.editable.empty) } : undefined,
+            },
+            rect.left + x,
+            rect.top + y,
+          );
+          return;
+        }
         case "selection": {
           const resolve = selectionWaiters.current.get(data.id);
           selectionWaiters.current.delete(data.id);
@@ -178,6 +230,12 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
   const bookmarked = isWeb && isBookmarked({ ...browser().data, bookmarks }, location);
   const title = (showReader ? reader?.page?.title : undefined) || tab?.title || titleForLocation(location);
   const engine = searchEngine(prefs);
+
+  useEffect(() => {
+    if (!active || theme === frameScheme) return;
+    setFrameScheme(theme);
+    if (isWeb && !direct && !showReader) browser().reload(tabId);
+  }, [active, browser, direct, frameScheme, isWeb, showReader, tabId, theme]);
 
   const go = useCallback((target: string, options: { newTab?: boolean } = {}) => {
     if (options.newTab) browser().open(target, { background: true });
@@ -278,6 +336,87 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
     void popups.menuAt(anchor, items, { placement: "bottom-end", width: 248 });
   };
 
+  /** Tell the page frame to run an editing command on the field that was right-clicked. */
+  const frameCommand = (command: "undo" | "redo" | "cut" | "paste" | "selectAll", text?: string) => {
+    const frame = frameRef.current;
+    if (!frame?.contentWindow) return;
+    frame.focus();
+    frame.contentWindow.postMessage({ type: "noteral-command", command, text }, "*");
+  };
+
+  const selectReader = () => {
+    const root = readerRef.current;
+    const selection = window.getSelection();
+    if (!root || !selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  };
+
+  const openPageMenu = (target: PageTarget, x: number, y: number, inReader = false) => {
+    if (!isWeb) return;
+    const state = browser();
+    const selected = (target.selection ?? "").trim();
+    const items = pageMenuItems(target, {
+      mod,
+      engineName: engine.name,
+      reader: showReader,
+      bookmarked,
+      canBack: Boolean(tab && canGo(tab, -1)),
+      canForward: Boolean(tab && canGo(tab, 1)),
+      location,
+      openTab: (url, background) => void state.open(url, { background }),
+      openExternal,
+      copy: (text) => void copyText(text),
+      search: (text) => void state.open(searchUrl(text, engine)),
+      back: () => state.back(tabId),
+      forward: () => state.forward(tabId),
+      reload: () => state.reload(tabId),
+      toggleBookmark: () => state.toggleBookmark(location, title),
+      setReader: (on) => state.setMode(tabId, on ? "reader" : "web"),
+      clipPage: () => void runClip(article),
+      clipSelection: selected
+        ? () =>
+            void runClip(async () => {
+              const body = inReader ? selectionMarkdown(readerRef.current) : await frameSelection();
+              return { kind: "selection", url: location, title, body: body || selected };
+            })
+        : undefined,
+      clipLink: (url, linkTitle) => void runClip(async () => ({ kind: "bookmark", url, title: linkTitle, body: "" })),
+      edit: inReader
+        ? undefined
+        : (command) => {
+            if (command === "paste") void readClipboard().then((text) => text && frameCommand("paste", text));
+            else frameCommand(command);
+          },
+      selectAll: inReader ? selectReader : direct ? undefined : () => frameCommand("selectAll"),
+    });
+    void popups.menu({ items, x, y, width: 264 });
+  };
+  pageMenu.current = openPageMenu;
+
+  const onReaderContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    const node = event.target as HTMLElement;
+    const link = node.closest<HTMLAnchorElement>("a[href]");
+    const image = node.closest<HTMLImageElement>("img");
+    const selection = window.getSelection();
+    const selected = selection && !selection.isCollapsed && readerRef.current?.contains(selection.anchorNode) ? selection.toString() : "";
+    const href = link?.href ?? "";
+    const src = image?.currentSrc || image?.src || "";
+    event.preventDefault();
+    openPageMenu(
+      {
+        selection: selected,
+        link: /^https?:/i.test(href) ? { url: href, text: link?.textContent?.trim() ?? "" } : undefined,
+        media: /^https?:/i.test(src) ? { kind: "img", url: src, alt: image?.alt ?? "" } : undefined,
+      },
+      event.clientX,
+      event.clientY,
+      true,
+    );
+  };
+
   return (
     <div className={`page-pane browser-pane${active ? " active" : ""}`} aria-hidden={!active} data-browser-tab={tabId}>
       <div className="browser-toolbar">
@@ -345,7 +484,7 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
             ref={frameRef}
             key={`${current?.frameKey ?? 0}:${frameSrc}`}
             className={`browser-frame${showReader ? " hidden" : ""}`}
-            src={frameSource(frameSrc)}
+            src={frameSource(frameSrc, direct ? undefined : frameScheme)}
             title={title}
             sandbox={direct ? DIRECT_SANDBOX : FRAME_SANDBOX}
             referrerPolicy={direct ? "strict-origin-when-cross-origin" : "no-referrer"}
@@ -370,6 +509,7 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
               truncated={reader.page.truncated}
               size={prefs.readerSize}
               onGo={go}
+              onContextMenu={onReaderContextMenu}
             />
           ) : null
         ) : null}
@@ -690,9 +830,10 @@ interface ReaderProps {
   truncated: boolean;
   size: number;
   onGo: (location: string, options?: { newTab?: boolean }) => void;
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
 }
 
-function Reader({ readerRef, location, title, description, text, truncated, size, onGo }: ReaderProps) {
+function Reader({ readerRef, location, title, description, text, truncated, size, onGo, onContextMenu }: ReaderProps) {
   const newTab = useRef(false);
   const words = useMemo(() => text.split(/\s+/).filter(Boolean).length, [text]);
   const minutes = Math.max(1, Math.round(words / 230));
@@ -717,6 +858,7 @@ function Reader({ readerRef, location, title, description, text, truncated, size
         className="browser-reader"
         ref={readerRef}
         style={{ fontSize: `${size}px` }}
+        onContextMenu={onContextMenu}
         onClickCapture={(event) => {
           newTab.current = event.metaKey || event.ctrlKey;
         }}
@@ -744,11 +886,6 @@ function Reader({ readerRef, location, title, description, text, truncated, size
           <p className="browser-empty">There's no readable text on this page.</p>
         )}
         {truncated ? <p className="browser-reader-more">The page goes on. Switch to Page for the rest.</p> : null}
-        <footer className="browser-reader-foot">
-          <button type="button" className="secondary-button" onClick={() => openExternal(location)}>
-            <ArrowUpRight size={14} /> Open original
-          </button>
-        </footer>
       </article>
     </div>
   );

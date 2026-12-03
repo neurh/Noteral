@@ -66,3 +66,52 @@ Known limits:
   clicks; results still open.
 - Sign-in and upload forms (POST with password/file) open in the system
   browser — the proxy is GET-only and keeps no logins.
+
+## Round 3 — right-click menu, live pages, app theme (2026-12-03)
+
+Asked for: a proper right-click menu; sites that load data without a reload
+(fetch/XHR, single-page routing) working; pages following the app's light or
+dark theme; no "Open original" button at the end of Reader (it is in More).
+
+What changed:
+- Right-click menu (contextMenu.ts, built from what the bridge reports, also on
+  Reader articles): text field → Undo/Redo/Cut/Copy/Paste/Select all; link →
+  open in new / background tab / system browser, copy address / text, clip;
+  image or video → open, copy address; selection → Copy, Search <engine>,
+  Clip selection; empty space → Back/Forward/Reload, bookmark, clip, Reader,
+  copy address, system browser, Select all. Targets are found through shadow
+  roots (composedPath). Pages that draw their own menu keep it.
+- Pages now load at the site's own path on the app's origin with a
+  `__noteral=` marker (internal/web/frame_mirror.go), so routers read the right
+  location; history.pushState moves the frame's real address. Back across
+  in-page moves reloads the right entry (store.ts show()).
+- fetch/XHR go through the resource proxy with credentials and cookies:
+  document.cookie is seeded from the jar (HttpOnly hidden) and writes go back
+  to it; Response.url / responseURL report the site address; Sec-* headers
+  are not forwarded; exposed headers are listed by name.
+- Theme: the frame address carries `scheme=dark|light`; the proxy rewrites
+  `prefers-color-scheme` media and `color-scheme: light dark` in markup and
+  stylesheets, the bridge does the same for matchMedia, inserted styles and
+  constructed sheets. Sites without a dark theme are untouched. Changing the
+  app theme reloads open pages. url()s in inline and script-built styles are
+  proxied (masks and fonts need CORS).
+
+Checked (server build, Chromium via Playwright, 1366 and 390, light and dark):
+- MDN in dark app on light system → dark page; light app on dark system →
+  light page. Icons in MDN's web components load (52 CORS failures → 0).
+- react.dev/learn renders "Quick Start" (was "Not Found"); clicking a sidebar
+  link changes the page without reloading; Back returns to Quick Start.
+- fetch POST JSON, XHR, document.cookie and pushState verified inside a frame.
+- Menus: page, link, selection and text-field (inside a shadow root) menus
+  show the right items; Reader has no footer button.
+
+Scrollbars: pages get the app's slim rounded scrollbar (frame.go,
+frameScrollbars; 10px, mid-gray thumb that widens on hover, no arrows). The
+page scrollbar's track takes the page's own background (bridge sets
+--noteral-page-bg in its own <style>), which removed a white strip beside dark
+pages. Sites that style or hide their own scrollbars keep theirs. Check
+scrollbars with `ignoreDefaultArgs: ["--hide-scrollbars"]`: headless Chromium
+hides them otherwise. Google and Bing load directly, so they keep their own.
+
+Known: MDN's live-example iframes (mdnplay.dev) answer 403 to framed loads;
+that is the site's own check, not the proxy.

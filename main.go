@@ -52,6 +52,11 @@ func main() {
 			Handler: application.AssetFileServerFS(embeddedFrontend),
 			Middleware: func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					// Browser pages load at the site's own path (see web.MirrorParam).
+					if web.IsMirroredFrame(r) {
+						browserFrame.ServeHTTP(w, r)
+						return
+					}
 					if strings.HasPrefix(r.URL.Path, "/__assets/") {
 						assetManager.ServeHTTP(w, r)
 						return
