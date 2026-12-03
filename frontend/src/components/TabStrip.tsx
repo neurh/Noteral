@@ -1,7 +1,7 @@
 import { ContributedMenuItems, contributedMenuEntries } from "./ContributedMenuItems";
 import { popups, type PopupMenuItem } from "../lib/popups";
 import { dialogs } from "../lib/dialogs";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -255,6 +255,26 @@ export function TabStrip({ pane }: TabStripProps) {
     },
     [pane.tabs],
   );
+
+  // Keep the active tab visible: a new or newly selected tab past either edge of
+  // the strip scrolls in. Only the strip scrolls (never the page around it).
+  const activeTabId = pane.activeTabId;
+  const tabCount = pane.tabs.length;
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    const tab = activeTabId ? tabRefs.current.get(activeTabId) : undefined;
+    if (!strip || !tab) return;
+    const stripRect = strip.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const margin = 24;
+    let delta = 0;
+    if (tabRect.left < stripRect.left) delta = tabRect.left - stripRect.left - margin;
+    else if (tabRect.right > stripRect.right) delta = tabRect.right - stripRect.right + margin;
+    if (!delta) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (typeof strip.scrollBy === "function") strip.scrollBy({ left: delta, behavior: reduce ? "auto" : "smooth" });
+    else strip.scrollLeft += delta;
+  }, [activeTabId, tabCount]);
 
   const onTabKeyDown = (event: ReactKeyboardEvent, index: number) => {
     switch (event.key) {

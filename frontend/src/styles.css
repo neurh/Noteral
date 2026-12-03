@@ -21,6 +21,10 @@
   --accent-deep: #94432f;
   --accent-soft: #f2e0d8;
   --accent-softer: #f8eee9;
+  /* The Settings accent for each scheme, readable from either theme (Home's
+     dark/light tones use these so they follow the chosen accent). */
+  --accent-on-light: #b1533d;
+  --accent-on-dark: #d4765c;
   --danger: #b33d3d;
   --danger-soft: #f6e3e1;
   --success: #3f7654;

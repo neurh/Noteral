@@ -6,6 +6,7 @@ import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "re
 import { runMenuItem, useMenuItems } from "./ContributedMenuItems";
 import { commandRegistry } from "../lib/commands";
 import { BUILTIN_STATUS_WIDGETS, useContributions } from "../lib/contributions";
+import { databaseStatusText, useDatabaseStatus } from "../lib/databaseStatus";
 import type { StatusWidgetContribution } from "../lib/contributions";
 import { customizations, useStatusBarLayout } from "../lib/customizations";
 import { popups } from "../lib/popups";
@@ -195,6 +196,7 @@ export function StatusBar() {
   const showStats = useAppStore((state) => state.settings.showStats);
   const liveWords = useAppStore((state) => state.liveWordCount);
   const liveBlocks = useAppStore((state) => state.liveBlockCount);
+  const databaseStatus = useDatabaseStatus((state) => state.byId[activeId]);
   const statuses = usePluginStatuses();
   const notify = useAppStore((state) => state.notify);
   const { statusWidgets } = useContributions();
@@ -246,12 +248,23 @@ export function StatusBar() {
         ) : null}
       </>
     ),
-    stats:
-      document && showStats && (document.kind ?? "page") === "page" ? (
-        <span className="status-stats">
-          {liveWords.toLocaleString()} words <span className="status-stats-dot" aria-hidden="true">·</span> {liveBlocks.toLocaleString()} blocks
+    stats: !showStats ? null : activeMeta?.kind === "database" ? (
+      databaseStatus ? (
+        <span className="status-stats" title={`${databaseStatus.viewName || "View"}: ${databaseStatusText(databaseStatus)}, ${databaseStatus.properties} properties`}>
+          {databaseStatusText(databaseStatus)} <span className="status-stats-dot" aria-hidden="true">·</span> {databaseStatus.properties.toLocaleString()} {databaseStatus.properties === 1 ? "property" : "properties"}
+          {databaseStatus.viewName ? (
+            <>
+              {" "}
+              <span className="status-stats-dot" aria-hidden="true">·</span> <span className="status-stats-view">{databaseStatus.viewName}</span>
+            </>
+          ) : null}
         </span>
-      ) : null,
+      ) : null
+    ) : document && (document.kind ?? "page") === "page" ? (
+      <span className="status-stats">
+        {liveWords.toLocaleString()} words <span className="status-stats-dot" aria-hidden="true">·</span> {liveBlocks.toLocaleString()} blocks
+      </span>
+    ) : null,
     plugins: statuses.length ? (
       <span className="status-plugins">
         {statuses.map((status) => (

@@ -159,6 +159,7 @@ button.status-widget:hover { background: var(--bg-hover); color: var(--text); }
 .status-slot { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .status-slot .plugin-status + .plugin-status { border-left: 1px solid var(--border-strong); padding-left: 9px; }
 .status-stats { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.status-stats-view { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 .status-widget-html { display: inline-flex; height: 22px; padding: 0; overflow: hidden; }
 .status-widget-html .status-widget-frame { width: 100%; }
 

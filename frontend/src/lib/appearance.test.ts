@@ -23,6 +23,7 @@ describe("appearance", () => {
     expect(css).toContain(":root[data-theme=\"dark\"]");
     expect(css).toContain(":root:not([data-theme=\"dark\"])");
     expect(css).toContain(`--accent: ${accentColors("blue").light}`);
+    expect(css).toContain(`--accent-on-dark: ${accentColors("blue").dark}`);
     expect(css).toMatch(/--radius-md: 14px/);
     expect(css).toMatch(/--topbar-h: 40px/);
     expect(css).toContain(".app-body");

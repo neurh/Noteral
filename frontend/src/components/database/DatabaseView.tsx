@@ -48,6 +48,7 @@ import { ViewSettings, groupablePropertiesFor, type SettingsPage } from "./ViewS
 import { updateView } from "./ops";
 import { updateSchemaOf, useDatabase, type DatabaseApi } from "./useDatabase";
 import { pageFromState } from "../../lib/pageSelectors";
+import { useDatabaseStatus } from "../../lib/databaseStatus";
 
 const IconPickerDialog = lazy(() => import("../IconPickerDialog").then((module) => ({ default: module.IconPickerDialog })));
 
@@ -421,6 +422,19 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
 
   const rows = useMemo(() => (view ? applyView(base.rows, schema, view, search) : []), [base.rows, schema, view, search]);
+  // The database's own page reports what it shows to the status bar.
+  const viewName = view?.name ?? "";
+  const viewType = view?.type ?? "table";
+  const propertyCount = schema.properties.length + 1;
+  const publishStatus = !inline && source === databaseId && !!view;
+  useEffect(() => {
+    if (!publishStatus) return;
+    useDatabaseStatus.getState().set(databaseId, { shown: rows.length, total: base.rows.length, properties: propertyCount, viewName, viewType });
+  }, [publishStatus, databaseId, rows.length, base.rows.length, propertyCount, viewName, viewType]);
+  useEffect(() => {
+    if (!publishStatus) return;
+    return () => useDatabaseStatus.getState().set(databaseId, null);
+  }, [publishStatus, databaseId]);
   const openIn = view?.openIn ?? "modal";
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
   // Views open rows through the view's "Open pages in" setting.

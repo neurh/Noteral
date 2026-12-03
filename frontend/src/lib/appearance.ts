@@ -210,6 +210,8 @@ export function renderAppearance(raw: Appearance | undefined): string {
   // Accent tints follow the accent and the palette's surfaces, so any pairing stays coherent.
   if (value.accent !== DEFAULT_APPEARANCE.accent || lightPalette || darkPalette) {
     const accent = accentColors(value.accent);
+    // Both schemes' accents on every theme, for surfaces retoned against the app theme (Home).
+    Object.assign(shared, { "accent-on-light": accent.light, "accent-on-dark": accent.dark });
     Object.assign(light, {
       accent: accent.light,
       "accent-deep": `color-mix(in srgb, ${accent.light} 82%, black)`,

@@ -824,7 +824,7 @@ export function useContributions(): ContributionSnapshot {
  */
 export const BUILTIN_STATUS_WIDGETS: readonly { id: "save" | "stats" | "plugins" | "local" | "page" | "clock"; side: StatusSide; order: number; title: string }[] = [
   { id: "page", side: "left", order: -110, title: "Open page title" },
-  { id: "stats", side: "left", order: -90, title: "Word and block count" },
+  { id: "stats", side: "left", order: -90, title: "Page and database counts" },
   { id: "plugins", side: "right", order: -50, title: "Plugin status items" },
   { id: "clock", side: "right", order: 80, title: "Clock" },
   { id: "local", side: "right", order: 90, title: "Local-first badge" },
