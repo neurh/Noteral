@@ -26,7 +26,7 @@ func TestOpenWritesDailyBackupAndCloseWaitsForIt(t *testing.T) {
 
 func TestBackupIfNeededWritesSnapshotOncePerDay(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	day := time.Now().Format("2006-01-02")
 	final := filepath.Join(info.BackupsDir, day)
 	// The startup goroutine may have been the one to write it; either way it
@@ -53,7 +53,7 @@ func TestBackupIfNeededWritesSnapshotOncePerDay(t *testing.T) {
 
 func TestBackupRemovesStaleTempsAndPrunesOldDays(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 
 	stale := filepath.Join(info.BackupsDir, ".backup-111")
 	fresh := filepath.Join(info.BackupsDir, ".backup-222")
@@ -115,5 +115,39 @@ func TestBackupAfterCloseIsCancelled(t *testing.T) {
 	st.BackupIfNeeded() // must not panic or leave a temp directory
 	if _, err := os.Stat(info.BackupsDir); !os.IsNotExist(err) {
 		t.Fatalf("closed store touched the backups directory: %v", err)
+	}
+}
+
+func TestDailyBackupKeepsRunningWhileOpen(t *testing.T) {
+	previous := backupCheckInterval
+	backupCheckInterval = 20 * time.Millisecond
+	t.Cleanup(func() { backupCheckInterval = previous })
+
+	st, info := openTestStore(t)
+	st.waitStartupBackup()
+	day := filepath.Join(info.BackupsDir, time.Now().Format("2006-01-02"))
+	if _, err := os.Stat(filepath.Join(day, "noteral.db")); err != nil {
+		t.Fatalf("startup backup missing: %v", err)
+	}
+	if err := os.RemoveAll(day); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(day, "noteral.db")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the running store did not write a new daily backup")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	start := time.Now()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("Close took %v while the backup loop was running", took)
 	}
 }

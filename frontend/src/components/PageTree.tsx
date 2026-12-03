@@ -1,5 +1,5 @@
 import { KindIcon } from "./KindIcon";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Copy, CornerLeftUp, FileText, Folder, FolderInput, FolderOpen, LayoutTemplate, MoreHorizontal, Plus, Star, Table2, Trash2, Pencil, Download, ArrowUpRight, ArrowDownUp, ChevronLeft } from "lucide-react";
 import { isTemplate } from "../lib/templates";
 import { findJournalFolder } from "../lib/dailyNotes";
@@ -15,7 +15,9 @@ import { parseNodeData } from "./CustomNodeView";
 import { PageIcon } from "./PageIcon";
 import { Popover, type Anchor } from "./database/Popover";
 import { PagePickerDialog } from "./PagePickerDialog";
-import { rangeBetween, topLevelOnly, visibleOrder } from "./treeSelection";
+import { canHostMove, movePagesTo } from "../lib/pageMove";
+import { loadExpanded, pruneExpanded, rangeBetween, storeExpanded, topLevelOnly, treeKeyTarget, visibleOrder, withAncestorsExpanded } from "./treeSelection";
+import { selectPageStructure } from "../lib/pageSelectors";
 
 type DropZone = "before" | "after" | "inside";
 
@@ -41,7 +43,8 @@ function buildChildren(pages: PageMeta[]): Map<string, PageMeta[]> {
 }
 
 export function PageTree() {
-  const pages = useAppStore((state) => state.pages);
+  // Structure only: saves that just bump updatedAt don't re-render this.
+  const pages = useAppStore(selectPageStructure);
   const activePageId = useAppStore((state) => state.activePageId);
   const favorites = useAppStore((state) => state.favorites);
   const workspace = useAppStore((state) => state.workspace);
@@ -58,7 +61,17 @@ export function PageTree() {
   const notify = useAppStore((state) => state.notify);
 
   const children = useMemo(() => buildChildren(pages), [pages]);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const workspaceId = workspace?.id ?? "";
+  // Open folders and pages are remembered per workspace across restarts.
+  const [expanded, setExpanded] = useState<Set<string>>(() => loadExpanded(workspaceId));
+  const [expandedFor, setExpandedFor] = useState(workspaceId);
+  if (expandedFor !== workspaceId) {
+    setExpandedFor(workspaceId);
+    setExpanded(loadExpanded(workspaceId));
+  }
+  // The one row Tab lands on; arrow keys move it.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   // The actions menu: anchored to a row's "..." button, or to the pointer on right-click.
@@ -76,6 +89,7 @@ export function PageTree() {
   const inputRef = useRef<HTMLInputElement>(null);
   const byId = useMemo(() => new Map(pages.map((page) => [page.id, page])), [pages]);
   const visible = useMemo(() => visibleOrder(children, expanded), [children, expanded]);
+  const tabbableId = focusId && visible.includes(focusId) ? focusId : activePageId && visible.includes(activePageId) ? activePageId : visible[0] ?? "";
   const closeMenu = () => {
     setMenu(null);
     setSortStep(false);
@@ -93,13 +107,22 @@ export function PageTree() {
       cursor = byId.get(cursor.parentId);
     }
     if (ancestors.length) {
-      setExpanded((current) => {
-        const next = new Set(current);
-        for (const id of ancestors) next.add(id);
-        return next;
-      });
+      setExpanded((current) => withAncestorsExpanded(current, ancestors));
     }
   }, [activePageId, pages]);
+
+  // Pages that were deleted for good no longer need to be remembered as open.
+  useEffect(() => {
+    if (!pages.length) return;
+    setExpanded((current) => {
+      const kept = pruneExpanded(current, new Set(pages.map((page) => page.id)));
+      return kept.size === current.size ? current : kept;
+    });
+  }, [pages]);
+
+  useEffect(() => {
+    if (expandedFor === workspaceId && workspaceId) storeExpanded(workspaceId, expanded);
+  }, [expanded, expandedFor, workspaceId]);
 
   useEffect(() => {
     if (editing) {
@@ -174,9 +197,15 @@ export function PageTree() {
   async function trashMany(ids: string[]) {
     closeMenu();
     if (ids.length === 1) return void trashPage(ids[0]);
-    for (const id of ids) await trashPage(id, { quiet: true });
+    const trashed: string[] = [];
+    for (const id of ids) if (await trashPage(id, { quiet: true })) trashed.push(id);
     clearSelection();
-    notify(`${plural(ids.length)} moved to trash.`, "info");
+    if (!trashed.length) return;
+    notify(`${plural(trashed.length)} moved to trash.`, "info", {
+      label: "Undo",
+      undo: true,
+      run: () => void useAppStore.getState().restorePages(trashed),
+    });
   }
 
   async function duplicateMany(ids: string[]) {
@@ -197,18 +226,9 @@ export function PageTree() {
     for (const id of ids) await movePage(id, parentId, beforeId);
   }
 
-  /** Pages a "Move to…" pick may put `moving` inside. */
-  function canHost(page: PageMeta, moving: string[]): boolean {
-    if (page.deletedAt || kindOf(page) === "database") return false;
-    if (kindOf(byId.get(page.parentId) ?? page) === "database" && page.parentId) return false;
-    return !moving.some((id) => id === page.id || descendantsOf(id).has(page.id));
-  }
-
   async function moveTo(ids: string[], parentId: string) {
-    await moveMany(ids, parentId, "");
+    await movePagesTo(ids, parentId);
     if (parentId) setExpanded((current) => new Set(current).add(parentId));
-    const where = parentId ? byId.get(parentId)?.title || "Untitled" : "the top level";
-    notify(`Moved ${ids.length === 1 ? `“${byId.get(ids[0])?.title || "Untitled"}”` : plural(ids.length)} to ${where}.`, "success");
   }
 
   function toggle(id: string) {
@@ -218,6 +238,67 @@ export function PageTree() {
       else next.add(id);
       return next;
     });
+  }
+
+  /** Moves keyboard focus to a row's title, once React has drawn it. */
+  function focusRow(id: string) {
+    setFocusId(id);
+    requestAnimationFrame(() => rowTitle(id)?.focus());
+  }
+
+  function rowTitle(id: string): HTMLElement | null {
+    const row = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[data-tree-id]") ?? []).find((item) => item.dataset.treeId === id);
+    return row?.querySelector<HTMLElement>(".tree-page") ?? null;
+  }
+
+  function onRowKey(event: ReactKeyboardEvent<HTMLButtonElement>, page: PageMeta) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const action = treeKeyTarget(event.key, page.id, visible, children, (id) => byId.get(id)?.parentId, expanded, event.shiftKey);
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    switch (action.type) {
+      case "focus":
+        // Shift+↑/↓ grows the selection the way Shift+click does.
+        if (event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+          if (!selectionAnchor.current || !visible.includes(selectionAnchor.current)) selectionAnchor.current = page.id;
+          selectRange(action.id);
+        }
+        focusRow(action.id);
+        break;
+      case "expand":
+        setExpanded((current) => new Set(current).add(action.id));
+        break;
+      case "collapse":
+        setExpanded((current) => {
+          const next = new Set(current);
+          next.delete(action.id);
+          return next;
+        });
+        break;
+      case "open":
+        clearSelection();
+        selectionAnchor.current = page.id;
+        if (kindOf(page) === "folder") toggle(page.id);
+        else void selectPage(page.id);
+        break;
+      case "rename":
+        beginRename(page);
+        break;
+      case "trash": {
+        const targets = targetsFor(page.id);
+        const gone = new Set(targets.flatMap((id) => [id, ...descendantsOf(id)]));
+        const index = visible.indexOf(page.id);
+        const neighbour = visible.slice(index + 1).find((id) => !gone.has(id)) ?? visible.slice(0, index).reverse().find((id) => !gone.has(id));
+        void trashMany(targets).then(() => {
+          if (neighbour) focusRow(neighbour);
+        });
+        break;
+      }
+      case "menu":
+        openMenu(page.id, event.currentTarget);
+        break;
+    }
   }
 
   function beginRename(page: PageMeta) {
@@ -303,14 +384,15 @@ export function PageTree() {
     const favorite = favorites.includes(page.id);
     const drop = dropTarget?.id === page.id ? dropTarget.zone : null;
     const isSelected = selected.has(page.id);
+    const tabbable = page.id === tabbableId;
     return (
-      <div key={page.id} className="tree-branch">
+      <div key={page.id} className="tree-branch" role="none">
         <div
           data-tree-id={page.id}
           className={`tree-row kind-${kind} ${active ? "active" : ""} ${isSelected ? "selected" : ""} ${menuFor === page.id ? "menu-open" : ""} ${drop ? `drop-${drop}` : ""} ${dragging?.includes(page.id) ? "dragging" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           draggable={editing !== page.id}
-          aria-selected={selected.size ? isSelected : undefined}
+          role="none"
           onContextMenu={(event) => {
             if (editing === page.id) return;
             event.preventDefault();
@@ -357,7 +439,7 @@ export function PageTree() {
             className={`tree-caret ${kids.length === 0 ? "empty" : ""}`}
             aria-label={isOpen ? `Collapse ${page.title}` : `Expand ${page.title}`}
             title={isOpen ? "Collapse" : "Expand"}
-            tabIndex={kids.length ? 0 : -1}
+            tabIndex={-1}
             onClick={(event) => {
               event.stopPropagation();
               if (kids.length) toggle(page.id);
@@ -377,9 +459,11 @@ export function PageTree() {
                 if (event.key === "Enter") {
                   event.preventDefault();
                   commitRename(page);
+                  focusRow(page.id);
                 } else if (event.key === "Escape") {
                   event.preventDefault();
                   setEditing(null);
+                  focusRow(page.id);
                 }
               }}
             />
@@ -387,6 +471,14 @@ export function PageTree() {
             <button
               type="button"
               className="tree-page"
+              role="treeitem"
+              aria-level={depth + 1}
+              aria-expanded={kids.length ? isOpen : undefined}
+              aria-selected={selected.size ? isSelected : active}
+              aria-current={active ? "page" : undefined}
+              tabIndex={tabbable ? 0 : -1}
+              onFocus={() => setFocusId(page.id)}
+              onKeyDown={(event) => onRowKey(event, page)}
               onMouseDown={(event) => {
                 // Shift+click would otherwise select the text between rows.
                 if (event.shiftKey) event.preventDefault();
@@ -407,7 +499,6 @@ export function PageTree() {
                 else void selectPage(page.id);
               }}
               onDoubleClick={() => beginRename(page)}
-              aria-expanded={kind === "folder" ? isOpen : undefined}
               title={page.title}
             >
               <span className="tree-icon" aria-hidden="true"><PageIcon value={page.icon} size={14} fallback={icon} /></span>
@@ -419,6 +510,7 @@ export function PageTree() {
             <button
               type="button"
               className="icon-button tiny"
+              tabIndex={-1}
               aria-label={kind === "database" ? `Add a page to ${page.title}` : `Add inside ${page.title}`}
               title={kind === "database" ? "New page in database" : "Add a page, folder or database inside"}
               onClick={(event) => {
@@ -432,6 +524,7 @@ export function PageTree() {
             <button
               type="button"
               className="icon-button tiny"
+              tabIndex={-1}
               aria-label={`Actions for ${page.title}`}
               aria-expanded={menuFor === page.id}
               title="Page actions"
@@ -446,7 +539,7 @@ export function PageTree() {
             </button>
           </div>
         </div>
-        {isOpen && kids.length ? <div className="tree-children">{kids.map((child) => renderRow(child, depth + 1))}</div> : null}
+        {isOpen && kids.length ? <div className="tree-children" role="group">{kids.map((child) => renderRow(child, depth + 1))}</div> : null}
       </div>
     );
   }
@@ -503,6 +596,18 @@ export function PageTree() {
     return (
       <div className="menu tree-menu" role="menu" aria-label={`Actions for ${page.title}`}>
         <button type="button" role="menuitem" onClick={() => beginRename(page)}><Pencil size={14} /> Rename</button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            const anchor = rowTitle(page.id);
+            closeMenu();
+            if (kindOf(page) === "database") void createItem("page", page.id);
+            else if (anchor) setNewMenu({ anchor, parentId: page.id });
+          }}
+        >
+          <Plus size={14} /> {kindOf(page) === "database" ? "New page in database" : "Add inside…"}
+        </button>
         <button type="button" role="menuitem" onClick={() => { closeMenu(); void toggleFavorite(page.id); }}>
           <Star size={14} /> {favorite ? "Remove favorite" : "Add favorite"}
         </button>
@@ -582,7 +687,9 @@ export function PageTree() {
             <button type="button" className="text-button" onClick={(event) => setNewMenu({ anchor: event.currentTarget, parentId: "" })}>Create a page</button>
           </div>
         ) : (
-          <div className="tree-scroll">{roots.map((page) => renderRow(page, 0))}</div>
+          <div ref={scrollRef} className="tree-scroll" role="tree" aria-label="Pages" aria-multiselectable="true">
+            {roots.map((page) => renderRow(page, 0))}
+          </div>
         )}
       </div>
       {newMenu ? (
@@ -617,7 +724,7 @@ export function PageTree() {
         onClose={() => setMoveIds(null)}
         title={moveIds && moveIds.length > 1 ? `Move ${plural(moveIds.length)} to…` : "Move to…"}
         placeholder="Search for a page or folder…"
-        filter={(page) => canHost(page, moveIds ?? [])}
+        filter={(page) => canHostMove(page, moveIds ?? [], byId)}
         create={{ label: "Top level", hint: "Move out of any folder", icon: <CornerLeftUp size={14} />, onCreate: () => void moveTo(moveIds ?? [], "") }}
         onPick={(pageId) => void moveTo(moveIds ?? [], pageId)}
       />

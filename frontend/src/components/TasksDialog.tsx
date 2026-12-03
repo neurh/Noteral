@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarArrowUp, CalendarClock, CalendarDays, CalendarX2, CircleCheckBig, LoaderCircle, Repeat, Search } from "lucide-react";
 import { api, errorMessage, list, type PageTasks, type TaskItem } from "../lib/api";
 import { addDays, dailyNoteTitle } from "../lib/dailyNotes";
-import { editorBridge } from "../lib/editorBridge";
 import { openPageAtBlock } from "../lib/mentions";
 import { dueDescription, dueLabel, overdueCount, splitByDue, taskDueDate, daysUntil } from "../lib/taskDates";
 import { taskKey, taskSummary, visibleTaskGroups, withTaskChecked, type TaskFilter } from "../lib/tasks";
 import { isPageReadOnly } from "../lib/pageProperties";
 import { describeRecurrence, parseRecurrence } from "../lib/taskRecurrence";
+import { toggleTask } from "../lib/taskToggle";
 import { useAppStore } from "../store";
 import { Popover } from "./database/Popover";
 import { KindIcon } from "./KindIcon";
@@ -74,32 +74,15 @@ export function TasksDialog() {
   async function toggle(pageId: string, task: TaskItem) {
     const key = taskKey(pageId, task.blockId);
     const checked = !task.checked;
-    if (!workspaceId || busy) return;
+    if (!workspaceId || busy || locked.has(pageId)) return;
     setBusy(key);
     const before = pages;
     setPages((current) => withTaskChecked(current, pageId, task.blockId, checked));
     if (checked) setKept((current) => new Set(current).add(key));
     try {
-      const handle = editorBridge.get(pageId);
-      const repeats = checked && !!parseRecurrence(task.text);
-      if (handle?.updateBlock) {
-        // The page is open: tick it in the editor (undo works there) and save.
-        // A recurring task's next copy is added by the editor's change hook.
-        await handle.updateBlock(task.blockId, { props: { checked } });
-        // Let the hook's insert land before saving.
-        await Promise.resolve();
-        await useAppStore.getState().saveNow(pageId);
-        if (repeats) void load();
-      } else if (repeats) {
-        if (await useAppStore.getState().completeRecurringTask(pageId, task.blockId)) void load();
-        else {
-          setPages(before);
-          void load();
-        }
-      } else {
-        await api.setTaskChecked(workspaceId, pageId, task.blockId, checked);
-        if (useAppStore.getState().documents[pageId]) await useAppStore.getState().reloadPage(pageId);
-      }
+      const result = await toggleTask(workspaceId, pageId, task);
+      if (result === "failed") setPages(before);
+      if (result !== "done") void load();
     } catch (err) {
       setPages(before);
       useAppStore.getState().notify(`Could not update the task: ${errorMessage(err)}`, "error");
@@ -332,7 +315,7 @@ interface TaskRowProps {
   /** Shown on rows lifted out of their page (the date sections). */
   page?: PageTasks["page"];
   busy: boolean;
-  /** The task's page is locked: its date can't be changed here. */
+  /** The task's page is locked: it can't be ticked or re-dated here. */
   locked?: boolean;
   menuOpen?: boolean;
   onToggle: () => void;
@@ -346,7 +329,15 @@ function TaskRow({ task, due, today, page, busy, locked, menuOpen, onToggle, onO
   const rule = parseRecurrence(task.text);
   return (
     <li className={`tasks-item ${task.checked ? "is-done" : ""}`}>
-      <input type="checkbox" checked={task.checked} disabled={busy} aria-label={task.checked ? `Mark “${name}” as not done` : `Mark “${name}” as done`} onChange={onToggle} />
+      <input
+        type="checkbox"
+        checked={task.checked}
+        disabled={busy || locked}
+        title={locked ? "Unlock the page to tick this task" : undefined}
+        data-locked={locked ? "" : undefined}
+        aria-label={locked ? `“${name}” is on a locked page. Unlock the page to tick this task.` : task.checked ? `Mark “${name}” as not done` : `Mark “${name}” as done`}
+        onChange={onToggle}
+      />
       <button type="button" className="tasks-item-text" onClick={onOpen} title="Open at this task">
         {task.text || <span className="muted">Empty task</span>}
         {page || due || rule ? (

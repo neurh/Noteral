@@ -16,6 +16,7 @@ import { useAppStore } from "../store";
 import { KindIcon } from "./KindIcon";
 import { PageIcon } from "./PageIcon";
 import { itemsFor, MENTION_TRIGGER, WIKI_TRIGGER } from "./PluginSuggesters";
+import { pageFromState } from "../lib/pageSelectors";
 
 type Editor = BlockNoteEditor<any, any, any>;
 
@@ -25,7 +26,7 @@ function insertPageMention(editor: Editor, pageId: string) {
 
 function parentTitle(parentId: string | undefined): string | undefined {
   if (!parentId) return undefined;
-  const parent = useAppStore.getState().pages.find((page) => page.id === parentId);
+  const parent = pageFromState(useAppStore.getState(), parentId);
   return parent ? `in ${parent.title || "Untitled"}` : undefined;
 }
 

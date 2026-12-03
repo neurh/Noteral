@@ -58,6 +58,7 @@ import { Popover } from "./Popover";
 import { allDatabases, databaseRows, databaseTitle, relationContext, storedSchemaOf, updateStoredSchema } from "./relationData";
 import { partnerOf, partnerRemoval, setRelationLimit, setRelationTarget, setTwoWay } from "./relationOps";
 import type { DatabaseApi } from "./useDatabase";
+import { pageFromState } from "../../lib/pageSelectors";
 
 const IconPickerDialog = lazy(() => import("../IconPickerDialog").then((module) => ({ default: module.IconPickerDialog })));
 
@@ -113,7 +114,7 @@ function DatabasePicker({ currentId, selfId, onPick }: { currentId?: string; sel
 }
 
 function TargetName({ id }: { id?: string }) {
-  const page = useAppStore((state) => (id ? state.pages.find((item) => item.id === id) : undefined));
+  const page = useAppStore((state) => (id ? pageFromState(state, id) : undefined));
   if (!id) return <>Choose…</>;
   if (!page) return <>Missing</>;
   return (
@@ -138,7 +139,7 @@ export function RelationSection({ db, property }: { db: DatabaseApi; property: P
   }, []);
   const targetId = config?.databaseId;
   // Re-read when the related database's schema changes (the partner lives there).
-  const targetData = useAppStore((state) => (targetId ? state.pages.find((item) => item.id === targetId)?.data : undefined));
+  const targetData = useAppStore((state) => (targetId ? pageFromState(state, targetId)?.data : undefined));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const partner = useMemo(() => (config?.syncedPropertyId ? partnerOf(live) : undefined), [config?.syncedPropertyId, targetData, live]);
   const [confirmOff, setConfirmOff] = useState<ReturnType<typeof partnerRemoval>>(undefined);
@@ -234,7 +235,7 @@ export function RelationSection({ db, property }: { db: DatabaseApi; property: P
 
 /** The related database's schema with formula and rollup result types (for picking a rollup property). */
 function useRelatedSchema(databaseId: string | undefined): DatabaseSchema | undefined {
-  const page = useAppStore((state) => (databaseId ? state.pages.find((item) => item.id === databaseId) : undefined));
+  const page = useAppStore((state) => (databaseId ? pageFromState(state, databaseId) : undefined));
   return useMemo(() => {
     if (!databaseId || !page) return undefined;
     return relationContext([]).database(databaseId)?.schema;

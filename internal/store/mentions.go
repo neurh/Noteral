@@ -186,7 +186,8 @@ func (s *Store) GetPageMentions(workspaceID, pageID string) (PageMentions, error
 
 // LinkMention turns the first unlinked mention of targetPageID's title (or one
 // of its aliases) in one block of sourcePageID into a page link. It saves through SavePage, so the
-// page gets a new revision, links and search text like any edit.
+// page gets a new revision, links and search text like any edit. A locked
+// source page is refused with ErrPageLocked.
 func (s *Store) LinkMention(workspaceID, sourcePageID, blockID, targetPageID string) (SaveResult, error) {
 	ws, err := s.workspace(workspaceID)
 	if err != nil {
@@ -203,6 +204,9 @@ func (s *Store) LinkMention(workspaceID, sourcePageID, blockID, targetPageID str
 	doc, err := s.OpenPage(workspaceID, sourcePageID)
 	if err != nil {
 		return SaveResult{}, err
+	}
+	if pageReadOnly(doc.Data) {
+		return SaveResult{}, ErrPageLocked
 	}
 	next, ok, err := linkFirstMention(doc.DocJSON, blockID, targetPageID, needles)
 	if err != nil {

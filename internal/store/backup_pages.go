@@ -376,6 +376,13 @@ func (s *Store) RestoreBackupPage(backupID, sourceWorkspaceID, pageID, targetWor
 	if err := remapDatabaseBlocks(tx, idMap); err != nil {
 		return BackupPageRestore{}, err
 	}
+	restored := make([]string, 0, len(idMap))
+	for _, id := range idMap {
+		restored = append(restored, id)
+	}
+	if err := refreshPropsText(tx, restored...); err != nil {
+		return BackupPageRestore{}, err
+	}
 	n, err := s.copyBackupAttachments(backupID, sourceWorkspaceID, targetWorkspaceID, refs)
 	if err != nil {
 		return BackupPageRestore{}, fmt.Errorf("copy attachments: %w", err)

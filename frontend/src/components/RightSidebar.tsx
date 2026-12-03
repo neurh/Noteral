@@ -6,7 +6,7 @@ import { LinksPanel } from "./LinksPanel";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { formatDate } from "../lib/format";
-import { kindOf, useAppStore } from "../store";
+import { confirmDiscard, kindOf, useAppStore } from "../store";
 import { PagePropertiesSection, RowPropertiesSection } from "./PropertiesPanel";
 import { pluginRuntime } from "../plugins/runtime";
 import { Markdown } from "../lib/markdownView";
@@ -20,6 +20,7 @@ import { SidebarStack, type SidebarTabMeta } from "./SidebarStack";
 import { LocalGraph } from "./graph";
 import { PageIcon } from "./PageIcon";
 import { ViewFrame } from "./ViewFrame";
+import { pageFromState } from "../lib/pageSelectors";
 
 const BUILTIN_ICONS: Record<string, typeof List> = { outline: List, blocks: Blocks, graph: Waypoints, backlinks: Link2, info: SlidersHorizontal, assistant: MessagesSquare };
 
@@ -179,8 +180,13 @@ function OutlineIcon({ level, toggle }: { level: number; toggle?: boolean }) {
 
 const KIND_LABELS: Record<string, string> = { page: "Page", database: "Collection", folder: "Folder", custom: "Custom page" };
 
-function BuiltinPanel({ tab }: { tab: string }) {
+export function BuiltinPanel({ tab }: { tab: string }) {
   const outline = useAppStore((state) => state.outline);
+  const readingId = useAppStore((state) => (state.activeHeading?.pageId === state.activePageId ? state.activeHeading.id : ""));
+  const setActiveHeading = useAppStore((state) => state.setActiveHeading);
+  const outlineList = useRef<HTMLElement>(null);
+  // While the outline itself is being scrolled, leave its scroll position alone.
+  const outlineScrolledAt = useRef(0);
   const backlinks = useAppStore((state) => state.backlinks);
   const activeId = useAppStore((state) => state.activePageId);
   const page = useAppStore((state) => state.documents[state.activePageId]);
@@ -189,7 +195,7 @@ function BuiltinPanel({ tab }: { tab: string }) {
   const liveBlocks = useAppStore((state) => state.liveBlockCount);
   const notify = useAppStore((state) => state.notify);
   const kindOfPage = page?.kind || "page";
-  const parentIsDatabase = useAppStore((state) => kindOf(state.pages.find((item) => item.id === page?.parentId)) === "database");
+  const parentIsDatabase = useAppStore((state) => kindOf(pageFromState(state, page?.parentId)) === "database");
   // Indent from the outline's shallowest heading, so a page of H2s starts flush.
   const topLevel = outline.reduce((min, item) => Math.min(min, Math.min(item.level, 4)), 4);
   const readMinutes = Math.max(1, Math.round(liveWords / 230));
@@ -213,6 +219,13 @@ function BuiltinPanel({ tab }: { tab: string }) {
     }
   }
 
+  useEffect(() => {
+    if (!readingId || Date.now() - outlineScrolledAt.current < 800) return;
+    const list = outlineList.current;
+    const item = list ? [...list.querySelectorAll<HTMLElement>("[data-outline-id]")].find((element) => element.dataset.outlineId === readingId) : undefined;
+    item?.scrollIntoView?.({ block: "nearest" });
+  }, [readingId]);
+
   if (!page) return <div className="empty-hint small"><p>Open a page to see its details.</p></div>;
   return (
     <>
@@ -222,15 +235,20 @@ function BuiltinPanel({ tab }: { tab: string }) {
           {outline.length === 0 ? (
             <div className="empty-hint small"><p>Add headings and they will appear here.</p></div>
           ) : (
-            <nav aria-label="Page outline" className="outline-list">
+            <nav aria-label="Page outline" className="outline-list" ref={outlineList} onWheel={() => (outlineScrolledAt.current = Date.now())} onTouchMove={() => (outlineScrolledAt.current = Date.now())}>
               {outline.map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  className="outline-item"
+                  className={`outline-item${item.id === readingId ? " is-current" : ""}`}
+                  aria-current={item.id === readingId ? "location" : undefined}
+                  data-outline-id={item.id}
                   style={{ paddingLeft: 6 + (Math.min(item.level, 4) - topLevel) * 14 }}
                   data-level={item.level}
-                  onClick={() => editorBridge.get(page.id)?.scrollToBlock(item.id)}
+                  onClick={() => {
+                    setActiveHeading(page.id, item.id);
+                    editorBridge.get(page.id)?.scrollToBlock(item.id);
+                  }}
                   title={`${item.toggle ? "Toggle heading" : "Heading"} ${item.level}: ${item.text}`}
                 >
                   <OutlineIcon level={item.level} toggle={item.toggle} />
@@ -274,7 +292,7 @@ function BuiltinPanel({ tab }: { tab: string }) {
           <div className="info-actions">
             <button type="button" className="secondary-button" onClick={() => void exportPage("markdown")}><ExternalLink size={14} /> Markdown</button>
             <button type="button" className="secondary-button" onClick={() => void exportPage("json")}><ExternalLink size={14} /> JSON</button>
-            <button type="button" className="secondary-button" onClick={() => void useAppStore.getState().reloadPage(page.id)} title="Reload from disk"><RefreshCw size={14} /> Reload</button>
+            <button type="button" className="secondary-button" onClick={() => void (async () => { if (await confirmDiscard(page.id)) void useAppStore.getState().reloadPage(page.id); })()} title="Reload from disk"><RefreshCw size={14} /> Reload</button>
           </div>
         </div>
       ) : null}

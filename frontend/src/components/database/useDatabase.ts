@@ -13,7 +13,8 @@ import {
   type RowValues,
 } from "../../lib/database";
 import { withFormulas, type FormulaIssue } from "../../lib/databaseFormulas";
-import { syncRelations, useRelationRows } from "./relationData";
+import { relationValuesForCopy, syncRelations, useRelationRows } from "./relationData";
+import { pageFromState } from "../../lib/pageSelectors";
 
 export interface DatabaseApi {
   meta: PageMeta | undefined;
@@ -43,8 +44,26 @@ export interface DatabaseApi {
 
 
 function latestSchema(databaseId: string): DatabaseSchema {
-  const meta = useAppStore.getState().pages.find((page) => page.id === databaseId);
+  const meta = pageFromState(useAppStore.getState(), databaseId);
   return parseSchema(meta?.data);
+}
+
+/**
+ * Copies a row and keeps its two-way relations in step: the pages the copy
+ * links to link back to it, as they do to the original. Resolves the copy's id.
+ */
+export async function duplicateDatabaseRow(databaseId: string, rowId: string): Promise<string | null> {
+  const app = useAppStore.getState();
+  const copyId = await app.duplicatePage(rowId, { open: false });
+  if (!copyId) return null;
+  const copy = pageFromState(useAppStore.getState(), copyId);
+  if (!copy) return copyId;
+  const schema = latestSchema(databaseId);
+  const values = parseRowValues(copy.data);
+  const kept = relationValuesForCopy(databaseId, schema, values);
+  if (kept !== values) await useAppStore.getState().setPageData(copyId, serializeRowValues(kept));
+  syncRelations(databaseId, schema, copyId, {}, kept);
+  return copyId;
 }
 
 /** Applies a change to a database's latest stored schema (no hook needed). */
@@ -55,14 +74,13 @@ export function updateSchemaOf(databaseId: string, change: (schema: DatabaseSche
 }
 
 export function useDatabase(databaseId: string): DatabaseApi {
-  const meta = useAppStore((state) => state.pages.find((page) => page.id === databaseId));
+  const meta = useAppStore((state) => pageFromState(state, databaseId));
   // Only this database's rows: saving an unrelated page must not re-render it.
   const children = useAppStore(useShallow((state) => state.pages.filter((page) => page.parentId === databaseId)));
   const setPageData = useAppStore((state) => state.setPageData);
   const createItem = useAppStore((state) => state.createItem);
   const renamePage = useAppStore((state) => state.renamePage);
   const trashPage = useAppStore((state) => state.trashPage);
-  const duplicatePage = useAppStore((state) => state.duplicatePage);
   const movePage = useAppStore((state) => state.movePage);
   const selectPage = useAppStore((state) => state.selectPage);
 
@@ -85,7 +103,7 @@ export function useDatabase(databaseId: string): DatabaseApi {
 
   const setValues = useCallback(
     (rowId: string, change: (values: RowValues) => RowValues, _options?: { force?: boolean }) => {
-      const row = useAppStore.getState().pages.find((page) => page.id === rowId);
+      const row = pageFromState(useAppStore.getState(), rowId);
       if (!row) return;
       const before = parseRowValues(row.data);
       const next = change({ ...before });
@@ -119,11 +137,18 @@ export function useDatabase(databaseId: string): DatabaseApi {
       return page;
     },
     deleteRows: async (rowIds) => {
-      for (const id of rowIds) await trashPage(id, { quiet: true });
-      if (rowIds.length) useAppStore.getState().notify(rowIds.length === 1 ? "Row moved to trash." : `${rowIds.length} rows moved to trash.`, "info");
+      const trashed: string[] = [];
+      for (const id of rowIds) if (await trashPage(id, { quiet: true })) trashed.push(id);
+      if (trashed.length) {
+        useAppStore.getState().notify(trashed.length === 1 ? "Row moved to trash." : `${trashed.length} rows moved to trash.`, "info", {
+          label: "Undo",
+          undo: true,
+          run: () => void useAppStore.getState().restorePages(trashed),
+        });
+      }
     },
     duplicateRow: async (rowId) => {
-      await duplicatePage(rowId, { open: false });
+      await duplicateDatabaseRow(databaseId, rowId);
     },
     moveRow: async (rowId, beforeId) => {
       await movePage(rowId, databaseId, beforeId);

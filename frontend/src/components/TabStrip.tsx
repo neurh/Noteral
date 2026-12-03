@@ -27,11 +27,13 @@ import {
 import { paneList, type PaneNode } from "../lib/panes";
 import { hasReopenable } from "../lib/closedTabs";
 import { pageHref } from "../lib/pageHref";
-import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, kindOf, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, kindOf, useAppStore, type SaveState } from "../store";
+import { useShallow } from "zustand/react/shallow";
 import { useBrowserStore } from "../browser/store";
 import { WebTabIcon } from "../browser/WebTabIcon";
 import { PageIcon } from "./PageIcon";
 import { KindIcon } from "./KindIcon";
+import { selectPageStructure } from "../lib/pageSelectors";
 
 interface TabStripProps {
   pane: PaneNode;
@@ -50,12 +52,25 @@ function revealInTree(pageId: string) {
 }
 
 /**
+ * The dot a tab shows for its page's save state: always for a failed save, and
+ * on tabs in the background while a change is still being saved. The tab in
+ * front has the status bar for that. Exported for unit tests.
+ */
+export function tabSaveDot(state: SaveState | undefined, selected: boolean): "error" | "pending" | null {
+  if (state === "error") return "error";
+  if (!selected && (state === "dirty" || state === "saving")) return "pending";
+  return null;
+}
+
+/**
  * The tab bar of a single pane. Tabs can be reordered inside the pane, moved
  * into another pane, or dropped on a pane edge (handled by the pane body) to
  * create a new split.
  */
 export function TabStrip({ pane }: TabStripProps) {
-  const pages = useAppStore((state) => state.pages);
+  const saveStates = useAppStore(useShallow((state) => pane.tabs.map((id) => state.documents[id]?.saveState ?? "idle")));
+  // Structure only: saves that just bump updatedAt don't re-render this.
+  const pages = useAppStore(selectPageStructure);
   const homeTabs = useAppStore((state) => state.homeTabs);
   const webTabs = useBrowserStore((state) => state.data.tabs);
   const layout = useAppStore((state) => state.layout);
@@ -225,9 +240,9 @@ export function TabStrip({ pane }: TabStripProps) {
       }
       if (isWebTab(tabId)) return webTabs[tabId]?.title || "New tab";
       if (isGraphTab(tabId)) return "Graph";
-      return pages.find((page) => page.id === tabId)?.title || "Untitled";
+      return pageById.get(tabId)?.title || "Untitled";
     },
-    [homeTabs, pages, webTabs],
+    [homeTabs, pageById, webTabs],
   );
 
   const focusTab = useCallback(
@@ -339,6 +354,8 @@ export function TabStrip({ pane }: TabStripProps) {
             const canClose = !(home && paneCount === 1 && pane.tabs.length === 1);
             const dropBefore = caret !== null && caret.beforeTabId === tabId;
             const dropAfter = dropAfterLast && index === pane.tabs.length - 1;
+            const dot = tabSaveDot(saveStates[index], selected);
+            const label = dot === "error" ? `${titleFor(tabId)} (not saved)` : titleFor(tabId);
             return (
               <div
                 key={tabId}
@@ -350,10 +367,11 @@ export function TabStrip({ pane }: TabStripProps) {
                 aria-selected={selected}
                 tabIndex={selected ? 0 : -1}
                 draggable
-                title={home ? "Home" : titleFor(tabId)}
+                title={home ? "Home" : label}
                 className={[
                   "tab",
                   home ? "tab-home" : "",
+                  dot ? `has-save-dot` : "",
                   selected ? "active" : "",
                   dragging === tabId ? "dragging" : "",
                   dropBefore ? "drop-before" : "",
@@ -386,12 +404,14 @@ export function TabStrip({ pane }: TabStripProps) {
                   </span>
                 )}
                 <span className="tab-title">{titleFor(tabId)}</span>
+                {dot ? <span className={`tab-state is-${dot}`} aria-hidden="true" /> : null}
+                {dot === "error" ? <span className="visually-hidden"> (not saved)</span> : null}
                 {canClose ? (
                   <button
                     type="button"
                     className="tab-close"
                     tabIndex={-1}
-                    aria-label={`Close ${titleFor(tabId)}`}
+                    aria-label={`Close ${label}`}
                     title="Close tab (Ctrl+W)"
                     onClick={(event) => {
                       event.stopPropagation();

@@ -11,7 +11,7 @@ import (
 
 func TestBackupNowAndRestoreAsNewWorkspace(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 
 	save(t, st, "pg_welcome", paraDoc("the words worth keeping"))
 	asset := filepath.Join(info.AssetsDir("ws_default"), "2026", "11", "pic.png")
@@ -77,7 +77,7 @@ func TestBackupNowAndRestoreAsNewWorkspace(t *testing.T) {
 
 func TestRestoreRejectsBadInputAndCleansUp(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	backup, err := st.BackupNow()
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestRestoreRejectsBadInputAndCleansUp(t *testing.T) {
 
 func TestListBackupsSkipsIncompleteAndForeignDirs(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	for _, dir := range []string{"2020-01-01", "notes", ".backup-123"} {
 		if err := os.MkdirAll(filepath.Join(info.BackupsDir, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -136,7 +136,7 @@ func TestListBackupsSkipsIncompleteAndForeignDirs(t *testing.T) {
 
 func TestManualBackupsArePrunedSeparately(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	for i := 0; i < keepManualBackups+3; i++ {
 		name := fmt.Sprintf("2020-01-01_%06d", i)
 		if err := os.MkdirAll(filepath.Join(info.BackupsDir, name), 0o755); err != nil {

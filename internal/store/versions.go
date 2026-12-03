@@ -37,6 +37,12 @@ const (
 	VersionReasonAuto     = "auto"
 	VersionReasonDeletion = "deletion"
 	VersionReasonRestore  = "restore"
+	// VersionReasonConflict is the other writer's body, replaced when the user
+	// kept their own version of a conflicting edit.
+	VersionReasonConflict = "conflict"
+	// VersionReasonConflictMine is the user's own body, kept when they chose the
+	// other writer's version of a conflicting edit.
+	VersionReasonConflictMine = "conflict-mine"
 )
 
 // PageVersion describes one saved snapshot (without its body).

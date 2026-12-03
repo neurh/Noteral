@@ -13,6 +13,8 @@ const REASON_LABELS: Record<string, string> = {
   "tag-rename": "Before renaming a tag",
   replace: "Before find and replace",
   restore: "Before restoring an older version",
+  conflict: "Replaced during a conflict",
+  "conflict-mine": "Your edits from a conflict",
 };
 
 /** A short, human description of why a version was kept. */

@@ -21,6 +21,7 @@ import {
   MousePointerClick,
   Repeat,
   BarChart3,
+  CalendarCheck2,
   CalendarDays,
   CalendarRange,
   ChevronLeft,
@@ -74,6 +75,15 @@ import {
   type HomeWidgetType,
 } from "../../lib/home";
 import { useAppStore } from "../../store";
+import { errorMessage } from "../../lib/api";
+import { markDueTask, refreshDueTasks, useDueTasks, type DueTask } from "../../lib/dueTasks";
+import { dueDescription, dueLabel } from "../../lib/taskDates";
+import { parseRecurrence } from "../../lib/taskRecurrence";
+import { toggleTask } from "../../lib/taskToggle";
+import { openPageAtBlock } from "../../lib/mentions";
+import { isPageReadOnly } from "../../lib/pageProperties";
+import { selectPageIndex } from "../../lib/pageSelectors";
+import "../../styles/tasks.css";
 import { KindIcon } from "../KindIcon";
 import { PageIcon } from "../PageIcon";
 import {
@@ -107,6 +117,7 @@ export const WIDGET_ICONS: Record<HomeWidgetType, LucideIcon> = {
   stats: BarChart3,
   activity: Activity,
   calendar: CalendarDays,
+  agenda: CalendarCheck2,
   countdown: Hourglass,
   todo: ListChecks,
   note: StickyNote,
@@ -793,6 +804,112 @@ export function TodoWidget({ size = "s", widget, onPatch }: WidgetProps) {
   );
 }
 
+/** One row of the Due tasks widget: tick it, or open the page at that line. */
+function AgendaRow({ item, today, busy, locked, onToggle }: { item: DueTask; today: Date; busy: boolean; locked: boolean; onToggle: () => void }) {
+  const selectPage = useAppStore((state) => state.selectPage);
+  const name = item.task.text || "Untitled task";
+  const late = item.due < dateKey(today);
+  return (
+    <li className={late ? "is-overdue" : ""}>
+      <input
+        type="checkbox"
+        checked={false}
+        disabled={busy || locked}
+        title={locked ? "Unlock the page to tick this task" : undefined}
+        aria-label={locked ? `“${name}” is on a locked page. Unlock the page to tick this task.` : `Mark “${name}” as done`}
+        onChange={onToggle}
+      />
+      <button type="button" className="hw-agenda-text" title="Open at this task" onClick={() => void openPageAtBlock(selectPage, item.page.id, item.task.blockId)}>
+        <span className="hw-agenda-name">{item.task.text || <span className="muted">Empty task</span>}</span>
+        <span className="hw-agenda-meta">
+          {late ? (
+            <span className="task-due is-overdue" aria-label={dueDescription(item.due, today)}>
+              <CalendarDays size={11} aria-hidden="true" />
+              {dueLabel(item.due, today)}
+            </span>
+          ) : null}
+          <span className="hw-agenda-page">{item.page.title || "Untitled"}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Open tasks that are overdue or due today, across the workspace. Ticking one ticks it on its page. */
+export function AgendaWidget({ widget, size = "m" }: WidgetProps) {
+  const due = useDueTasks();
+  const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
+  const pages = useAppStore(selectPageIndex);
+  const [busy, setBusy] = useState("");
+  const today = new Date();
+  const count = due.overdue.length + due.today.length;
+
+  const tick = async (item: DueTask) => {
+    const key = `${item.page.id}:${item.task.blockId}`;
+    if (!workspaceId || busy) return;
+    setBusy(key);
+    markDueTask(item.page.id, item.task.blockId, true);
+    const store = useAppStore.getState();
+    try {
+      const result = await toggleTask(workspaceId, item.page.id, item.task);
+      if (result === "failed") markDueTask(item.page.id, item.task.blockId, false);
+      else if (!parseRecurrence(item.task.text)) {
+        store.notify(`Ticked “${item.task.text || "Untitled task"}”.`, "success", {
+          label: "Undo",
+          undo: true,
+          run: () => {
+            void toggleTask(workspaceId, item.page.id, { ...item.task, checked: true })
+              .then(() => refreshDueTasks())
+              .catch((err) => useAppStore.getState().notify(`Could not update the task: ${errorMessage(err)}`, "error"));
+          },
+        });
+      }
+    } catch (err) {
+      markDueTask(item.page.id, item.task.blockId, false);
+      store.notify(`Could not update the task: ${errorMessage(err)}`, "error");
+    } finally {
+      setBusy("");
+      void refreshDueTasks();
+    }
+  };
+
+  const section = (title: string, items: DueTask[], tone: string) =>
+    items.length ? (
+      <section className={`hw-agenda-section is-${tone}`} aria-label={title}>
+        <h3>
+          {title}
+          <span className="hw-head-note">{items.length}</span>
+        </h3>
+        <ul className="hw-todo-list hw-agenda-list">
+          {items.map((item) => {
+            const key = `${item.page.id}:${item.task.blockId}`;
+            const page = pages.get(item.page.id);
+            return <AgendaRow key={key} item={item} today={today} busy={busy === key} locked={isPageReadOnly(page?.data ?? item.page.data)} onToggle={() => void tick(item)} />;
+          })}
+        </ul>
+      </section>
+    ) : null;
+
+  return (
+    <WidgetCard
+      title={heading(widget, "Due tasks")}
+      action={count ? <span className="hw-head-note">{due.overdue.length ? `${due.overdue.length} overdue` : `${count} today`}</span> : undefined}
+      className={`hw-agenda size-${size}`}
+    >
+      {!due.loaded ? (
+        <HomeEmpty>Collecting tasks…</HomeEmpty>
+      ) : count ? (
+        <div className="hw-agenda-body">
+          {section("Overdue", due.overdue, "overdue")}
+          {section("Today", due.today, "today")}
+        </div>
+      ) : (
+        <HomeEmpty>Nothing due today.</HomeEmpty>
+      )}
+    </WidgetCard>
+  );
+}
+
 /** A text box that saves 400ms after typing stops, and on unmount. */
 function useDebouncedText(value: string | undefined, onSave: ((text: string) => void) | undefined) {
   const [text, setText] = useState(value ?? "");
@@ -1248,6 +1365,8 @@ export function renderWidget(widget: HomeWidget, ctx: RenderContext): ReactNode 
       return <ActivityWidget {...props} />;
     case "calendar":
       return <CalendarWidget {...props} />;
+    case "agenda":
+      return <AgendaWidget {...props} />;
     case "countdown":
       return <CountdownWidget {...props} />;
     case "todo":

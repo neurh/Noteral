@@ -10,6 +10,8 @@
  * survive sanitizing can't run script or load remote content.
  */
 
+import { parseISODate } from "./database";
+
 type Node =
   | { kind: "text"; text: string }
   | { kind: "out"; expr: string }
@@ -145,6 +147,26 @@ function toText(value: unknown): string {
   try { return JSON.stringify(value); } catch { return ""; }
 }
 
+const DATE_STYLES = new Set(["short", "medium", "long", "full"]);
+
+/**
+ * `{{value | date}}` and `{{value | date:"long"}}`. A plain `YYYY-MM-DD` (how database
+ * dates are stored) is a calendar day in local time, not UTC midnight, so it shows the
+ * same day in every timezone. Date property values (`{start, end}`) use their start.
+ */
+function formatTemplateDate(value: unknown, style: unknown): string {
+  const raw =
+    value && typeof value === "object" && !Array.isArray(value) && "start" in value
+      ? String((value as { start?: unknown }).start ?? "")
+      : toText(value);
+  const text = raw.trim();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(text) ? parseISODate(text) : null;
+  const time = day ? day.getTime() : Date.parse(text);
+  if (Number.isNaN(time)) return raw;
+  const options = typeof style === "string" && DATE_STYLES.has(style) ? { dateStyle: style as "short" | "medium" | "long" | "full" } : undefined;
+  return new Date(time).toLocaleDateString(undefined, options);
+}
+
 /** Filters after `|`: `{{value | fixed:1 | default:"—"}}`. */
 const FILTERS: Record<string, (value: unknown, arg: unknown) => unknown> = {
   upper: (v) => toText(v).toUpperCase(),
@@ -156,7 +178,7 @@ const FILTERS: Record<string, (value: unknown, arg: unknown) => unknown> = {
   fixed: (v, d) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v !== null && v !== undefined ? n.toFixed(Math.max(0, Math.min(8, Number(d) || 0))) : ""; },
   percent: (v, d) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v !== null && v !== undefined ? `${(n * 100).toFixed(Math.max(0, Math.min(4, Number(d) || 0)))}%` : ""; },
   number: (v) => { const n = Number(v); return Number.isFinite(n) && v !== "" && v !== null && v !== undefined ? n.toLocaleString() : ""; },
-  date: (v) => { const t = Date.parse(toText(v)); return Number.isNaN(t) ? toText(v) : new Date(t).toLocaleDateString(); },
+  date: (v, style) => formatTemplateDate(v, style),
   default: (v, d) => (v === undefined || v === null || v === "" ? d : v),
   truncate: (v, n) => { const s = toText(v); const max = Math.max(1, Number(n) || 40); return s.length > max ? `${s.slice(0, max - 1)}…` : s; },
   clamp01: (v) => Math.max(0, Math.min(1, Number(v) || 0)),

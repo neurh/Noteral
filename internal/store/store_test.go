@@ -432,6 +432,62 @@ func TestDuplicatePageCopiesSubtree(t *testing.T) {
 	if !foundCopy {
 		t.Fatalf("copied page links were not indexed: %+v", backlinks)
 	}
+
+	// A database with a two-way self-relation between its rows, plus a link
+	// to a page outside the copied subtree.
+	outside := newTitledPage(t, st, "Outside")
+	schema := `{"properties":[{"id":"rel","name":"Related","type":"relation","relation":{"databaseId":"DB","syncedPropertyId":"rel"}}]}`
+	db, err := st.CreateItem("ws_default", "", KindDatabase, "Tasks", "")
+	if err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+	if _, err := st.SetPageData("ws_default", db.ID, strings.ReplaceAll(schema, "DB", db.ID)); err != nil {
+		t.Fatalf("set schema: %v", err)
+	}
+	rowA, err := st.CreateItem("ws_default", db.ID, KindPage, "A", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rowB, err := st.CreateItem("ws_default", db.ID, KindPage, "B", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetPageData("ws_default", rowA.ID, `{"values":{"rel":["`+rowB.ID+`","`+outside+`"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetPageData("ws_default", rowB.ID, `{"values":{"rel":["`+rowA.ID+`"]}}`); err != nil {
+		t.Fatal(err)
+	}
+	dbCopy, err := st.DuplicatePage("ws_default", db.ID)
+	if err != nil {
+		t.Fatalf("duplicate database: %v", err)
+	}
+	copyMeta, err := st.PageMetaByID("ws_default", dbCopy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(copyMeta.Data, `"databaseId":"`+dbCopy+`"`) || strings.Contains(copyMeta.Data, db.ID) {
+		t.Fatalf("copied schema still points at the original database: %s", copyMeta.Data)
+	}
+	rows, err := st.PageChildren("ws_default", dbCopy)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("copied rows: %+v %v", rows, err)
+	}
+	byTitle := map[string]PageMeta{}
+	for _, r := range rows {
+		byTitle[r.Title] = r
+	}
+	copyA, copyB := byTitle["A"], byTitle["B"]
+	if copyA.Data != `{"values":{"rel":["`+copyB.ID+`","`+outside+`"]}}` {
+		t.Fatalf("copied row A relations: %s", copyA.Data)
+	}
+	if copyB.Data != `{"values":{"rel":["`+copyA.ID+`"]}}` {
+		t.Fatalf("copied row B relations: %s", copyB.Data)
+	}
+	origA, _ := st.PageMetaByID("ws_default", rowA.ID)
+	if !strings.Contains(origA.Data, rowB.ID) {
+		t.Fatalf("the original row changed: %s", origA.Data)
+	}
 }
 
 func TestPageAppearancePersistsAndCopies(t *testing.T) {
@@ -485,7 +541,7 @@ func TestWorkspaceMigrationAddsCover(t *testing.T) {
 		t.Fatalf("open workspace db: %v", err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`CREATE TABLE pages (id TEXT PRIMARY KEY)`); err != nil {
+	if _, err := db.Exec(`CREATE TABLE pages (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, parent_id TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', text_content TEXT NOT NULL DEFAULT '')`); err != nil {
 		t.Fatalf("create old pages table: %v", err)
 	}
 	if _, err := db.Exec(`PRAGMA user_version = 1`); err != nil {
@@ -495,7 +551,7 @@ func TestWorkspaceMigrationAddsCover(t *testing.T) {
 		t.Fatalf("migrate workspace: %v", err)
 	}
 	var version int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != schemaVersion {
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != workspaceSchemaVersion {
 		t.Fatalf("schema version = %d, %v", version, err)
 	}
 	if _, err := db.Exec(`INSERT INTO pages(id,cover) VALUES('pg_test','image:alpine-dawn')`); err != nil {
@@ -760,4 +816,10 @@ func TestAppSettingsShortcutsAreSanitized(t *testing.T) {
 			t.Fatalf("kept a bad shortcut %q: %q", id, keys)
 		}
 	}
+}
+
+// waitStartupBackup blocks until the maintenance pass that Open starts has run
+// once, so a test sees the startup backup settled.
+func (s *Store) waitStartupBackup() {
+	<-s.startupBackupDone
 }

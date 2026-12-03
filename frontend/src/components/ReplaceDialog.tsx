@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { CaseSensitive, LoaderCircle, Replace, ReplaceAll, Search } from "lucide-react";
+import { CaseSensitive, LoaderCircle, Lock, Replace, ReplaceAll, Search } from "lucide-react";
 import { api, errorMessage, type ReplacePreview } from "../lib/api";
 import { openPageAtBlock } from "../lib/mentions";
 import { chosenPages, matchSummary, REPLACE_TEXT_CAP, replaceButtonLabel, replaceMessage } from "../lib/replace";
@@ -85,6 +85,7 @@ export function ReplaceDialog() {
   useEffect(() => setSkipped(new Set()), [find, matchCase]);
 
   const chosen = chosenPages(previews, skipped);
+  const lockedCount = previews.filter((preview) => preview.locked).length;
   const tooLong = find.length > REPLACE_TEXT_CAP || replacement.length > REPLACE_TEXT_CAP;
   const unchanged = matchCase ? find === replacement : false;
 
@@ -112,8 +113,12 @@ export function ReplaceDialog() {
     const state = useAppStore.getState();
     setBusy(true);
     try {
-      // Replace what is on screen, not the last autosave.
-      await state.saveAll();
+      // Replace what is on screen, not the last autosave. Reloading a page that
+      // could not be saved would throw its edits away, so stop instead.
+      if (!(await state.saveAll())) {
+        state.notify("Some pages couldn't be saved, so nothing was replaced. Fix that first.", "error");
+        return;
+      }
       const result = await api.replaceInPages(workspaceId, find, replacement, matchCase, chosen.map((page) => page.pageId));
       for (const id of result.pages ?? []) {
         if (useAppStore.getState().documents[id]) await useAppStore.getState().reloadPage(id);
@@ -188,12 +193,13 @@ export function ReplaceDialog() {
           <>
             <header className="replace-results-head">
               <span>{matchSummary(previews)}</span>
+              {lockedCount ? <span className="replace-results-cap">{lockedCount === 1 ? "1 is locked" : `${lockedCount} are locked`}</span> : null}
               {previews.length >= 500 ? <span className="replace-results-cap">Showing the first 500 pages</span> : null}
               {previews.length > 1 ? (
                 <button
                   type="button"
                   className="text-button"
-                  onClick={() => setSkipped(skipped.size ? new Set() : new Set(previews.map((p) => p.pageId)))}
+                  onClick={() => setSkipped(skipped.size ? new Set() : new Set(previews.filter((p) => !p.locked).map((p) => p.pageId)))}
                 >
                   {skipped.size ? "Tick all" : "Untick all"}
                 </button>
@@ -202,22 +208,37 @@ export function ReplaceDialog() {
             {previews.map((preview) => {
               const page = pagesById.get(preview.pageId);
               const parent = page?.parentId ? parents.get(page.parentId) : "";
-              const on = !skipped.has(preview.pageId);
+              const locked = !!preview.locked;
+              const on = !locked && !skipped.has(preview.pageId);
               const snippets = preview.snippets ?? [];
+              const lockedNote = "Locked. Unlock it to replace here.";
               return (
-                <div className={`replace-page${on ? "" : " is-skipped"}`} key={preview.pageId}>
-                  <div className="replace-page-row">
+                <div className={`replace-page${on ? "" : " is-skipped"}${locked ? " is-locked" : ""}`} key={preview.pageId}>
+                  <div className="replace-page-row" title={locked ? lockedNote : undefined}>
                     <input
                       type="checkbox"
                       checked={on}
+                      disabled={locked}
                       onChange={() => toggle(preview.pageId)}
-                      aria-label={on ? `Leave “${preview.title || "Untitled"}” alone` : `Replace on “${preview.title || "Untitled"}”`}
+                      aria-label={
+                        locked
+                          ? `“${preview.title || "Untitled"}” is locked. Unlock it to replace here.`
+                          : on
+                            ? `Leave “${preview.title || "Untitled"}” alone`
+                            : `Replace on “${preview.title || "Untitled"}”`
+                      }
                     />
                     <button type="button" className="tasks-page" onClick={() => openAt(preview.pageId, snippets[0]?.blockId ?? "")}>
                       <span className="tasks-page-icon" aria-hidden="true">
                         {page ? <PageIcon value={page.icon ?? ""} size={14} fallback={<KindIcon page={page} size={14} />} /> : null}
                       </span>
                       <span className="tasks-page-title">{preview.title || "Untitled"}</span>
+                      {locked ? (
+                        <span className="replace-page-lock">
+                          <Lock size={12} aria-hidden="true" />
+                          Locked
+                        </span>
+                      ) : null}
                       {parent ? <span className="tasks-page-parent">{parent}</span> : null}
                       <span className="tasks-page-count">{preview.count}×</span>
                     </button>

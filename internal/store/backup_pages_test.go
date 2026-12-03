@@ -27,7 +27,7 @@ func backupPage(t *testing.T, pages []BackupPage, id string) BackupPage {
 // sub-pages and the attachments it shows, so links to it work again.
 func TestRestoreBackupPageBringsBackDeletedPage(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	parent := newTitledPage(t, st, "Recipes")
 	save(t, st, parent, blocksDoc(t, para("r1", txt("Family recipes")), imageBlock("r2", "assets/2026/11/a1-pie.png")))
 	child, err := st.CreatePage("ws_default", parent)
@@ -105,7 +105,7 @@ func TestRestoreBackupPageBringsBackDeletedPage(t *testing.T) {
 // When the page still exists, a restore adds a copy next to it and leaves the live page alone.
 func TestRestoreBackupPageKeepsLivePage(t *testing.T) {
 	st, _ := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	page := newTitledPage(t, st, "Plan")
 	save(t, st, page, blocksDoc(t, para("p1", txt("first draft"))))
 	backup, err := st.BackupNow()
@@ -147,7 +147,7 @@ func TestRestoreBackupPageKeepsLivePage(t *testing.T) {
 // Restoring into another workspace gives fresh ids and copies the attachments over.
 func TestRestoreBackupPageIntoOtherWorkspace(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	page := newTitledPage(t, st, "Photos")
 	save(t, st, page, blocksDoc(t, imageBlock("p1", "assets/2026/11/b2-cat.png")))
 	writeAsset(t, filepath.Join(info.AssetsDir("ws_default"), "2026", "11", "b2-cat.png"), "cat")

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { editorBridge } from "./editorBridge";
-import { mentionTotal, moreMentionsLabel, openPageAtBlock, scrollToBlockWhenReady, snippetKey } from "./mentions";
+import type { PageMeta } from "./api";
+import { mentionTotal, moreMentionsLabel, openPageAtBlock, openPageOrExplain, scrollToBlockWhenReady, snippetKey } from "./mentions";
+import { useAppStore, type ToastAction } from "../store";
 
 const snippet = { blockId: "b1", before: "See ", match: "Lisbon", after: " soon", linkable: true };
 
@@ -48,5 +50,64 @@ describe("mentions helpers", () => {
     await openPageAtBlock(selectPage, "p4", "");
     expect(selectPage).toHaveBeenLastCalledWith("p4");
     expect(scrollToBlock).not.toHaveBeenCalled();
+  });
+
+  it("says when the block a link names is gone", async () => {
+    const notify = vi.fn();
+    useAppStore.setState({ pages: [meta("p2", "Trip")], notify } as never);
+    vi.spyOn(editorBridge, "get").mockReturnValue({ scrollToBlock: () => false } as never);
+    await openPageAtBlock(vi.fn(), "p2", "gone");
+    expect(notify).toHaveBeenCalledWith("That block is no longer on “Trip”.", "info");
+  });
+
+  it("stays quiet when there is no editor to look in", async () => {
+    const notify = vi.fn();
+    useAppStore.setState({ pages: [meta("p2", "Trip")], notify } as never);
+    vi.spyOn(editorBridge, "get").mockReturnValue(undefined);
+    vi.useFakeTimers();
+    const opening = openPageAtBlock(vi.fn(), "p2", "b1");
+    await vi.advanceTimersByTimeAsync(3000);
+    await opening;
+    vi.useRealTimers();
+    expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+function meta(id: string, title: string): PageMeta {
+  return { id, parentId: "", title, icon: "", cover: "", position: 0, updatedAt: "", createdAt: "", kind: "page", data: "" } as PageMeta;
+}
+
+describe("following a link to a page", () => {
+  it("opens a page that exists", async () => {
+    const selectPage = vi.fn(async () => undefined);
+    const notify = vi.fn();
+    useAppStore.setState({ pages: [meta("p1", "Plans")], trash: [], selectPage, notify } as never);
+    openPageOrExplain("p1");
+    await vi.waitFor(() => expect(selectPage).toHaveBeenCalledWith("p1"));
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("offers to restore a page in the trash", async () => {
+    const restorePage = vi.fn(async () => true);
+    const calls: [string, string | undefined, ToastAction | undefined][] = [];
+    useAppStore.setState({
+      pages: [],
+      trash: [meta("p1", "Plans")],
+      restorePage,
+      notify: (message: string, kind?: string, action?: ToastAction) => void calls.push([message, kind, action]),
+    } as never);
+    openPageOrExplain("p1", "b2");
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe("“Plans” is in the trash.");
+    expect(calls[0][2]?.label).toBe("Restore");
+    calls[0][2]!.run();
+    expect(restorePage).toHaveBeenCalledWith("p1");
+  });
+
+  it("explains a page that is gone for good", () => {
+    const notify = vi.fn();
+    useAppStore.setState({ pages: [], trash: [], notify } as never);
+    openPageOrExplain("nope");
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/no longer exists/), "error");
   });
 });

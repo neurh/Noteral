@@ -39,6 +39,8 @@ describe("labels", () => {
   it("describes why a version was kept", () => {
     expect(versionReasonLabel("auto")).toBe("Autosaved");
     expect(versionReasonLabel("deletion")).toMatch(/deletion/);
+    expect(versionReasonLabel("conflict")).toBe("Replaced during a conflict");
+    expect(versionReasonLabel("conflict-mine")).toBe("Your edits from a conflict");
     expect(versionReasonLabel("replace")).toBe("Before find and replace");
     expect(versionReasonLabel("tag-rename")).toMatch(/renaming a tag/);
     expect(versionReasonLabel("restore")).toMatch(/restoring/);

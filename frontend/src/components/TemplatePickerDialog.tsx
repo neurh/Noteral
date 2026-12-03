@@ -4,6 +4,7 @@ import { useAppStore } from "../store";
 import type { PageMeta } from "../lib/api";
 import { isTemplate, templatePages } from "../lib/templates";
 import { PagePickerDialog } from "./PagePickerDialog";
+import { pageFromState } from "../lib/pageSelectors";
 
 /** "New page from template": pick a page from the Templates folder and start a new page from it. */
 export function TemplatePickerDialog() {
@@ -12,7 +13,7 @@ export function TemplatePickerDialog() {
   const createFromTemplate = useAppStore((state) => state.createFromTemplate);
   const saveAsTemplate = useAppStore((state) => state.saveAsTemplate);
   const active = useAppStore((state) => {
-    const page = state.pages.find((item) => item.id === state.activePageId);
+    const page = pageFromState(state, state.activePageId);
     return page && page.kind === "page" && !isTemplate(state.pages, page) ? page : undefined;
   });
   const pages = useAppStore((state) => state.pages);

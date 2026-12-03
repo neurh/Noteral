@@ -4,6 +4,7 @@ import { useAppStore } from "../store";
 import { api, errorMessage } from "../lib/api";
 import { embeddableBlocks, type EmbeddableBlock } from "../lib/blockEmbed";
 import { Modal } from "./Modal";
+import { pageFromState } from "../lib/pageSelectors";
 
 interface BlockPickerProps {
   pageId: string;
@@ -15,7 +16,7 @@ interface BlockPickerProps {
 
 /** Second step of "Embed block": pick one of a page's top-level blocks. */
 export function BlockPickerDialog({ pageId, onClose, onPick, excludeBlockId }: BlockPickerProps) {
-  const page = useAppStore((state) => state.pages.find((item) => item.id === pageId));
+  const page = useAppStore((state) => pageFromState(state, pageId));
   const [blocks, setBlocks] = useState<EmbeddableBlock[] | null>(null);
   const [problem, setProblem] = useState("");
   const [query, setQuery] = useState("");

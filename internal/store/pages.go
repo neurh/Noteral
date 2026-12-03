@@ -199,12 +199,28 @@ func (s *Store) SavePage(workspaceID, pageID, docJSON string, expectedRevision i
 	if err := maybeSnapshot(tx, pageID, old, normalized, analysis.Text); err != nil {
 		return SaveResult{}, err
 	}
+	result, err := writePageTx(tx, pageID, normalized, analysis, current)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return SaveResult{}, err
+	}
+	return result, nil
+}
+
+// writePageTx stores normalized as revision current+1 and re-indexes the
+// page's outgoing links inside tx.
+func writePageTx(tx *sql.Tx, pageID, normalized string, analysis blocknote.Analysis, current int64) (SaveResult, error) {
 	now := nowString()
 	newRevision := current + 1
-	_, err = tx.Exec(`UPDATE pages SET doc_json=?, text_content=?, revision=?, updated_at=? WHERE id=? AND deleted_at IS NULL`,
+	res, err := tx.Exec(`UPDATE pages SET doc_json=?, text_content=?, revision=?, updated_at=? WHERE id=? AND deleted_at IS NULL`,
 		normalized, analysis.Text, newRevision, now, pageID)
 	if err != nil {
 		return SaveResult{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return SaveResult{}, fmt.Errorf("page not found")
 	}
 	if _, err := tx.Exec(`DELETE FROM page_links WHERE source_page_id=?`, pageID); err != nil {
 		return SaveResult{}, err
@@ -217,10 +233,91 @@ func (s *Store) SavePage(workspaceID, pageID, docJSON string, expectedRevision i
 			return SaveResult{}, err
 		}
 	}
+	return SaveResult{Revision: newRevision, UpdatedAt: now, WordCount: analysis.WordCount, BlockCount: analysis.BlockCount}, nil
+}
+
+// ResolveConflict settles a save that failed with ERR_CONFLICT. seenRevision is
+// the revision the stored page had when the conflict was reported, so a third
+// writer since then is reported as a fresh conflict instead of being clobbered.
+// keepMine writes docJSON over the stored body, which is kept in page history
+// first; otherwise docJSON is kept in page history and the page is untouched.
+// Either way neither version is lost.
+func (s *Store) ResolveConflict(workspaceID, pageID, docJSON string, seenRevision int64, keepMine bool) (SaveResult, error) {
+	if len(docJSON) > maxDocBytes {
+		return SaveResult{}, fmt.Errorf("note is too large")
+	}
+	normalized := normalizeAssetURLs(docJSON, workspaceID)
+	analysis, err := blocknote.Analyze(normalized)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	ws, err := s.workspace(workspaceID)
+	if err != nil {
+		return SaveResult{}, err
+	}
+	tx, err := ws.DB.Begin()
+	if err != nil {
+		return SaveResult{}, err
+	}
+	defer tx.Rollback()
+	var old pageBody
+	err = tx.QueryRow(`SELECT revision,title,doc_json,text_content,updated_at FROM pages WHERE id=? AND deleted_at IS NULL`, pageID).
+		Scan(&old.Revision, &old.Title, &old.DocJSON, &old.Text, &old.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SaveResult{}, fmt.Errorf("page not found")
+	}
+	if err != nil {
+		return SaveResult{}, err
+	}
+	if old.Revision != seenRevision {
+		return SaveResult{}, &ConflictError{Expected: seenRevision, Current: old.Revision}
+	}
+	var result SaveResult
+	if keepMine {
+		if old.DocJSON != normalized && !isBlankBody(old) {
+			if err := insertVersion(tx, pageID, old, VersionReasonConflict); err != nil {
+				return SaveResult{}, err
+			}
+		}
+		result, err = writePageTx(tx, pageID, normalized, analysis, old.Revision)
+		if err != nil {
+			return SaveResult{}, err
+		}
+	} else {
+		mine := pageBody{Revision: old.Revision, Title: old.Title, DocJSON: normalized, Text: analysis.Text, UpdatedAt: nowString()}
+		if normalized != old.DocJSON && !isBlankBody(mine) {
+			if err := insertVersion(tx, pageID, mine, VersionReasonConflictMine); err != nil {
+				return SaveResult{}, err
+			}
+		}
+		stored, err := blocknote.Analyze(old.DocJSON)
+		if err != nil {
+			return SaveResult{}, err
+		}
+		result = SaveResult{Revision: old.Revision, UpdatedAt: old.UpdatedAt, WordCount: stored.WordCount, BlockCount: stored.BlockCount}
+	}
 	if err := tx.Commit(); err != nil {
 		return SaveResult{}, err
 	}
-	return SaveResult{Revision: newRevision, UpdatedAt: now, WordCount: analysis.WordCount, BlockCount: analysis.BlockCount}, nil
+	return result, nil
+}
+
+// ErrPageLocked is returned when a change would edit a locked page.
+var ErrPageLocked = errors.New("ERR_LOCKED: page is locked")
+
+// pageReadOnly reports a page locked against editing (data.readOnly), the
+// same flag the editor honours.
+func pageReadOnly(data string) bool {
+	if !strings.Contains(data, "readOnly") {
+		return false
+	}
+	var parsed struct {
+		ReadOnly bool `json:"readOnly"`
+	}
+	if err := json.Unmarshal([]byte(data), &parsed); err != nil {
+		return false
+	}
+	return parsed.ReadOnly
 }
 
 // RenamePage changes only title metadata; the body revision is untouched so a
@@ -311,6 +408,9 @@ func (s *Store) CreateItem(workspaceID, parentID, kind, title, data string) (Pag
 	if err != nil {
 		return PageDocument{}, err
 	}
+	if err := refreshPropsText(ws.DB, id); err != nil {
+		return PageDocument{}, err
+	}
 	if kind != KindFolder {
 		_, _ = ws.DB.Exec(`INSERT INTO recent(page_id,opened_at) VALUES(?,?) ON CONFLICT(page_id) DO UPDATE SET opened_at=excluded.opened_at`, id, now)
 	}
@@ -386,6 +486,9 @@ func (s *Store) CreateItems(workspaceID, parentID, kind string, items []NewItem)
 		if _, err := stmt.Exec(id, parentID, title, "", "", pos, doc, "", 1, now, now, kind, item.Data); err != nil {
 			return nil, err
 		}
+		if err := refreshPropsText(tx, id); err != nil {
+			return nil, err
+		}
 		out = append(out, PageMeta{ID: id, ParentID: parentID, Title: title, Position: pos, UpdatedAt: now, Kind: kind, Data: item.Data, CreatedAt: now})
 	}
 	if err := tx.Commit(); err != nil {
@@ -415,12 +518,31 @@ func (s *Store) SetPageData(workspaceID, pageID, data string) (PageMeta, error) 
 	if err != nil {
 		return PageMeta{}, err
 	}
-	res, err := ws.DB.Exec(`UPDATE pages SET data=?, updated_at=? WHERE id=? AND deleted_at IS NULL`, data, nowString(), pageID)
+	tx, err := ws.DB.Begin()
+	if err != nil {
+		return PageMeta{}, err
+	}
+	defer tx.Rollback()
+	var oldKind, oldData string
+	if err := tx.QueryRow(`SELECT kind,data FROM pages WHERE id=? AND deleted_at IS NULL`, pageID).Scan(&oldKind, &oldData); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return PageMeta{}, fmt.Errorf("page not found")
+		}
+		return PageMeta{}, err
+	}
+	res, err := tx.Exec(`UPDATE pages SET data=?, updated_at=? WHERE id=? AND deleted_at IS NULL`, data, nowString(), pageID)
 	if err != nil {
 		return PageMeta{}, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return PageMeta{}, fmt.Errorf("page not found")
+	}
+	// The kind does not change here, so the old schema is comparable.
+	if err := refreshAfterDataChangeFrom(tx, pageID, oldData, oldKind == KindDatabase); err != nil {
+		return PageMeta{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return PageMeta{}, err
 	}
 	return pageMetaByID(ws.DB, pageID)
 }
@@ -509,6 +631,9 @@ func (s *Store) RestorePage(workspaceID, pageID string) error {
 		if _, err := tx.Exec(`UPDATE pages SET parent_id='', position=? WHERE id=?`, maxPos+1024, pageID); err != nil {
 			return err
 		}
+		if err := refreshPropsText(tx, pageID); err != nil {
+			return err
+		}
 	}
 	for _, id := range ids {
 		if _, err := tx.Exec(`UPDATE pages SET deleted_at=NULL WHERE id=? AND deleted_at=?`, id, deletedAt); err != nil {
@@ -586,16 +711,8 @@ func (s *Store) EmptyTrash(workspaceID string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(ids) == 0 {
-		return tx.Commit()
-	}
-	if err := deletePages(tx, ids); err != nil {
+	if err := purgePages(tx, ids, parents); err != nil {
 		return err
-	}
-	for parentID := range parents {
-		if err := renumberSiblings(tx, parentID); err != nil {
-			return err
-		}
 	}
 	return tx.Commit()
 }
@@ -646,6 +763,13 @@ func (s *Store) DuplicatePage(workspaceID, pageID string) (string, error) {
 	if err := remapDatabaseBlocks(tx, idMap); err != nil {
 		return "", err
 	}
+	copies := make([]string, 0, len(idMap))
+	for _, id := range idMap {
+		copies = append(copies, id)
+	}
+	if err := refreshPropsText(tx, copies...); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
@@ -689,6 +813,9 @@ func (s *Store) MovePage(workspaceID, pageID, newParentID, beforeID string) ([]P
 		}
 	}
 	if _, err := tx.Exec(`UPDATE pages SET parent_id=?, updated_at=? WHERE id=?`, newParentID, nowString(), pageID); err != nil {
+		return nil, err
+	}
+	if err := refreshPropsText(tx, pageID); err != nil {
 		return nil, err
 	}
 	// Renumber target siblings in the requested order.
@@ -1420,25 +1547,32 @@ func cloneChildren(tx *sql.Tx, sourceParentID, newParentID, now string, idMap ma
 }
 
 // remapDatabaseBlocks points inline database blocks in a duplicated subtree at
-// the duplicated databases instead of the originals.
+// the duplicated databases instead of the originals, and rewrites page ids in
+// the copies' structured data (relation values between copied rows, a copied
+// database's relation targets) so the copy links to itself, not the original.
 func remapDatabaseBlocks(tx *sql.Tx, idMap map[string]string) error {
 	if len(idMap) < 2 {
 		return nil
 	}
 	for _, newID := range idMap {
-		var doc string
-		if err := tx.QueryRow(`SELECT doc_json FROM pages WHERE id=?`, newID).Scan(&doc); err != nil {
+		var doc, data string
+		if err := tx.QueryRow(`SELECT doc_json,data FROM pages WHERE id=?`, newID).Scan(&doc, &data); err != nil {
 			return err
 		}
-		if !strings.Contains(doc, "databaseId") {
-			continue
-		}
 		next := doc
-		for oldID, mapped := range idMap {
-			next = strings.ReplaceAll(next, `"databaseId":"`+oldID+`"`, `"databaseId":"`+mapped+`"`)
+		if strings.Contains(doc, "databaseId") {
+			for oldID, mapped := range idMap {
+				next = strings.ReplaceAll(next, `"databaseId":"`+oldID+`"`, `"databaseId":"`+mapped+`"`)
+			}
 		}
-		if next != doc {
-			if _, err := tx.Exec(`UPDATE pages SET doc_json=? WHERE id=?`, next, newID); err != nil {
+		nextData := data
+		if data != "" {
+			for oldID, mapped := range idMap {
+				nextData = strings.ReplaceAll(nextData, `"`+oldID+`"`, `"`+mapped+`"`)
+			}
+		}
+		if next != doc || nextData != data {
+			if _, err := tx.Exec(`UPDATE pages SET doc_json=?, data=? WHERE id=?`, next, nextData, newID); err != nil {
 				return err
 			}
 		}

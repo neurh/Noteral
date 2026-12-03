@@ -1,3 +1,4 @@
+import { undoFromKeyboard } from "./lib/toastUndo";
 import { useEffect } from "react";
 import { Events } from "@wailsio/runtime";
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react";
@@ -8,7 +9,7 @@ import { commandRegistry, type AppCommand } from "./lib/commands";
 import { PAGE_SORT_LABELS, type PageSortBy } from "./lib/pageSort";
 import { isPageReadOnly } from "./lib/pageProperties";
 import { applyTheme, resolveTheme } from "./lib/theme";
-import { isWebTab, useAppStore } from "./store";
+import { confirmDiscard, isWebTab, shouldHoldUnload, useAppStore } from "./store";
 import { useAppStore as store } from "./store";
 import { PluginHost } from "./plugins/PluginHost";
 import { TopBar } from "./components/TopBar";
@@ -31,6 +32,7 @@ import { QuickCaptureDialog } from "./components/QuickCaptureDialog";
 import { TemplatePickerDialog } from "./components/TemplatePickerDialog";
 import { openGraph } from "./components/graph/graphState";
 import { PluginManager } from "./components/PluginManager";
+import { CloseBlockedDialog } from "./components/CloseBlockedDialog";
 import { HostDialogs } from "./components/HostDialogs";
 import { OverlayLayer } from "./components/OverlayLayer";
 import { HostPopups } from "./components/HostPopups";
@@ -550,7 +552,12 @@ export function makeCommands(): AppCommand[] {
       keywords: "refresh conflict",
       run: () => {
         const state = store.getState();
-        if (state.activePageId) void state.reloadPage(state.activePageId);
+        if (state.activePageId) {
+          const pageId = state.activePageId;
+          void (async () => {
+            if (await confirmDiscard(pageId)) void useAppStore.getState().reloadPage(pageId);
+          })();
+        }
       },
     },
     {
@@ -652,6 +659,7 @@ export default function App() {
         return;
       }
       if (!mod) return;
+      if (undoFromKeyboard(event)) return;
       if (key === "." && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         state.toggleFocusMode();
@@ -777,10 +785,19 @@ export default function App() {
     try {
       dispose = Events.On("noteral:before-close", () => {
         void (async () => {
+          let saved = false;
           try {
-            await store.getState().saveAll();
-          } finally {
-            await api.flushDone();
+            saved = await store.getState().saveAll();
+          } catch (error) {
+            console.warn("Saving before close failed", error);
+          }
+          // The window stays open until the user decides what to do with
+          // pages that could not be saved.
+          if (!saved) store.getState().setCloseBlocked(true);
+          try {
+            await api.flushDone(saved);
+          } catch (error) {
+            console.warn("Could not answer the close request", error);
           }
         })();
       });
@@ -788,6 +805,41 @@ export default function App() {
       console.warn("Could not subscribe to close event", error);
     }
     return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    // Trash retention runs in the background (daily); when it empties pages
+    // from the open workspace's trash, show the trash as it is now.
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = Events.On("noteral:trash-purged", (event: { data?: unknown }) => {
+        const workspaceId = typeof event?.data === "string" ? event.data : Array.isArray(event?.data) ? String(event.data[0] ?? "") : "";
+        if (workspaceId && workspaceId === store.getState().workspace?.id) void store.getState().refreshTrash();
+      });
+    } catch (error) {
+      console.warn("Could not subscribe to trash events", error);
+    }
+    return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    // The browser build and a reloading webview have no close hook: ask the
+    // browser to hold the page while edits are unsaved, and save on the way out.
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!shouldHoldUnload()) return;
+      event.preventDefault();
+      event.returnValue = "";
+      void store.getState().saveAll();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") void store.getState().saveAll();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   if (status === "loading") {
@@ -846,6 +898,7 @@ export default function App() {
       <QuickCaptureDialog />
       <PluginManager />
       <HostDialogs />
+      <CloseBlockedDialog />
       <OverlayLayer />
       <HostPopups />
       <PluginConfigureDialog />

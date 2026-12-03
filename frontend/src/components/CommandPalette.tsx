@@ -1,21 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CornerDownLeft, FileText, Search, Terminal } from "lucide-react";
+import { Clock3, CornerDownLeft, FileText, Plus, Search, Terminal } from "lucide-react";
 import { api } from "../lib/api";
 import { useCommands } from "../lib/commands";
-import { plainSnippet } from "../lib/format";
+import { splitSnippet } from "../lib/format";
 import { aliasMatch } from "../lib/mentionSearch";
 import { openPageAtBlock } from "../lib/mentions";
+import { pageTrail, pageTrailLabel } from "../lib/pagePath";
 import { useAppStore } from "../store";
 
-interface PaletteItem {
+export interface PaletteItem {
   key: string;
   title: string;
   subtitle: string;
-  group: "Pages" | "Commands";
+  group: "Recent" | "Pages" | "Create" | "Commands";
+  /** Search snippet with \uE000/\uE001 around the matched words. */
+  snippet?: string;
+  /** Where the page sits, "Projects / Q3"; empty for a top-level page. */
+  path?: string;
   shortcut?: string;
-  icon: "page" | "command";
+  icon: "page" | "recent" | "create" | "command";
   run: () => void;
+}
+
+const RECENT_LIMIT = 5;
+const ICONS = { page: FileText, recent: Clock3, create: Plus, command: Terminal } as const;
+
+
+/** A search snippet worth a second line: not empty and not just the title again. */
+export function usefulSnippet(snippet: string, title: string): string | undefined {
+  const plain = snippet.replace(/[\uE000\uE001]/g, "").trim();
+  if (!plain) return undefined;
+  if (plain.toLocaleLowerCase() === title.trim().toLocaleLowerCase()) return undefined;
+  return snippet;
 }
 
 export function CommandPalette() {
@@ -23,6 +40,9 @@ export function CommandPalette() {
   const setOverlay = useAppStore((state) => state.setOverlay);
   const selectPage = useAppStore((state) => state.selectPage);
   const pages = useAppStore((state) => state.pages);
+  const recent = useAppStore((state) => state.recent);
+  const activePageId = useAppStore((state) => state.activePageId);
+  const createItem = useAppStore((state) => state.createItem);
   const workspace = useAppStore((state) => state.workspace);
   const commands = useCommands();
   const [query, setQuery] = useState("");
@@ -68,6 +88,7 @@ export function CommandPalette() {
   const items = useMemo(() => {
     const text = query.trim().toLowerCase();
     const pageMap = new Map(pages.map((page) => [page.id, page]));
+    const pathOf = (pageId: string) => pageTrailLabel(pageTrail(pageMap, pageId));
     const seen = new Set<string>();
     const pageResults: PaletteItem[] = [];
     if (text) {
@@ -83,6 +104,7 @@ export function CommandPalette() {
           key: `page:${page.id}`,
           title: page.title || "Untitled",
           subtitle: `Alias: ${match!.alias}`,
+          path: pathOf(page.id),
           group: "Pages",
           icon: "page",
           run: () => void selectPage(page.id),
@@ -95,7 +117,9 @@ export function CommandPalette() {
         pageResults.push({
           key: `page:${page.id}`,
           title: hit.title || page.title || "Untitled",
-          subtitle: plainSnippet(hit.snippet) || "Open page",
+          subtitle: "",
+          snippet: usefulSnippet(hit.snippet, hit.title || page.title),
+          path: pathOf(page.id),
           group: "Pages",
           icon: "page",
           run: () => void openPageAtBlock(selectPage, page.id, hit.blockId),
@@ -111,24 +135,45 @@ export function CommandPalette() {
         pageResults.push({
           key: `page:${page.id}`,
           title: page.title || "Untitled",
-          subtitle: alias ? `Alias: ${alias.alias}` : "Open page",
+          subtitle: alias ? `Alias: ${alias.alias}` : "",
+          path: pathOf(page.id),
           group: "Pages",
           icon: "page",
           run: () => void selectPage(page.id),
         });
       }
     } else {
-      for (const page of pages.slice(0, 4)) {
+      // The pages you were just in, newest first; the store keeps the list current.
+      for (const entry of recent) {
+        if (pageResults.length >= RECENT_LIMIT) break;
+        const page = pageMap.get(entry.id);
+        if (!page || page.id === activePageId || page.deletedAt || seen.has(page.id)) continue;
+        seen.add(page.id);
         pageResults.push({
-          key: `page:${page.id}`,
+          key: `recent:${page.id}`,
           title: page.title || "Untitled",
-          subtitle: "Open page",
-          group: "Pages",
-          icon: "page",
+          subtitle: "",
+          path: pathOf(page.id),
+          group: "Recent",
+          icon: "recent",
           run: () => void selectPage(page.id),
         });
       }
     }
+    const title = query.trim();
+    const create: PaletteItem[] =
+      title && !pages.some((page) => !page.deletedAt && page.title.trim().toLowerCase() === text)
+        ? [
+            {
+              key: "create:page",
+              title: `Create page \u201c${title}\u201d`,
+              subtitle: "",
+              group: "Create",
+              icon: "create",
+              run: () => void createItem("page", "", { title }),
+            },
+          ]
+        : [];
     const commandResults: PaletteItem[] = commands
       .filter((command) => {
         if (!text) return true;
@@ -145,12 +190,18 @@ export function CommandPalette() {
         icon: "command",
         run: () => void command.run(),
       }));
-    return [...pageResults.slice(0, 6), ...commandResults];
-  }, [commands, hits, pages, query, selectPage]);
+    return [...pageResults.slice(0, 6), ...create, ...commandResults];
+  }, [activePageId, commands, createItem, hits, pages, query, recent, selectPage]);
 
   useEffect(() => {
     if (selected >= items.length) setSelected(Math.max(0, items.length - 1));
   }, [items.length, selected]);
+
+  // Keep the highlighted row on screen while the arrows move through a long list.
+  useEffect(() => {
+    if (!open) return;
+    document.getElementById(`palette-item-${selected}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, selected]);
 
   if (!open) return null;
 
@@ -199,8 +250,9 @@ export function CommandPalette() {
             <div className="palette-empty"><CornerDownLeft size={16} /> No matching pages or commands</div>
           ) : null}
           {items.map((item, index) => {
-            const Icon = item.icon === "page" ? FileText : Terminal;
-            const showGroup = index === 0 || items[index - 1].group !== item.group;
+            const Icon = ICONS[item.icon];
+            // The create row closes the page results; it needs no heading of its own.
+            const showGroup = item.group !== "Create" && (index === 0 || items[index - 1].group !== item.group);
             return (
               <div key={item.key}>
                 {showGroup ? <div className="palette-group">{item.group}</div> : null}
@@ -209,13 +261,23 @@ export function CommandPalette() {
                   id={`palette-item-${index}`}
                   role="option"
                   aria-selected={index === selected}
-                  className={`palette-item ${index === selected ? "active" : ""}`}
+                  className={`palette-item ${index === selected ? "active" : ""} ${item.snippet ? "has-snippet" : ""} ${item.group === "Create" ? "is-create" : ""}`}
                   onMouseEnter={() => setSelected(index)}
                   onClick={() => run(item)}
                 >
-                  <Icon size={15} className="palette-item-icon" />
-                  <span className="palette-item-title">{item.title}</span>
-                  <span className="palette-item-subtitle">{item.subtitle}</span>
+                  <Icon size={15} className="palette-item-icon" aria-hidden="true" />
+                  <span className="palette-item-line">
+                    <span className="palette-item-title">{item.title}</span>
+                    {item.path ? <span className="palette-item-path">{item.path}</span> : null}
+                  </span>
+                  {item.snippet ? (
+                    <span className="palette-item-snippet">
+                      {splitSnippet(item.snippet).map((part, partIndex) =>
+                        part.mark ? <mark key={partIndex}>{part.text}</mark> : <span key={partIndex}>{part.text}</span>,
+                      )}
+                    </span>
+                  ) : null}
+                  {item.subtitle ? <span className="palette-item-subtitle">{item.subtitle}</span> : null}
                   {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
                 </button>
               </div>

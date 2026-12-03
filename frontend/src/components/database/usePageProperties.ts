@@ -5,9 +5,10 @@ import { withFormulas } from "../../lib/databaseFormulas";
 import { pagePropertySchema, pagePropertyValues, withPageSchema, withPageValues } from "../../lib/pageProperties";
 import type { DatabaseApi } from "./useDatabase";
 import { useRelationRows } from "./relationData";
+import { pageFromState } from "../../lib/pageSelectors";
 
 function latestData(pageId: string): string | undefined {
-  return useAppStore.getState().pages.find((page) => page.id === pageId)?.data;
+  return pageFromState(useAppStore.getState(), pageId)?.data;
 }
 
 /**
@@ -16,7 +17,7 @@ function latestData(pageId: string): string | undefined {
  * unchanged. The page is the one and only row.
  */
 export function usePageProperties(pageId: string): DatabaseApi {
-  const meta = useAppStore((state) => state.pages.find((page) => page.id === pageId));
+  const meta = useAppStore((state) => pageFromState(state, pageId));
   const setPageData = useAppStore((state) => state.setPageData);
   const renamePage = useAppStore((state) => state.renamePage);
   const selectPage = useAppStore((state) => state.selectPage);

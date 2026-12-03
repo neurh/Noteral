@@ -8,6 +8,7 @@ import { buildImportPlan, runImport, sourcesFromFiles, type ImportPlan, type Imp
 import { kindOf, useAppStore } from "../store";
 import { Modal } from "./Modal";
 import "../styles/import.css";
+import { pageFromState } from "../lib/pageSelectors";
 
 type Step = { kind: "pick" } | { kind: "csv"; name: string; label: string } | { kind: "review"; plan: ImportPlan } | { kind: "running"; plan: ImportPlan; label: string; progress: ImportProgress | null } | { kind: "done"; plan: ImportPlan; result: ImportResult; backedUp: boolean };
 
@@ -93,8 +94,8 @@ export function ImportDialog() {
   // The new database goes under the open page (or folder), else at the top.
   function csvParent(): { id: string; name: string } {
     const state = useAppStore.getState();
-    const active = state.pages.find((page) => page.id === state.activePageId && !page.deletedAt);
-    const parent = active ? state.pages.find((page) => page.id === active.parentId) : undefined;
+    const active = [pageFromState(state, state.activePageId)].find((page) => page && !page.deletedAt);
+    const parent = active ? pageFromState(state, active.parentId) : undefined;
     const kind = kindOf(active);
     if (active && (kind === "page" || kind === "folder") && kindOf(parent) !== "database") return { id: active.id, name: active.title || "Untitled" };
     return { id: "", name: workspace?.name ?? "this workspace" };

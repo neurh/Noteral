@@ -1,7 +1,6 @@
 import { openExternal } from "../components/home/widgets";
-import { useAppStore } from "../store";
 import { newBrowserTab, shouldOpenInApp } from "../browser/open";
-import { openPageAtBlock } from "./mentions";
+import { openPageOrExplain } from "./mentions";
 import { parsePageHref } from "./pageHref";
 
 /**
@@ -12,9 +11,7 @@ import { parsePageHref } from "./pageHref";
 export function openMarkdownLink(href: string) {
   const page = parsePageHref(href);
   if (page) {
-    const state = useAppStore.getState();
-    if (state.pages.some((item) => item.id === page.pageId)) void openPageAtBlock(state.selectPage, page.pageId, page.blockId);
-    else state.notify("That page no longer exists.", "error");
+    openPageOrExplain(page.pageId, page.blockId);
     return;
   }
   if (shouldOpenInApp(href)) newBrowserTab(href);

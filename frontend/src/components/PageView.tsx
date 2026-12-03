@@ -13,7 +13,7 @@ import {
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/mantine";
 import "@blocknote/mantine/style.css";
-import { Bookmark, Blocks, Copy, FileSymlink, FileText, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, RefreshCw, Sigma, SmilePlus, Table2, X } from "lucide-react";
+import { Bookmark, Blocks, Copy, FileSymlink, FileText, ImagePlus, Layers, Lightbulb, ListTree, Move, Puzzle, Sigma, SmilePlus, Table2, X } from "lucide-react";
 import { api } from "../lib/api";
 import { fileToBase64 } from "../lib/base64";
 import { coverPositionOf, coverStyle, dragCoverPosition, isPositionableCover, withCoverPosition, type CoverPosition } from "../lib/covers";
@@ -22,7 +22,11 @@ import { VIEW_IMAGE_EVENT, editorBridge, type BlockSummary, type InsertPosition 
 import { embedsToMarkdown, markdownToEmbedBlocks } from "../lib/markdownEmbeds";
 import { pageLinksOfDoc, statsOfDoc, type DocNode } from "../lib/docStats";
 import { liveLinks } from "../lib/liveLinks";
-import { kindOf, useAppStore, type LoadedDocument } from "../store";
+import { SaveProblemBanner } from "./SaveProblemBanner";
+import { PageStarter } from "./PageStarter";
+import { isBlankDocument } from "../lib/templates";
+import { currentHeading, offsetWithin } from "../lib/outline";
+import { kindOf, registerTitleDraft, useAppStore, type LoadedDocument } from "../store";
 import { defaultSchema, newView, serializeSchema } from "../lib/database";
 import { serializeRefs } from "../lib/databaseRefs";
 import { updateSchemaOf } from "./database/useDatabase";
@@ -67,6 +71,7 @@ import { isSameOpenTask, nextDueMessage, recurringCopy, taskOptionsFor } from ".
 import { useBlockMarquee } from "./useBlockMarquee";
 import { EditorFormattingToolbar, EditorLinkToolbar, formattingToolbarFloating, linkToolbarFloating } from "./EditorToolbars";
 import { openPageLink } from "../browser/open";
+import { pageFromState } from "../lib/pageSelectors";
 
 const IconPickerDialog = lazy(() => import("./IconPickerDialog").then((module) => ({ default: module.IconPickerDialog })));
 const CoverPickerDialog = lazy(() => import("./CoverPickerDialog").then((module) => ({ default: module.CoverPickerDialog })));
@@ -201,9 +206,14 @@ async function readClipboardText(): Promise<string> {
   }
 }
 
+/** The title as it is saved: one line, trimmed, at most 300 characters. */
+function cleanTitle(title: string): string {
+  return title.replace(/\s+/g, " ").trim().slice(0, 300).trim() || "Untitled";
+}
+
 /** Title of any page, read on demand so editors do not re-render on every save. */
 function titleOf(pageId: string): string | undefined {
-  return useAppStore.getState().pages.find((item) => item.id === pageId)?.title;
+  return pageFromState(useAppStore.getState(), pageId)?.title;
 }
 
 export const PageView = memo(function PageView({ page, active }: PageViewProps) {
@@ -211,10 +221,10 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const theme = useAppStore((state) => state.resolvedTheme);
   const spellcheck = useAppStore((state) => state.settings.spellcheck);
   const markDirty = useAppStore((state) => state.markDirty);
-  const renamePage = useAppStore((state) => state.renamePage);
   const setPageAppearance = useAppStore((state) => state.setPageAppearance);
-  const reloadPage = useAppStore((state) => state.reloadPage);
   const setOutline = useAppStore((state) => state.setOutline);
+  const setActiveHeading = useAppStore((state) => state.setActiveHeading);
+  const outlineIds = useAppStore((state) => (active && state.activePageId === page.id ? state.outline.map((item) => item.id).join(" ") : ""));
   const setLiveStats = useAppStore((state) => state.setLiveStats);
   const [pickerOpen, setPickerOpen] = useState(false);
   // "Embed block": pick a page, then one of its blocks. `near` is the block the slash menu was on.
@@ -255,12 +265,16 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const kind = page.kind;
   // Locked from the page menu: the lock lives in the page's data and follows it
   // live, so every pane showing the page locks at once.
-  const readOnly = useAppStore((state) => kind === "page" && isPageReadOnly(state.pages.find((item) => item.id === page.id)?.data));
-  const nodeData = useAppStore((state) => (kind === "custom" ? state.pages.find((item) => item.id === page.id)?.data : undefined));
+  const readOnly = useAppStore((state) => kind === "page" && isPageReadOnly(pageFromState(state, page.id)?.data));
+  // Live counts exist only for the active page; another pane uses the saved ones.
+  const starterBlank = useAppStore((state) =>
+    kind === "page" && (state.activePageId === page.id ? state.liveWordCount === 0 && state.liveBlockCount <= 1 : page.wordCount === 0 && page.blockCount <= 1),
+  );
+  const nodeData = useAppStore((state) => (kind === "custom" ? pageFromState(state, page.id)?.data : undefined));
   const nodeType = useNodeType(nodeData);
   const fullCustom = kind === "custom" && (!nodeType || (nodeType.layout ?? "full") === "full");
-  const parentId = useAppStore((state) => state.pages.find((item) => item.id === page.id)?.parentId ?? page.parentId);
-  const parentIsDatabase = useAppStore((state) => kindOf(state.pages.find((item) => item.id === parentId)) === "database");
+  const parentId = useAppStore((state) => pageFromState(state, page.id)?.parentId ?? page.parentId);
+  const parentIsDatabase = useAppStore((state) => kindOf(pageFromState(state, parentId)) === "database");
   const createItem = useAppStore((state) => state.createItem);
   const [databasePickerOpen, setDatabasePickerOpen] = useState(false);
   const databaseCursor = useRef<string | undefined>(undefined);
@@ -329,9 +343,46 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     onClickBelow: continueBelow,
   });
 
+  // The typed title, mirrored for the save paths that run on close or quit.
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const titleStateRef = useRef({ pageId: page.id, saved: page.title, readOnly });
+  titleStateRef.current = { pageId: page.id, saved: page.title, readOnly };
+  // Set when saving the typed title failed, so it is not overwritten by the old one.
+  const failedTitleRef = useRef<string | null>(null);
+  const shownPageRef = useRef(page.id);
+
+  const flushTitle = useCallback(async (): Promise<boolean> => {
+    const { pageId, saved, readOnly: locked } = titleStateRef.current;
+    const clean = cleanTitle(titleRef.current);
+    if (locked || clean === cleanTitle(saved)) return true;
+    const ok = await useAppStore.getState().renamePage(pageId, clean);
+    failedTitleRef.current = ok ? null : titleRef.current;
+    return ok;
+  }, []);
+
   useEffect(() => {
+    const samePage = shownPageRef.current === page.id;
+    shownPageRef.current = page.id;
+    if (samePage) {
+      const draft = cleanTitle(titleRef.current);
+      const editing = typeof document !== "undefined" && document.activeElement === titleInputRef.current;
+      // A rename from elsewhere must not wipe a title the user is typing or
+      // one that failed to save.
+      if (draft !== cleanTitle(page.title) && (editing || failedTitleRef.current === titleRef.current)) return;
+    }
+    failedTitleRef.current = null;
     setTitle(page.title);
   }, [page.id, page.title]);
+
+  const titleIsDraft = !readOnly && cleanTitle(title) !== cleanTitle(page.title);
+  useEffect(() => {
+    if (!titleIsDraft) return;
+    return registerTitleDraft(page.id, flushTitle);
+  }, [titleIsDraft, page.id, flushTitle]);
+
+  // Closing the tab unmounts the field without a blur, so save it here.
+  useEffect(() => () => void flushTitle(), [flushTitle]);
 
   useEffect(() => {
     ready.current = false;
@@ -361,6 +412,58 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   useEffect(() => () => {
     if (statsTimer.current) clearTimeout(statsTimer.current);
   }, []);
+
+  // The outline follows reading: the heading at the top of the view is marked
+  // in the sidebar. Heading offsets are measured once per outline/layout change,
+  // so a scroll costs one binary search per frame.
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!active || kind !== "page" || !container || !outlineIds) return;
+    const ids = outlineIds.split(" ");
+    let headings: { id: string; top: number }[] = [];
+    let frame = 0;
+    const measure = () => {
+      const root = editor.domElement;
+      if (!root) return;
+      const wanted = new Set(ids);
+      const found: { id: string; top: number }[] = [];
+      for (const element of root.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")) {
+        const id = element.dataset.id ?? "";
+        // Inside a collapsed toggle the heading is not on screen.
+        if (!wanted.has(id) || element.offsetParent === null) continue;
+        found.push({ id, top: offsetWithin(element, container) });
+      }
+      headings = found.sort((a, b) => a.top - b.top);
+    };
+    const update = () => {
+      frame = 0;
+      const index = currentHeading(
+        headings.map((item) => item.top),
+        container.scrollTop,
+      );
+      setActiveHeading(page.id, index < 0 ? "" : headings[index].id);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const remeasure = () => {
+      measure();
+      schedule();
+    };
+    remeasure();
+    container.addEventListener("scroll", schedule, { passive: true });
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
+    const body = editor.domElement;
+    if (resize) {
+      resize.observe(container);
+      if (body) resize.observe(body);
+    }
+    return () => {
+      container.removeEventListener("scroll", schedule);
+      resize?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [active, kind, outlineIds, editor, page.id, setActiveHeading]);
 
   useEffect(() => {
     const parseMarkdown = (markdown: string) =>
@@ -553,6 +656,17 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         const parsed = parseMarkdown(markdown);
         editor.replaceBlocks(editor.document, (parsed.length ? parsed : [{ type: "paragraph" }]) as never);
       },
+      replaceDocument: (blocksJson: string) => {
+        let blocks: unknown;
+        try {
+          blocks = JSON.parse(blocksJson || "[]");
+        } catch {
+          return false;
+        }
+        if (!Array.isArray(blocks) || !ready.current || !editor.isEditable || editor.prosemirrorView?.isDestroyed) return false;
+        editor.replaceBlocks(editor.document, (blocks.length ? blocks : [{ type: "paragraph" }]) as never);
+        return true;
+      },
       undo: () => editor.undo(),
       redo: () => editor.redo(),
       insertPageLink: async (pageId: string) => {
@@ -567,7 +681,15 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         const target = root
           ? [...root.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")].find((element) => element.dataset.id === blockId)
           : undefined;
-        if (!target) return;
+        if (!target) {
+          // Still in the document but not drawn yet: try once more shortly.
+          if (!editor.getBlock(blockId)) return false;
+          window.setTimeout(() => {
+            const late = [...(editor.domElement?.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]") ?? [])].find((element) => element.dataset.id === blockId);
+            late?.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 120);
+          return true;
+        }
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         // A short flash shows which block a link, search hit or outline entry meant.
         target.classList.add("is-flash");
@@ -580,6 +702,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
             // Blocks without inline content cannot hold a caret; scrolling is enough.
           }
         }
+        return true;
       },
       openFind: kind !== "page" ? undefined : (replace = false) => {
         const selected = editor.prosemirrorState.selection;
@@ -785,9 +908,10 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       setTitle(page.title);
       return;
     }
-    const clean = title.replace(/\s+/g, " ").trim() || "Untitled";
+    const clean = cleanTitle(title);
+    titleRef.current = clean;
     setTitle(clean);
-    if (clean !== page.title) void renamePage(page.id, clean);
+    void flushTitle();
   }
 
   // The title wraps like a heading instead of clipping, so it is a textarea
@@ -1163,7 +1287,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     if (!trimmed || /\s/.test(trimmed)) return null;
     const target = parsePageHref(trimmed);
     if (!target?.blockId) return null;
-    const source = useAppStore.getState().pages.find((item) => item.id === target.pageId);
+    const source = pageFromState(useAppStore.getState(), target.pageId);
     if (!source || source.deletedAt || kindOf(source) !== "page") return null;
     return { pageId: target.pageId, blockId: target.blockId };
   }
@@ -1333,20 +1457,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
               </div>
               {parentIsDatabase && kind === "page" ? <RowProperties databaseId={parentId} rowId={page.id} /> : null}
             </div>
-            {page.error ? (
-              <div className="save-error" role="alert">
-                <span>{page.error}</span>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => {
-                    if (window.confirm("Reload this page and discard unsaved changes?")) void reloadPage(page.id);
-                  }}
-                >
-                  <RefreshCw size={13} /> Reload
-                </button>
-              </div>
-            ) : null}
+            <SaveProblemBanner page={page} />
+            {kind === "page" ? <PageStarter pageId={page.id} blank={starterBlank && isBlankDocument(editor.document)} readOnly={readOnly} /> : null}
             {kind === "database" ? <DatabaseView databaseId={page.id} /> : null}
             {kind === "folder" ? <FolderView folderId={page.id} /> : null}
             {kind === "custom" ? <CustomNodeView pageId={page.id} /> : null}

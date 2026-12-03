@@ -57,7 +57,7 @@ func (s *Store) searchIndex(ws *WorkspaceDB, q searchQuery, limit int) ([]Search
 	}
 	match := q.match()
 	if match != "" {
-		sql.WriteString(`SELECT p.id,p.title,snippet(pages_fts,1,?,?,'…',24),p.updated_at,p.doc_json,p.data
+		sql.WriteString(`SELECT p.id,p.title,snippet(pages_fts,-1,?,?,'…',24),p.updated_at,p.doc_json,p.data
 			FROM pages_fts JOIN pages p ON p.seq=pages_fts.rowid
 			WHERE pages_fts MATCH ? AND p.deleted_at IS NULL`)
 		args = append(args, snipStart, snipEnd, match)
@@ -83,7 +83,7 @@ func (s *Store) searchIndex(ws *WorkspaceDB, q searchQuery, limit int) ([]Search
 		args = append(args, exclude)
 	}
 	if match != "" {
-		sql.WriteString(` ORDER BY bm25(pages_fts,8.0,1.0), p.updated_at DESC LIMIT ?`)
+		sql.WriteString(` ORDER BY bm25(pages_fts,8.0,1.0,1.0), p.updated_at DESC LIMIT ?`)
 	} else {
 		sql.WriteString(` ORDER BY p.updated_at DESC LIMIT ?`)
 	}
@@ -213,18 +213,21 @@ func isASCII(s string) bool {
 
 func (s *Store) searchFallback(ws *WorkspaceDB, query string, limit int) ([]SearchHit, error) {
 	like := "%" + query + "%"
-	rows, err := ws.DB.Query(`SELECT id,title,text_content,updated_at FROM pages
-		WHERE deleted_at IS NULL AND (title LIKE ? COLLATE NOCASE OR text_content LIKE ? COLLATE NOCASE)
-		ORDER BY updated_at DESC LIMIT ?`, like, like, limit)
+	rows, err := ws.DB.Query(`SELECT id,title,text_content,props_text,updated_at FROM pages
+		WHERE deleted_at IS NULL AND (title LIKE ? COLLATE NOCASE OR text_content LIKE ? COLLATE NOCASE OR props_text LIKE ? COLLATE NOCASE)
+		ORDER BY updated_at DESC LIMIT ?`, like, like, like, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []SearchHit
 	for rows.Next() {
-		var id, title, text, updated string
-		if err := rows.Scan(&id, &title, &text, &updated); err != nil {
+		var id, title, text, props, updated string
+		if err := rows.Scan(&id, &title, &text, &props, &updated); err != nil {
 			return nil, err
+		}
+		if !strings.Contains(strings.ToLower(text), strings.ToLower(query)) && strings.Contains(strings.ToLower(props), strings.ToLower(query)) {
+			text = props
 		}
 		out = append(out, SearchHit{PageID: id, Title: title, Snippet: makeSnippet(text, query), UpdatedAt: updated})
 	}

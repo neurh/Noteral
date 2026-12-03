@@ -32,6 +32,8 @@ type ReplacePreview struct {
 	Count int `json:"count"`
 	// Snippets show up to three of those places with the text around them.
 	Snippets []MentionSnippet `json:"snippets"`
+	// Locked pages are listed but ReplaceInPages leaves them alone.
+	Locked bool `json:"locked"`
 }
 
 // ReplaceResult says what ReplaceInPages changed.
@@ -40,6 +42,9 @@ type ReplaceResult struct {
 	Pages []string `json:"pages"`
 	// Places is how many matches were replaced in all.
 	Places int `json:"places"`
+	// Skipped are the ids of listed pages that were left alone because they
+	// are locked.
+	Skipped []string `json:"skipped"`
 }
 
 // textMatcher finds one literal string, with or without regard to case.
@@ -250,7 +255,7 @@ func (s *Store) PreviewReplace(workspaceID, find string, matchCase bool) ([]Repl
 	if err != nil {
 		return out, err
 	}
-	rows, err := ws.DB.Query(`SELECT id, title, kind, doc_json FROM pages
+	rows, err := ws.DB.Query(`SELECT id, title, kind, doc_json, data FROM pages
 		WHERE deleted_at IS NULL AND kind<>'folder' ORDER BY updated_at DESC`)
 	if err != nil {
 		return out, err
@@ -258,10 +263,11 @@ func (s *Store) PreviewReplace(workspaceID, find string, matchCase bool) ([]Repl
 	defer rows.Close()
 	for rows.Next() {
 		var p ReplacePreview
-		var doc string
-		if err := rows.Scan(&p.PageID, &p.Title, &p.Kind, &doc); err != nil {
+		var doc, data string
+		if err := rows.Scan(&p.PageID, &p.Title, &p.Kind, &doc, &data); err != nil {
 			return out, err
 		}
+		p.Locked = pageReadOnly(data)
 		p.Count, p.Snippets = previewDoc(doc, m)
 		if p.Count == 0 {
 			continue
@@ -277,9 +283,10 @@ func (s *Store) PreviewReplace(workspaceID, find string, matchCase bool) ([]Repl
 // ReplaceInPages replaces find with replacement on the listed pages, in one
 // transaction. Matches are found again here, so a page edited since the
 // preview gets what it holds now. Every changed page gets a version first, so
-// it can be put back from its history. Pages not listed are never touched.
+// it can be put back from its history. Pages not listed are never touched, and
+// locked pages are skipped and reported in Skipped.
 func (s *Store) ReplaceInPages(workspaceID, find, replacement string, matchCase bool, pageIDs []string) (ReplaceResult, error) {
-	result := ReplaceResult{Pages: []string{}}
+	result := ReplaceResult{Pages: []string{}, Skipped: []string{}}
 	m, err := newTextMatcher(find, replacement, matchCase)
 	if err != nil {
 		return result, err
@@ -300,7 +307,7 @@ func (s *Store) ReplaceInPages(workspaceID, find, replacement string, matchCase 
 		return result, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT id, revision, title, doc_json, text_content, updated_at FROM pages
+	rows, err := tx.Query(`SELECT id, revision, title, doc_json, text_content, updated_at, data FROM pages
 		WHERE deleted_at IS NULL AND kind<>'folder'`)
 	if err != nil {
 		return result, err
@@ -313,11 +320,16 @@ func (s *Store) ReplaceInPages(workspaceID, find, replacement string, matchCase 
 	var changes []change
 	for rows.Next() {
 		var c change
-		if err := rows.Scan(&c.id, &c.old.Revision, &c.old.Title, &c.old.DocJSON, &c.old.Text, &c.old.UpdatedAt); err != nil {
+		var data string
+		if err := rows.Scan(&c.id, &c.old.Revision, &c.old.Title, &c.old.DocJSON, &c.old.Text, &c.old.UpdatedAt, &data); err != nil {
 			rows.Close()
 			return result, err
 		}
 		if !wanted[c.id] {
+			continue
+		}
+		if pageReadOnly(data) {
+			result.Skipped = append(result.Skipped, c.id)
 			continue
 		}
 		doc, n, err := replaceInDoc(c.old.DocJSON, m)
@@ -359,7 +371,7 @@ func (s *Store) ReplaceInPages(workspaceID, find, replacement string, matchCase 
 		result.Pages = append(result.Pages, c.id)
 	}
 	if err := tx.Commit(); err != nil {
-		return ReplaceResult{Pages: []string{}}, err
+		return ReplaceResult{Pages: []string{}, Skipped: []string{}}, err
 	}
 	return result, nil
 }

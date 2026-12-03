@@ -40,6 +40,12 @@
 .replace-page .mention-snippet-text ins { color: var(--success); text-decoration: none; background: var(--success-soft); border-radius: 3px; padding: 0 1px; margin-left: 2px; font-weight: 600; }
 .replace-page.is-skipped .tasks-page-title, .replace-page.is-skipped .mention-snippets { opacity: 0.55; }
 .replace-page.is-skipped .mention-snippet-text del { color: var(--text-muted); background: transparent; text-decoration: none; font-weight: 600; }
+.replace-page-row input[type="checkbox"]:disabled { cursor: not-allowed; border-style: dashed; background-color: var(--bg-sunken); background-image: none; }
+.replace-page-row input[type="checkbox"]:disabled:hover { border-color: color-mix(in srgb, var(--text-muted) 70%, transparent); }
+.replace-page-lock {
+  display: inline-flex; align-items: center; gap: 3px; flex: 0 0 auto;
+  color: var(--text-muted); font-size: 11.5px; font-weight: 500;
+}
 
 @media (max-width: 640px) {
   .replace-fields { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "find case" "with with"; }

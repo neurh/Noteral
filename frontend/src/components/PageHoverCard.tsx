@@ -23,6 +23,8 @@ import { kindOf, useAppStore } from "../store";
 import { KindIcon } from "./KindIcon";
 import { PageIcon } from "./PageIcon";
 import "../styles/page-preview.css";
+import { pageFromState, selectPageIndex } from "../lib/pageSelectors";
+import { pageTrail } from "../lib/pagePath";
 
 /** Open after resting on a link this long; leave this long to close. */
 export const HOVER_OPEN_MS = 450;
@@ -43,7 +45,7 @@ function suggestionMenuOpen(): boolean {
 }
 
 function titleOf(pageId: string): string {
-  return useAppStore.getState().pages.find((item) => item.id === pageId)?.title ?? "";
+  return pageFromState(useAppStore.getState(), pageId)?.title ?? "";
 }
 
 /** The page's newest JSON: its live editor (unsaved edits), then the loaded copy, else a read. */
@@ -61,24 +63,12 @@ function PageHoverBody({ pageId, onOpenPage }: { pageId: string; onOpenPage: () 
   const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
   const page = useAppStore(
     useShallow((state) => {
-      const item = state.pages.find((entry) => entry.id === pageId);
+      const item = pageFromState(state, pageId);
       return item ? { title: item.title, icon: item.icon, kind: item.kind, parentId: item.parentId, updatedAt: item.updatedAt, deletedAt: item.deletedAt } : null;
     }),
   );
   const crumbs = useAppStore(
-    useShallow((state) => {
-      const names: string[] = [];
-      const seen = new Set<string>([pageId]);
-      let parentId = state.pages.find((entry) => entry.id === pageId)?.parentId ?? "";
-      while (parentId && !seen.has(parentId) && names.length < 6) {
-        seen.add(parentId);
-        const parent = state.pages.find((entry) => entry.id === parentId);
-        if (!parent) break;
-        names.unshift(parent.title.trim() || "Untitled");
-        parentId = parent.parentId;
-      }
-      return names;
-    }),
+    useShallow((state) => pageTrail(selectPageIndex(state), pageId).map((parent) => parent.title.trim() || "Untitled")),
   );
   const kind = kindOf(page);
   const children = useAppStore(

@@ -114,5 +114,11 @@ describe("planTagRename", () => {
   it("words the result", () => {
     expect(tagRenameMessage("idea", { name: "ideas", pages: ["a", "b"], merged: false })).toBe("Renamed #idea to #ideas on 2 pages.");
     expect(tagRenameMessage("idea", { name: "notes", pages: ["a"], merged: true })).toBe("Merged #idea into #notes on 1 page.");
+    expect(tagRenameMessage("idea", { name: "ideas", pages: ["a"], merged: false, skipped: ["l"] })).toBe(
+      "Renamed #idea to #ideas on 1 page. 1 locked page still uses #idea.",
+    );
+    expect(tagRenameMessage("idea", { name: "ideas", pages: [], merged: false, skipped: ["l", "m"] })).toBe(
+      "Renamed #idea to #ideas on 0 pages. 2 locked pages still use #idea.",
+    );
   });
 });

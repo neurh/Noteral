@@ -30,23 +30,67 @@ const (
 // before it is treated as left over from a crash and removed.
 const staleBackupAge = time.Hour
 
+// backupCheckInterval is how often a running app checks whether today's
+// daily backup exists, so an app left open for days keeps backing up.
+var backupCheckInterval = time.Hour
+
+// runDailyMaintenance runs for the life of the store: once at startup, then on
+// every check interval, it writes the daily backup if today has none and then
+// empties trash past its retention. It stops when Close cancels backupCtx.
+func (s *Store) runDailyMaintenance() {
+	defer s.backupWG.Done()
+	func() {
+		defer close(s.startupBackupDone)
+		s.dailyMaintenance()
+	}()
+	ticker := time.NewTicker(backupCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.backupCtx.Done():
+			return
+		case <-ticker.C:
+			s.dailyMaintenance()
+		}
+	}
+}
+
+func (s *Store) dailyMaintenance() {
+	if !s.ensureDailyBackup() {
+		// Trash is only ever emptied automatically once today's backup holds
+		// what is about to be deleted.
+		return
+	}
+	s.purgeExpiredTrash()
+}
+
 // BackupIfNeeded creates one consistent vacuum snapshot per day and keeps the
 // most recent seven snapshots. It is deliberately asynchronous and never
 // prevents startup; failures are logged and the live databases stay authoritative.
 // Close cancels an in-flight backup and waits for it to clean up.
 func (s *Store) BackupIfNeeded() {
+	s.ensureDailyBackup()
+}
+
+// ensureDailyBackup writes today's backup if it is missing and reports
+// whether today's backup exists afterwards.
+func (s *Store) ensureDailyBackup() bool {
 	day := time.Now().Format(dailyBackupLayout)
 	if _, err := os.Stat(filepath.Join(s.info.BackupsDir, day, "noteral.db")); err == nil {
-		return
+		return true
 	}
 	final, err := s.writeBackupDir(day)
 	if err != nil {
 		if !errors.Is(err, errBackupCancelled) {
-			log.Printf("noteral: backup failed: %v", err)
+			if logged, _ := s.backupFailLogged.Load().(string); logged != day {
+				s.backupFailLogged.Store(day)
+				log.Printf("noteral: backup failed: %v", err)
+			}
 		}
-		return
+		return false
 	}
 	log.Printf("noteral: daily backup written to %s", final)
+	return true
 }
 
 // BackupNow writes a manual snapshot immediately, independent of the daily one,

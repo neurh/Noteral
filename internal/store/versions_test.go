@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -232,4 +233,105 @@ func TestSnapshotReason(t *testing.T) {
 	if got := snapshotReason(same, same.DocJSON, "same", "", now); got != "" {
 		t.Errorf("unchanged body: got %q", got)
 	}
+}
+
+func TestResolveConflictKeepsBothSides(t *testing.T) {
+	st, _ := openTestStore(t)
+	page, err := st.CreatePage("ws_default", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := save(t, st, page.ID, paraDoc("Base text everyone started from"))
+	// Another window saves first, so this window's save conflicts.
+	theirs := paraDoc("Their edit from another window")
+	other, err := st.SavePage("ws_default", page.ID, theirs, base.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := paraDoc("My edit in this window")
+	_, err = st.SavePage("ws_default", page.ID, mine, base.Revision)
+	var conflict *ConflictError
+	if !errors.As(err, &conflict) || conflict.Current != other.Revision {
+		t.Fatalf("expected a conflict at revision %d, got %v", other.Revision, err)
+	}
+
+	t.Run("keep mine", func(t *testing.T) {
+		before := len(countVersions(t, st, page.ID))
+		res, err := st.ResolveConflict("ws_default", page.ID, mine, conflict.Current, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Revision != other.Revision+1 {
+			t.Fatalf("revision = %d, want %d", res.Revision, other.Revision+1)
+		}
+		doc, err := st.OpenPage("ws_default", page.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(doc.DocJSON, "My edit in this window") {
+			t.Fatalf("page should hold my version: %s", doc.DocJSON)
+		}
+		versions := countVersions(t, st, page.ID)
+		if len(versions) != before+1 || versions[0].Reason != VersionReasonConflict || versions[0].Revision != other.Revision {
+			t.Fatalf("their version should be in history: %+v", versions)
+		}
+		got, err := st.GetPageVersion("ws_default", page.ID, versions[0].ID)
+		if err != nil || !strings.Contains(got.DocJSON, "Their edit from another window") {
+			t.Fatalf("history should hold their body: %v %s", err, got.DocJSON)
+		}
+	})
+
+	t.Run("use theirs", func(t *testing.T) {
+		current, err := st.OpenPage("ws_default", page.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lost := paraDoc("A draft the user decides to drop")
+		before := len(countVersions(t, st, page.ID))
+		res, err := st.ResolveConflict("ws_default", page.ID, lost, current.Revision, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Revision != current.Revision {
+			t.Fatalf("using theirs must not change the page: revision %d -> %d", current.Revision, res.Revision)
+		}
+		after, err := st.OpenPage("ws_default", page.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.DocJSON != current.DocJSON {
+			t.Fatalf("page body changed")
+		}
+		versions := countVersions(t, st, page.ID)
+		if len(versions) != before+1 || versions[0].Reason != VersionReasonConflictMine {
+			t.Fatalf("my version should be in history: %+v", versions)
+		}
+		got, err := st.GetPageVersion("ws_default", page.ID, versions[0].ID)
+		if err != nil || !strings.Contains(got.DocJSON, "A draft the user decides to drop") {
+			t.Fatalf("history should hold my body: %v %s", err, got.DocJSON)
+		}
+	})
+
+	t.Run("third writer", func(t *testing.T) {
+		current, err := st.OpenPage("ws_default", page.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		third, err := st.SavePage("ws_default", page.ID, paraDoc("A third writer got in first"), current.Revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = st.ResolveConflict("ws_default", page.ID, paraDoc("Stale choice"), current.Revision, true)
+		var again *ConflictError
+		if !errors.As(err, &again) || again.Current != third.Revision {
+			t.Fatalf("expected a fresh conflict at %d, got %v", third.Revision, err)
+		}
+		doc, err := st.OpenPage("ws_default", page.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(doc.DocJSON, "A third writer got in first") {
+			t.Fatalf("the third writer's body must survive")
+		}
+	})
 }

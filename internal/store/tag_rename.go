@@ -22,6 +22,9 @@ type TagRenameResult struct {
 	Places int `json:"places"`
 	// Merged is set when the new name was already a tag, so the two are now one.
 	Merged bool `json:"merged"`
+	// Skipped are the ids of locked pages that use the tag and were left alone,
+	// so they still carry the old name.
+	Skipped []string `json:"skipped"`
 }
 
 // ErrTagName is returned for a new tag name that could not be written as a #tag.
@@ -31,11 +34,12 @@ var ErrTagName = errors.New("a tag is letters, digits, _ - and /, with at least 
 // (#from/x becomes #to/x), in the text and in a page's Tags property. When #to
 // already exists the two tags merge. Every rewritten page gets a version first,
 // so each page can be put back from its history. All pages change in one
-// transaction: either every page is renamed or none is.
+// transaction: either every page is renamed or none is. Locked pages are left
+// alone and reported in Skipped.
 func (s *Store) RenameTag(workspaceID, from, to string) (TagRenameResult, error) {
 	from = strings.TrimPrefix(strings.TrimSpace(from), "#")
 	to = strings.TrimPrefix(strings.TrimSpace(to), "#")
-	result := TagRenameResult{Name: to, Pages: []string{}}
+	result := TagRenameResult{Name: to, Pages: []string{}, Skipped: []string{}}
 	if from == "" {
 		return result, fmt.Errorf("choose a tag to rename")
 	}
@@ -110,6 +114,10 @@ func (s *Store) RenameTag(workspaceID, from, to string) (TagRenameResult, error)
 		if n+m == 0 {
 			continue
 		}
+		if pageReadOnly(data) {
+			result.Skipped = append(result.Skipped, c.id)
+			continue
+		}
 		result.Places += n + m
 		if n > 0 {
 			c.doc = doc
@@ -146,6 +154,9 @@ func (s *Store) RenameTag(workspaceID, from, to string) (TagRenameResult, error)
 				return result, err
 			}
 			if _, err := tx.Exec(`UPDATE pages SET data=?, updated_at=? WHERE id=? AND deleted_at IS NULL`, c.data, now, c.id); err != nil {
+				return result, err
+			}
+			if err := refreshAfterDataChange(tx, c.id); err != nil {
 				return result, err
 			}
 		}

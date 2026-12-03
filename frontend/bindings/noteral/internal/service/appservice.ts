@@ -31,9 +31,6 @@ import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as web$0 from "../web/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as time$0 from "../../../time/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -92,6 +89,14 @@ export function ClearPluginStorage(id: string, scope: string, prefix: string): $
 }
 
 /**
+ * CloseAnyway closes the window even though some edits were not saved. The
+ * renderer calls it after the user confirms.
+ */
+export function CloseAnyway(): $CancellablePromise<void> {
+    return $Call.ByID(3969750147);
+}
+
+/**
  * CreateItem creates a page, folder or database. Title and data may be empty.
  */
 export function CreateItem(workspaceID: string, parentID: string, kind: string, title: string, data: string): $CancellablePromise<store$0.PageDocument> {
@@ -138,6 +143,14 @@ export function DeletePagePermanently(workspaceID: string, pageID: string): $Can
  */
 export function DeletePluginStorage(id: string, scope: string, key: string): $CancellablePromise<void> {
     return $Call.ByID(3891214115, id, scope, key);
+}
+
+/**
+ * DeleteUnusedAssets removes attachments the user picked from a scan. Each
+ * file is checked again first and kept when it is in use by then.
+ */
+export function DeleteUnusedAssets(workspaceID: string, paths: string[] | null): $CancellablePromise<store$0.DeleteAssetsResult> {
+    return $Call.ByID(3441940686, workspaceID, paths);
 }
 
 /**
@@ -191,11 +204,12 @@ export function FetchCommunityRegistry(rawURL: string): $CancellablePromise<plug
 }
 
 /**
- * FlushDone is called by the renderer after all dirty editors have committed.
- * The window close hook waits for this before destroying the window.
+ * FlushDone is called by the renderer after it tried to commit every dirty
+ * editor. saved is false when some edit could not be saved, which cancels the
+ * close so the user can decide what to do.
  */
-export function FlushDone(): $CancellablePromise<void> {
-    return $Call.ByID(4013685320);
+export function FlushDone(saved: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4013685320, saved);
 }
 
 export function GetAIChat(id: string): $CancellablePromise<string> {
@@ -326,6 +340,14 @@ export function GetSettings(): $CancellablePromise<store$0.AppSettings> {
 }
 
 /**
+ * GetTrashRetention is how many days pages stay in the trash before they are
+ * deleted for good. 0, the default, means never.
+ */
+export function GetTrashRetention(): $CancellablePromise<number> {
+    return $Call.ByID(1091190042);
+}
+
+/**
  * ImportAsset opens a picker for an image/file and copies the selection into the
  * active workspace. Cancelled dialogs return an empty asset with no error.
  */
@@ -440,6 +462,13 @@ export function ListTasks(workspaceID: string): $CancellablePromise<store$0.Page
     return $Call.ByID(2559098676, workspaceID);
 }
 
+/**
+ * ListTrash returns the workspace's trash (each deleted subtree once).
+ */
+export function ListTrash(workspaceID: string): $CancellablePromise<store$0.PageMeta[] | null> {
+    return $Call.ByID(3661933096, workspaceID);
+}
+
 export function ListWorkspaces(): $CancellablePromise<store$0.Workspace[] | null> {
     return $Call.ByID(1182610096);
 }
@@ -528,6 +557,16 @@ export function ReorderChildren(workspaceID: string, parentID: string, orderedID
  */
 export function ReplaceInPages(workspaceID: string, find: string, replacement: string, matchCase: boolean, pageIDs: string[] | null): $CancellablePromise<store$0.ReplaceResult> {
     return $Call.ByID(3319109175, workspaceID, find, replacement, matchCase, pageIDs);
+}
+
+/**
+ * ResolveConflict settles a save that hit ERR_CONFLICT. seenRevision is the
+ * stored revision the conflict reported. keepMine writes docJSON over the page;
+ * otherwise docJSON is only kept in page history. The version not kept stays
+ * in page history either way.
+ */
+export function ResolveConflict(workspaceID: string, pageID: string, docJSON: string, seenRevision: number, keepMine: boolean): $CancellablePromise<store$0.SaveResult> {
+    return $Call.ByID(3464684172, workspaceID, pageID, docJSON, seenRevision, keepMine);
 }
 
 /**
@@ -656,6 +695,14 @@ export function SaveUITabs(workspaceID: string, tabs: string[] | null, activeTab
     return $Call.ByID(1256119601, workspaceID, tabs, activeTab, homeTabs, layout, homeViews, homePrefs);
 }
 
+/**
+ * ScanUnusedAssets lists the workspace's attachment files that nothing
+ * mentions any more. It never deletes anything.
+ */
+export function ScanUnusedAssets(workspaceID: string): $CancellablePromise<store$0.UnusedAssetsReport> {
+    return $Call.ByID(564650660, workspaceID);
+}
+
 export function Search(workspaceID: string, query: string, limit: number): $CancellablePromise<store$0.SearchHit[] | null> {
     return $Call.ByID(1377229238, workspaceID, query, limit);
 }
@@ -693,6 +740,15 @@ export function SetTaskChecked(workspaceID: string, pageID: string, blockID: str
 }
 
 /**
+ * SetTrashRetention sets the automatic-emptying policy: 0 (never), 30 or 90
+ * days. Expired pages are removed by the daily maintenance pass, after that
+ * day's backup.
+ */
+export function SetTrashRetention(days: number): $CancellablePromise<number> {
+    return $Call.ByID(1612446454, days);
+}
+
+/**
  * StartAIStream begins a streaming completion. Chunks arrive as "ai:stream"
  * events and completion as one "ai:done" event, both keyed by requestID.
  */
@@ -714,13 +770,6 @@ export function TrashPage(workspaceID: string, pageID: string): $CancellableProm
 
 export function UninstallPlugin(id: string): $CancellablePromise<void> {
     return $Call.ByID(128777507, id);
-}
-
-/**
- * WaitForFlush is used by the native close hook (not the renderer).
- */
-export function WaitForFlush(timeout: time$0.Duration): $CancellablePromise<void> {
-    return $Call.ByID(931584784, timeout);
 }
 
 /**

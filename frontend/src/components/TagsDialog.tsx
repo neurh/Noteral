@@ -113,8 +113,12 @@ export function TagsDialog() {
     const state = useAppStore.getState();
     setBusy(true);
     try {
-      // Rename what is on screen, not the last autosave.
-      await state.saveAll();
+      // Rename what is on screen, not the last autosave. Reloading a page that
+      // could not be saved would throw its edits away, so stop instead.
+      if (!(await state.saveAll())) {
+        state.notify(`Some pages couldn't be saved, so #${from} wasn't renamed. Fix that first.`, "error");
+        return;
+      }
       const result = await api.renameTag(workspaceId, from, plan.name);
       for (const id of result.pages ?? []) {
         if (useAppStore.getState().documents[id]) await useAppStore.getState().reloadPage(id);
@@ -122,7 +126,7 @@ export function TagsDialog() {
       void refreshTagSuggestions(workspaceId, 0);
       setRenaming(false);
       await load(result.name);
-      state.notify(`${tagRenameMessage(from, result)} Each page's history has the old text.`, "success");
+      state.notify(`${tagRenameMessage(from, result)} Each page's history has the old text.`, result.skipped?.length ? "info" : "success");
     } catch (err) {
       state.notify(`Could not rename #${from}: ${errorMessage(err)}`, "error");
     } finally {

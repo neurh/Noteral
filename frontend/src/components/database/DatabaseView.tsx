@@ -47,6 +47,7 @@ import { SourcePicker } from "./SourcePicker";
 import { ViewSettings, groupablePropertiesFor, type SettingsPage } from "./ViewSettings";
 import { updateView } from "./ops";
 import { updateSchemaOf, useDatabase, type DatabaseApi } from "./useDatabase";
+import { pageFromState } from "../../lib/pageSelectors";
 
 const IconPickerDialog = lazy(() => import("../IconPickerDialog").then((module) => ({ default: module.IconPickerDialog })));
 
@@ -386,7 +387,7 @@ const NO_REFS: ViewRef[] = [];
 export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_REFS, onRefsChange, ownerId }: DatabaseViewProps) {
   // Every database this block shows views from.
   const sourceIds = useMemo(() => [...new Set([databaseId, ...refs.map((ref) => ref.db)])], [databaseId, refs]);
-  const sourceData = useAppStore(useShallow((state) => sourceIds.map((id) => state.pages.find((page) => page.id === id && !page.deletedAt)?.data ?? null)));
+  const sourceData = useAppStore(useShallow((state) => sourceIds.map((id) => { const page = pageFromState(state, id); return page && !page.deletedAt ? page.data : null; })));
   const schemas = useMemo(() => new Map(sourceIds.map((id, index) => [id, sourceData[index] === null ? undefined : parseSchema(sourceData[index])])), [sourceIds, sourceData]);
   const { entries, linked } = useMemo(() => resolveEntries(databaseId, refs, schemas), [databaseId, refs, schemas]);
 
@@ -448,12 +449,12 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
     const from = sourceOf(target.id);
     let data = { schema, rows: base.rows };
     if (from !== source) {
-      const raw = state.pages.find((page) => page.id === from);
+      const raw = pageFromState(state, from);
       data = withFormulas(rowsOf(state.pages, from), parseSchema(raw?.data));
     }
     const exported = data.schema.views.find((item) => item.id === target.id) ?? target;
     const rows = applyView(data.rows, data.schema, exported, target.id === current.id ? search : "");
-    const title = state.pages.find((page) => page.id === from)?.title ?? "";
+    const title = pageFromState(state, from)?.title ?? "";
     try {
       const result = await api.saveTextFile("Export view as CSV", csvFileName(title, exported.name), "CSV", "*.csv", toCSV(rows, data.schema, exported));
       if (result?.path) state.notify(`Exported ${rows.length} ${rows.length === 1 ? "row" : "rows"} to ${result.path}`, "success");
@@ -508,8 +509,8 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
    */
   async function createSourceView() {
     const state = useAppStore.getState();
-    const active = state.pages.find((page) => page.id === state.activePageId && !page.deletedAt);
-    const parentId = active && kindOf(active) === "page" ? active.id : state.pages.find((page) => page.id === databaseId)?.parentId ?? "";
+    const active = [pageFromState(state, state.activePageId)].find((page) => page && !page.deletedAt);
+    const parentId = active && kindOf(active) === "page" ? active.id : pageFromState(state, databaseId)?.parentId ?? "";
     const meta = await state.createItem("database", parentId, { open: false, data: serializeSchema(defaultSchema()) });
     if (meta) createView("table", meta.id);
   }

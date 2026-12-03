@@ -11,6 +11,7 @@ import { readPageDoc } from "../lib/pagePreview";
 import { useAppStore } from "../store";
 import { KindIcon } from "./KindIcon";
 import { PageIcon } from "./PageIcon";
+import { pageFromState } from "../lib/pageSelectors";
 
 /**
  * What each embed last showed, by `pageId:blockId`, so printing and "Export
@@ -22,7 +23,7 @@ const shown = new Map<string, string>();
 type ViewState = EmbedSourceState | { kind: "loading" } | { kind: "error"; message: string };
 
 function titleOf(pageId: string): string | undefined {
-  return useAppStore.getState().pages.find((item) => item.id === pageId)?.title;
+  return pageFromState(useAppStore.getState(), pageId)?.title;
 }
 
 function BlockEmbedView({ pageId, blockId, editable, onRemove }: { pageId: string; blockId: string; editable: boolean; onRemove: () => void }) {
@@ -30,7 +31,7 @@ function BlockEmbedView({ pageId, blockId, editable, onRemove }: { pageId: strin
   // Only what the card shows and when to re-read: not the whole page record.
   const source = useAppStore(
     useShallow((state) => {
-      const page = state.pages.find((item) => item.id === pageId);
+      const page = pageFromState(state, pageId);
       return page ? { title: page.title, icon: page.icon, kind: page.kind, updatedAt: page.updatedAt, deletedAt: page.deletedAt } : null;
     }),
   );

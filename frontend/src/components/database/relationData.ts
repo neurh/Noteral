@@ -164,6 +164,22 @@ export function syncRelations(databaseId: string, schema: DatabaseSchema, rowId:
   }
 }
 
+/**
+ * The relation values a copied row may keep. A two-way relation whose other
+ * side holds a single link cannot point at both the original and the copy, so
+ * the copy starts without those links instead of taking them from the original.
+ */
+export function relationValuesForCopy(databaseId: string, schema: DatabaseSchema, values: RowValues): RowValues {
+  let kept: RowValues | null = null;
+  for (const property of schema.properties) {
+    if (property.type !== "relation" || !relationIds(values[property.id]).length) continue;
+    if (syncedOf(databaseId, property)?.relation?.limit !== "one") continue;
+    kept ??= { ...values };
+    delete kept[property.id];
+  }
+  return kept ?? values;
+}
+
 /** Display name of a database for relation menus. */
 export function databaseTitle(id: string): string {
   const page = livePage(id);

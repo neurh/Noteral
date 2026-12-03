@@ -34,6 +34,7 @@ import { OptionChip } from "./parts";
 import { Popover } from "./Popover";
 import { databaseTitle, livePage, storedSchemaOf, syncRelations } from "./relationData";
 import type { DatabaseApi } from "./useDatabase";
+import { pageFromState } from "../../lib/pageSelectors";
 
 function stop(event: MouseEvent) {
   event.stopPropagation();
@@ -41,7 +42,7 @@ function stop(event: MouseEvent) {
 
 /** A linked page: icon and title; clicking opens it in a peek. */
 export function PageChip({ pageId, siblings, compact }: { pageId: string; siblings?: string[]; compact?: boolean }) {
-  const page = useAppStore((state) => state.pages.find((item) => item.id === pageId));
+  const page = useAppStore((state) => pageFromState(state, pageId));
   if (!page) return null;
   const title = page.title.trim() || "Untitled";
   return (
@@ -238,7 +239,7 @@ export function ButtonCell({ property, row, db, compact }: { property: Property;
       setState("done");
       // One toast per run: its messages (or a summary), with Undo when it changed anything.
       const changed = result.deleted || result.created.length > 0 || !!result.before;
-      const undo = changed ? { label: "Undo", run: () => void undoButton(result, row.id, db) } : undefined;
+      const undo = changed ? { label: "Undo", undo: true, run: () => void undoButton(result, row.id, db) } : undefined;
       const text = result.messages.join(" · ") || (changed ? runMessage(label, result) : "");
       if (text) useAppStore.getState().notify(text, "success", undo);
       timer.current = window.setTimeout(() => setState("idle"), 1100);
@@ -322,7 +323,7 @@ const LIST_LIMIT = 60;
 export function RelationPicker({ property, row, db, onClose }: { property: Property; row: DatabaseRow; db: DatabaseApi; onClose: () => void }) {
   const targetId = property.relation?.databaseId;
   const single = property.relation?.limit === "one";
-  const target = useAppStore((state) => (targetId ? state.pages.find((page) => page.id === targetId && page.kind === "database") : undefined));
+  const target = useAppStore((state) => (targetId ? [pageFromState(state, targetId)].find((page) => page?.kind === "database") : undefined));
   const rows = useTargetRows(target?.id);
   const linked = relationIds(cellValue(row, property));
   const [query, setQuery] = useState("");
@@ -456,7 +457,7 @@ export function RelationPicker({ property, row, db, onClose }: { property: Prope
 }
 
 function LinkedRow({ pageId, siblings, onRemove }: { pageId: string; siblings: string[]; onRemove: () => void }) {
-  const page = useAppStore((state) => state.pages.find((item) => item.id === pageId));
+  const page = useAppStore((state) => pageFromState(state, pageId));
   if (!page) return null;
   const title = page.title.trim() || "Untitled";
   return (

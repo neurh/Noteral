@@ -22,7 +22,7 @@ func writeAsset(t *testing.T, path, body string) {
 // deleted forever; that is the whole point of having a backup.
 func TestBackupKeepsAttachmentsAfterWorkspaceIsGone(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	other, err := st.CreateWorkspace("Photos")
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestBackupKeepsAttachmentsAfterWorkspaceIsGone(t *testing.T) {
 // files from the live workspace as before.
 func TestOldBackupWithoutAttachmentsFillsFromLiveWorkspace(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	writeAsset(t, filepath.Join(info.AssetsDir("ws_default"), "2026", "10", "old.png"), "old")
 	backup, err := st.BackupNow()
 	if err != nil {

@@ -32,6 +32,11 @@
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff8f3' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
 }
 .tasks-item input[type="checkbox"]:disabled { opacity: 0.6; cursor: progress; }
+/* On a locked page: not in progress, just not available. */
+.tasks-item input[type="checkbox"][data-locked]:disabled { opacity: 1; cursor: not-allowed; border-style: dashed; }
+.tasks-item input[type="checkbox"][data-locked]:disabled:not(:checked) { background-color: var(--bg-sunken); }
+.tasks-item input[type="checkbox"][data-locked]:disabled:checked { opacity: 0.6; border-style: solid; }
+.tasks-item input[type="checkbox"][data-locked]:disabled:not(:checked):hover { border-color: color-mix(in srgb, var(--text-muted) 70%, transparent); }
 .tasks-item-text {
   flex: 1; min-width: 0; padding: 4px 8px 4px 2px; border: 0; background: transparent;
   color: var(--text); text-align: left; font-family: var(--font-reading); font-size: 14px; line-height: 1.45;

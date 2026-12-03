@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, errorMessage, list } from "./lib/api";
 import type { AppSettings, BackupPageRestore, Bootstrap, Info, PageDocument, PageMeta, Workspace, WorkspaceSnapshot } from "./lib/api";
 import { editorBridge, type OutlineItem } from "./lib/editorBridge";
+import { conflictRevision, isConflictError, readableSaveError, retryDelay } from "./lib/saveErrors";
 import { sameOutline } from "./lib/docStats";
 import { popReopenable, pushClosed, type ClosedTab } from "./lib/closedTabs";
 import { appendBlocksToDoc } from "./lib/blockActions";
@@ -11,8 +12,9 @@ import { completeRecurringInDoc, nextDueMessage, taskOptionsFor } from "./lib/ta
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
-import { TEMPLATES_FOLDER_TITLE, dailyNoteTemplate, fillTemplateDoc, findTemplatesFolder, isTemplate, templatePageTitle, templateValues } from "./lib/templates";
+import { TEMPLATES_FOLDER_TITLE, dailyNoteTemplate, fillTemplateDoc, findTemplatesFolder, isBlankDocument, isTemplate, templatePageTitle, templateValues } from "./lib/templates";
 import { isPageReadOnly, withPageReadOnly } from "./lib/pageProperties";
+import { pageFromState, trashedFromState } from "./lib/pageSelectors";
 import { sameOrder, siblingsInOrder, sortedSiblingIds, type PageSortBy } from "./lib/pageSort";
 import { JOURNAL_FOLDER_TITLE, addDays, adjacentDailyNote, dailyNoteInsertBefore, dailyNoteTitle, findDailyNote, findJournalFolder, isDailyNote } from "./lib/dailyNotes";
 import {
@@ -38,6 +40,7 @@ import {
   type PaneDropZone,
   type SplitSide,
 } from "./lib/panes";
+import { dialogs } from "./lib/dialogs";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | "backup-pages" | "replace" | "capture" | null;
@@ -80,6 +83,8 @@ export interface LoadedDocument {
   updatedAt: string;
   saveState: SaveState;
   error?: string;
+  /** Set when a save hit ERR_CONFLICT: the page changed elsewhere. Autosave stops until it is resolved. */
+  conflict?: { seenRevision: number };
   wordCount: number;
   blockCount: number;
 }
@@ -95,6 +100,8 @@ export interface Toast {
 export interface ToastAction {
   label: string;
   run: () => void;
+  /** Reverses what the toast reports, so Ctrl+Z outside the editor runs it too. */
+  undo?: boolean;
 }
 
 export const defaultSettings: AppSettings = {
@@ -162,6 +169,8 @@ interface AppState {
   settings: AppSettings;
   resolvedTheme: ResolvedTheme;
   outline: OutlineItem[];
+  /** The heading being read in the active page (followed by the outline). Ignore it when `pageId` is not the active page. */
+  activeHeading: { pageId: string; id: string } | null;
   backlinks: PageMeta[];
   liveWordCount: number;
   liveBlockCount: number;
@@ -241,6 +250,12 @@ interface AppState {
     templateId: string,
     options?: { parentId?: string; title?: string; day?: Date; open?: boolean },
   ) => Promise<PageMeta | null>;
+  /**
+   * Fill an open, empty page with a template's blocks (placeholders filled in, {{title}} is the
+   * page's own title) as one undoable edit. An untitled page takes the template's title, and a
+   * page without an icon or cover takes the template's. False when nothing changed (notified).
+   */
+  applyTemplate: (templateId: string, pageId: string) => Promise<boolean>;
   /** Copy a page (and its sub-pages) into the Templates folder, creating the folder if needed. */
   saveAsTemplate: (pageId: string) => Promise<void>;
   /**
@@ -279,13 +294,21 @@ interface AppState {
   closedTabs: ClosedTab[];
   /** Reopens the most recently closed page tab that still exists (Ctrl/⌘+Shift+T). */
   reopenClosedTab: () => Promise<void>;
-  renamePage: (pageId: string, title: string) => Promise<void>;
+  /** Resolves false when the rename could not be saved. */
+  renamePage: (pageId: string, title: string) => Promise<boolean>;
   setPageAppearance: (pageId: string, icon: string, cover: string) => Promise<void>;
-  trashPage: (pageId: string, options?: { quiet?: boolean }) => Promise<void>;
-  restorePage: (pageId: string) => Promise<void>;
+  /** Moves a page to the trash. Resolves false when it could not be moved. Unless quiet, the toast offers Undo. */
+  trashPage: (pageId: string, options?: { quiet?: boolean }) => Promise<boolean>;
+  /** Brings a page back from the trash. By default it opens and a toast confirms it. */
+  /** Lists the trash again (after trash retention emptied some of it, say). */
+  refreshTrash: () => Promise<void>;
+  restorePage: (pageId: string, options?: { activate?: boolean; quiet?: boolean }) => Promise<boolean>;
+  /** Restores several pages one after another without opening them, with one toast at the end. */
+  restorePages: (pageIds: string[]) => Promise<number>;
   deletePagePermanently: (pageId: string) => Promise<void>;
   emptyTrash: () => Promise<void>;
-  duplicatePage: (pageId: string, options?: { open?: boolean }) => Promise<void>;
+  /** Copies a page and its subpages. Resolves the copy's id, or null when it failed. */
+  duplicatePage: (pageId: string, options?: { open?: boolean }) => Promise<string | null>;
   movePage: (pageId: string, newParentId: string, beforeId: string) => Promise<void>;
   /** Sorts a parent's children ("" = top level) once; drag-and-drop still works after. */
   sortChildren: (parentId: string, by: PageSortBy) => Promise<void>;
@@ -299,10 +322,21 @@ interface AppState {
   saveNow: (pageId: string) => Promise<boolean>;
   saveDocument: (pageId: string) => Promise<boolean>;
   saveAll: () => Promise<boolean>;
+  /**
+   * Settles an edit conflict on an open page. Keeping mine writes the editor's
+   * content over the other version; otherwise the page reloads with the other
+   * version. Either way the version not kept stays in page history.
+   */
+  resolveConflict: (pageId: string, keepMine: boolean) => Promise<boolean>;
+  /** Set when the window close was held back because some pages could not be saved. */
+  closeBlocked: boolean;
+  setCloseBlocked: (blocked: boolean) => void;
   persistTabsNow: () => Promise<void>;
   persistSettingsNow: () => Promise<void>;
   refreshBacklinks: () => Promise<void>;
   setOutline: (pageId: string, outline: OutlineItem[]) => void;
+  /** Only the active page's editor is listened to. */
+  setActiveHeading: (pageId: string, id: string) => void;
   setLiveStats: (pageId: string, wordCount: number, blockCount: number) => void;
   updateSettings: (patch: Partial<AppSettings>, persist?: boolean) => void;
   setTheme: (theme: string) => void;
@@ -323,11 +357,18 @@ interface AppState {
   bumpPlugins: () => void;
   notify: (message: string, kind?: Toast["kind"], action?: ToastAction) => void;
   dismissToast: (id: number) => void;
+  /** Holds a toast while the pointer or keyboard focus is on it. Calls nest. */
+  pauseToast: (id: number) => void;
+  /** Releases one pause; the toast then gets the time it had left. */
+  resumeToast: (id: number) => void;
 }
 
 let tabTimer: ReturnType<typeof setTimeout> | null = null;
 let settingsTimer: ReturnType<typeof setTimeout> | null = null;
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Pending automatic retries of a failed save, and how many failures in a row each page has had. */
+const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const retryAttempts = new Map<string, number>();
 /** The last JSON written for each page, so unchanged documents are not re-saved. */
 const savedJson = new Map<string, { loadVersion: number; json: string }>();
 const saveChains = new Map<string, Promise<boolean>>();
@@ -335,6 +376,38 @@ const editVersions = new Map<string, number>();
 const savedVersions = new Map<string, number>();
 const pageLoads = new Map<string, Promise<LoadedDocument | null>>();
 let toastSequence = 0;
+
+/** How long a toast stays: errors and toasts with a button stay longer, so there is time to read or press them. */
+export function toastDuration(kind: Toast["kind"], hasAction: boolean): number {
+  if (hasAction) return 9000;
+  return kind === "error" ? 8000 : 4600;
+}
+
+const TOAST_RESUME_MIN_MS = 1500;
+
+interface ToastTimer {
+  timer: ReturnType<typeof setTimeout> | undefined;
+  /** Milliseconds left while paused or when the timer was last started. */
+  remaining: number;
+  startedAt: number;
+  pauses: number;
+}
+
+const toastTimers = new Map<number, ToastTimer>();
+
+function startToastTimer(id: number, dismiss: () => void) {
+  const entry = toastTimers.get(id);
+  if (!entry) return;
+  if (entry.timer !== undefined) clearTimeout(entry.timer);
+  entry.startedAt = Date.now();
+  entry.timer = setTimeout(dismiss, entry.remaining);
+}
+
+function clearToastTimer(id: number) {
+  const entry = toastTimers.get(id);
+  if (entry?.timer !== undefined) clearTimeout(entry.timer);
+  toastTimers.delete(id);
+}
 
 /** The server's tree, keeping structured-data writes still in flight (they win over the server's copy). */
 function mergeTree(server: PageMeta[], local: readonly PageMeta[]): PageMeta[] {
@@ -650,6 +723,106 @@ function clearTimersFor(pageId: string) {
   const timer = saveTimers.get(pageId);
   if (timer) clearTimeout(timer);
   saveTimers.delete(pageId);
+  const retry = retryTimers.get(pageId);
+  if (retry) clearTimeout(retry);
+  retryTimers.delete(pageId);
+  retryAttempts.delete(pageId);
+}
+
+function clearRetry(pageId: string) {
+  const retry = retryTimers.get(pageId);
+  if (retry) clearTimeout(retry);
+  retryTimers.delete(pageId);
+  retryAttempts.delete(pageId);
+}
+
+/**
+ * True when some open page has edits that are not on disk yet: typed since the
+ * last save, waiting for the debounce, mid-save, or stuck after a failed save.
+ */
+/**
+ * Page titles typed but not yet saved. A title lives in its field until blur
+ * or Enter, so each open title field registers a flush here while its text
+ * differs from the saved title. Close, quit and tab close run these first.
+ */
+const titleDrafts = new Map<string, Set<() => Promise<boolean>>>();
+/** Renames sent to the backend and not yet answered, by page. */
+const renamesInFlight = new Map<string, Promise<boolean>>();
+
+/** Registers a typed-but-unsaved title for a page. Returns the unregister function. */
+export function registerTitleDraft(pageId: string, flush: () => Promise<boolean>): () => void {
+  let set = titleDrafts.get(pageId);
+  if (!set) {
+    set = new Set();
+    titleDrafts.set(pageId, set);
+  }
+  set.add(flush);
+  return () => {
+    const current = titleDrafts.get(pageId);
+    if (!current) return;
+    current.delete(flush);
+    if (current.size === 0) titleDrafts.delete(pageId);
+  };
+}
+
+/** Whether a page has a typed title, or a rename in flight, that is not saved yet. */
+export function pendingTitleDraft(pageId: string): boolean {
+  return (titleDrafts.get(pageId)?.size ?? 0) > 0 || renamesInFlight.has(pageId);
+}
+
+/** Saves any typed title for the page, and waits for renames already sent. */
+export async function flushTitleDrafts(pageId?: string): Promise<boolean> {
+  const ids = pageId === undefined ? [...new Set([...titleDrafts.keys(), ...renamesInFlight.keys()])] : [pageId];
+  const results = await Promise.all(
+    ids.flatMap((id) => [...(titleDrafts.get(id) ?? [])].map((flush) => flush().catch(() => false))),
+  );
+  const inFlight = await Promise.all(ids.map((id) => renamesInFlight.get(id) ?? true));
+  return results.every(Boolean) && inFlight.every(Boolean);
+}
+
+export function hasUnsavedChanges(state: Pick<AppState, "documents"> = useAppStore.getState()): boolean {
+  if (titleDrafts.size > 0 || renamesInFlight.size > 0) return true;
+  return Object.entries(state.documents).some(([pageId, doc]) => {
+    if (doc.saveState === "dirty" || doc.saveState === "saving" || doc.saveState === "error") return true;
+    return (editVersions.get(pageId) ?? 0) > (savedVersions.get(pageId) ?? 0);
+  });
+}
+
+let leavingWithoutSaving = false;
+
+/** The user chose to close and lose unsaved edits: stop holding the page open. */
+export function leaveWithoutSaving(): void {
+  leavingWithoutSaving = true;
+}
+
+/** Whether a closing page should be held because edits are unsaved. */
+export function shouldHoldUnload(state: Pick<AppState, "documents"> = useAppStore.getState()): boolean {
+  return !leavingWithoutSaving && hasUnsavedChanges(state);
+}
+
+/** True when the page has edits that were never confirmed as saved. */
+export function pageHasUnsavedChanges(pageId: string, state: Pick<AppState, "documents"> = useAppStore.getState()): boolean {
+  if (pendingTitleDraft(pageId)) return true;
+  const doc = state.documents[pageId];
+  if (!doc) return false;
+  if (doc.saveState === "dirty" || doc.saveState === "saving" || doc.saveState === "error") return true;
+  return (editVersions.get(pageId) ?? 0) > (savedVersions.get(pageId) ?? 0);
+}
+
+/**
+ * Asks before throwing away a page's unsaved edits. Pages with nothing
+ * unsaved go ahead without a question.
+ */
+const DISCARD_MESSAGE = "This page has changes that aren't saved. Reloading it from disk loses them.";
+
+/** Asks in the app's own dialog before a reload throws away unsaved edits. */
+function askDiscard(message: string): Promise<boolean> {
+  return dialogs.confirm({ title: "Discard unsaved changes?", message, confirmLabel: "Reload and discard", danger: true });
+}
+
+export async function confirmDiscard(pageId: string, ask: (message: string) => Promise<boolean> = askDiscard): Promise<boolean> {
+  if (!pageHasUnsavedChanges(pageId)) return true;
+  return ask(DISCARD_MESSAGE);
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -678,6 +851,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: defaultSettings,
   resolvedTheme: "light",
   outline: [],
+  activeHeading: null,
   backlinks: [],
   closedTabs: [],
   liveWordCount: 0,
@@ -1207,6 +1381,48 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  applyTemplate: async (templateId, pageId) => {
+    const workspaceId = get().workspace?.id;
+    const template = pageFromState(get(), templateId);
+    if (!workspaceId || !template || !pageFromState(get(), pageId)) return false;
+    try {
+      await flushTitleDrafts(pageId);
+      const page = pageFromState(get(), pageId);
+      if (!page) return false;
+      if (isPageReadOnly(page.data)) {
+        get().notify("This page is locked. Unlock it to use a template.", "error");
+        return false;
+      }
+      // The template may be open with edits still in the save debounce.
+      await get().saveNow(templateId);
+      const source = await api.openPage(workspaceId, templateId);
+      if (get().workspace?.id !== workspaceId) return false;
+      const values = templateValues(new Date());
+      const ownTitle = page.title.trim();
+      const title = ownTitle || templatePageTitle(template, values);
+      const docJson = fillTemplateDoc(source.docJson, { ...values, title });
+      if (!docJson) {
+        get().notify(`“${template.title || "Untitled"}” could not be read as a template.`, "error");
+        return false;
+      }
+      const handle = editorBridge.get(pageId);
+      if (handle && !isBlankDocument(handle.getJSON())) {
+        get().notify("This page already has content, so the template was not added.", "error");
+        return false;
+      }
+      if (!handle?.replaceDocument?.(docJson)) {
+        get().notify("The page isn't ready yet. Try again in a moment.", "error");
+        return false;
+      }
+      if (!ownTitle && title) await get().renamePage(pageId, title);
+      if (!page.icon && !page.cover && (template.icon || template.cover)) await get().setPageAppearance(pageId, template.icon, template.cover);
+      return true;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return false;
+    }
+  },
+
   extractBlocksToPage: async (sourcePageId, blocksJson, title) => {
     const workspaceId = get().workspace?.id;
     if (!workspaceId || !get().pages.some((page) => page.id === sourcePageId)) return null;
@@ -1239,6 +1455,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const target = get().pages.find((page) => page.id === targetPageId);
     if (!workspaceId || !target || target.kind !== "page" || target.deletedAt) {
       get().notify("That page can't take blocks.", "error");
+      return null;
+    }
+    if (isPageReadOnly(target.data)) {
+      get().notify(`“${target.title || "Untitled"}” is locked. Unlock it to add to it.`, "error");
       return null;
     }
     try {
@@ -1476,6 +1696,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!initialPane) return;
     const closingHome = isHomeTab(tabId);
     if (!isVirtualTab(tabId)) {
+      if (!(await flushTitleDrafts(tabId))) return;
       clearTimersFor(tabId);
       const ok = await get().saveNow(tabId);
       if (!ok) return;
@@ -1557,29 +1778,53 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   renamePage: async (pageId, title) => {
     const clean = title.trim().slice(0, 300) || "Untitled";
+    const earlier = renamesInFlight.get(pageId);
+    if (earlier) await earlier;
     const current = get().pages.find((item) => item.id === pageId);
-    if (current && current.title === clean) return;
+    if (current && current.title === clean) return true;
+    const previousTitle = current?.title;
+    const workspaceId = get().workspace?.id;
+    if (!workspaceId) return false;
     set((state) => ({
       pages: state.pages.map((item) => (item.id === pageId ? { ...item, title: clean } : item)),
       documents: state.documents[pageId]
         ? { ...state.documents, [pageId]: { ...state.documents[pageId], title: clean } }
         : state.documents,
     }));
-    const workspaceId = get().workspace?.id;
-    if (!workspaceId) return;
+    const request = (async () => {
+      try {
+        const meta = await api.renamePage(workspaceId, pageId, clean);
+        if (get().workspace?.id !== workspaceId) return true;
+        set((state) => ({
+          pages: state.pages.map((item) => (item.id === pageId ? meta : item)),
+          documents: state.documents[pageId]
+            ? { ...state.documents, [pageId]: { ...state.documents[pageId], title: meta.title } }
+            : state.documents,
+          recent: state.recent.map((item) => (item.id === pageId ? { ...item, title: meta.title } : item)),
+        }));
+        if (get().activePageId === pageId) void get().refreshBacklinks();
+        return true;
+      } catch (error) {
+        // Put the saved title back so the typed one still reads as unsaved
+        // and the next save or close tries it again.
+        if (previousTitle !== undefined && get().workspace?.id === workspaceId) {
+          set((state) => ({
+            pages: state.pages.map((item) => (item.id === pageId && item.title === clean ? { ...item, title: previousTitle } : item)),
+            documents:
+              state.documents[pageId]?.title === clean
+                ? { ...state.documents, [pageId]: { ...state.documents[pageId], title: previousTitle } }
+                : state.documents,
+          }));
+        }
+        get().notify(errorMessage(error), "error");
+        return false;
+      }
+    })();
+    renamesInFlight.set(pageId, request);
     try {
-      const meta = await api.renamePage(workspaceId, pageId, clean);
-      if (get().workspace?.id !== workspaceId) return;
-      set((state) => ({
-        pages: state.pages.map((item) => (item.id === pageId ? meta : item)),
-        documents: state.documents[pageId]
-          ? { ...state.documents, [pageId]: { ...state.documents[pageId], title: meta.title } }
-          : state.documents,
-        recent: state.recent.map((item) => (item.id === pageId ? { ...item, title: meta.title } : item)),
-      }));
-      if (get().activePageId === pageId) void get().refreshBacklinks();
-    } catch (error) {
-      get().notify(errorMessage(error), "error");
+      return await request;
+    } finally {
+      if (renamesInFlight.get(pageId) === request) renamesInFlight.delete(pageId);
     }
   },
 
@@ -1625,38 +1870,76 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   trashPage: async (pageId, options) => {
     const workspaceId = get().workspace?.id;
-    if (!workspaceId) return;
+    if (!workspaceId) return false;
+    const title = get().pages.find((page) => page.id === pageId)?.title || "Untitled";
+    const wasActive = get().activePageId === pageId;
     try {
       await get().saveNow(pageId);
       const snapshot = await api.trashPage(workspaceId, pageId);
-      if (get().workspace?.id !== workspaceId) return;
+      if (get().workspace?.id !== workspaceId) return false;
       set(snapshotPatch(snapshot, get()));
       if (get().activePageId) {
         await get().ensurePageLoaded(get().activePageId);
         void get().refreshBacklinks();
       }
       scheduleTabs(get);
-      if (!options?.quiet) get().notify("Page moved to trash.", "info");
+      if (!options?.quiet) {
+        get().notify(`“${title}” moved to trash.`, "info", {
+          label: "Undo",
+          undo: true,
+          run: () => void get().restorePage(pageId, { activate: wasActive, quiet: true }),
+        });
+      }
+      return true;
     } catch (error) {
       get().notify(errorMessage(error), "error");
+      return false;
     }
   },
 
-  restorePage: async (pageId) => {
+  restorePage: async (pageId, options) => {
+    const workspaceId = get().workspace?.id;
+    if (!workspaceId) return false;
+    const activate = options?.activate !== false;
+    try {
+      const snapshot = await api.restorePage(workspaceId, pageId);
+      if (get().workspace?.id !== workspaceId) return false;
+      set(snapshotPatch(snapshot, get()));
+      if (activate) {
+        set(activatePagePatch(get(), pageId));
+        await get().ensurePageLoaded(pageId);
+        void get().refreshBacklinks();
+      }
+      scheduleTabs(get);
+      if (!options?.quiet) get().notify("Page restored.", "success");
+      return true;
+    } catch (error) {
+      // Trash retention may have emptied it since the list was drawn: show the trash as it is now.
+      await get().refreshTrash();
+      const gone = get().workspace?.id === workspaceId && !trashedFromState(get(), pageId) && !pageFromState(get(), pageId);
+      get().notify(gone ? "That page was already deleted from the trash." : errorMessage(error), "error");
+      return false;
+    }
+  },
+
+  refreshTrash: async () => {
     const workspaceId = get().workspace?.id;
     if (!workspaceId) return;
     try {
-      const snapshot = await api.restorePage(workspaceId, pageId);
-      if (get().workspace?.id !== workspaceId) return;
-      set(snapshotPatch(snapshot, get()));
-      set(activatePagePatch(get(), pageId));
-      await get().ensurePageLoaded(pageId);
-      void get().refreshBacklinks();
-      scheduleTabs(get);
-      get().notify("Page restored.", "success");
+      const trash = list(await api.listTrash(workspaceId));
+      if (get().workspace?.id === workspaceId) set({ trash });
     } catch (error) {
-      get().notify(errorMessage(error), "error");
+      console.warn("Could not list the trash", error);
     }
+  },
+
+  restorePages: async (pageIds) => {
+    let restored = 0;
+    for (const pageId of pageIds) {
+      if (await get().restorePage(pageId, { activate: false, quiet: true })) restored += 1;
+    }
+    if (restored) get().notify(restored === 1 ? "Page restored." : `${restored} pages restored.`, "success");
+    return restored;
   },
 
   deletePagePermanently: async (pageId) => {
@@ -1690,20 +1973,22 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   duplicatePage: async (pageId, options) => {
     const workspaceId = get().workspace?.id;
-    if (!workspaceId) return;
+    if (!workspaceId) return null;
     try {
       await get().saveNow(pageId);
       const result = await api.duplicatePage(workspaceId, pageId);
-      if (get().workspace?.id !== workspaceId) return;
+      if (get().workspace?.id !== workspaceId) return null;
       set(snapshotPatch(result.snapshot, get()));
-      if (options?.open === false) return;
+      if (options?.open === false) return result.pageId;
       set(activatePagePatch(get(), result.pageId));
       await get().ensurePageLoaded(result.pageId);
       void get().refreshBacklinks();
       scheduleTabs(get);
       get().notify("Page duplicated.", "success");
+      return result.pageId;
     } catch (error) {
       get().notify(errorMessage(error), "error");
+      return null;
     }
   },
 
@@ -1733,7 +2018,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const pages = await api.reorderChildren(workspaceId, parentId, ordered);
       if (get().workspace?.id !== workspaceId) return;
       set((state) => ({ pages: mergeTree(list(pages), state.pages), lastSort: { workspaceId, parentId, previousIds: before } }));
-      get().notify(`Sorted ${ordered.length} pages.`, "success", { label: "Undo", run: () => void get().undoSortChildren() });
+      get().notify(`Sorted ${ordered.length} pages.`, "success", { label: "Undo", undo: true, run: () => void get().undoSortChildren() });
     } catch (error) {
       get().notify(errorMessage(error), "error");
     }
@@ -1903,10 +2188,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     const doc = get().documents[pageId];
     if (!doc) return;
     editVersions.set(pageId, (editVersions.get(pageId) ?? 0) + 1);
-    if (doc.error) {
+    if (doc.conflict) {
+      // Saving would overwrite the other version; wait for the person to choose.
       if (doc.saveState !== "error") {
         set((state) => ({ documents: { ...state.documents, [pageId]: { ...doc, saveState: "error" } } }));
       }
+      return;
+    }
+    if (doc.error) {
+      // A failed save keeps its message up until a save goes through. A retry
+      // already waiting will carry these edits; otherwise autosave as usual.
+      if (!retryTimers.has(pageId)) scheduleSave(get, pageId, get().settings.autosaveDelay);
       return;
     }
     // Only the first keystroke after a save changes the document record, so
@@ -1920,6 +2212,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   saveNow: (pageId) => {
+    // Saving now covers whatever the pending autosave would have written.
+    const pendingAutosave = saveTimers.get(pageId);
+    if (pendingAutosave) {
+      clearTimeout(pendingAutosave);
+      saveTimers.delete(pageId);
+    }
     const previous = saveChains.get(pageId) ?? Promise.resolve(true);
     const next = previous.catch(() => false).then(() => get().saveDocument(pageId));
     saveChains.set(pageId, next);
@@ -1935,10 +2233,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!doc) return true;
     const workspaceId = state.workspace?.id;
     if (!workspaceId || doc.workspaceId !== workspaceId) return true;
+    // A conflict is settled by resolveConflict, never by saving over it.
+    if (doc.conflict) return false;
     const handle = editorBridge.get(pageId);
     if (!handle) return true;
     const version = editVersions.get(pageId) ?? 0;
-    if (version <= (savedVersions.get(pageId) ?? -1) && doc.saveState !== "dirty") return true;
+    if (version <= (savedVersions.get(pageId) ?? -1) && doc.saveState !== "dirty" && doc.saveState !== "error") return true;
     let json: string;
     try {
       json = handle.getJSON();
@@ -1951,10 +2251,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (json === baseline) {
       // Undo back to the saved text, or an edit that changed nothing: no write.
       savedVersions.set(pageId, version);
-      if (doc.saveState === "dirty" && (editVersions.get(pageId) ?? 0) === version) {
+      if ((doc.saveState === "dirty" || doc.saveState === "error") && (editVersions.get(pageId) ?? 0) === version) {
+        clearRetry(pageId);
         set((current) => {
           const live = current.documents[pageId];
-          return live ? { documents: { ...current.documents, [pageId]: { ...live, saveState: "saved" } } } : current;
+          return live ? { documents: { ...current.documents, [pageId]: { ...live, saveState: "saved", error: undefined } } } : current;
         });
       }
       return true;
@@ -1970,6 +2271,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().workspace?.id !== workspaceId) return true;
       savedVersions.set(pageId, version);
       savedJson.set(pageId, { loadVersion: doc.loadVersion, json });
+      const recovered = retryAttempts.has(pageId);
+      clearRetry(pageId);
+      if (recovered) get().notify(`“${doc.title || "Untitled"}” is saved again.`, "success");
       const hasNewerEdits = (editVersions.get(pageId) ?? 0) > version;
       set((current) => {
         const live = current.documents[pageId];
@@ -2001,6 +2305,32 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true;
     } catch (error) {
       const message = errorMessage(error);
+      if (get().workspace?.id !== workspaceId) return false;
+      if (isConflictError(message)) {
+        clearRetry(pageId);
+        const seenRevision = conflictRevision(message) ?? doc.revision;
+        const already = !!get().documents[pageId]?.conflict;
+        set((current) => {
+          const live = current.documents[pageId];
+          if (!live) return current;
+          return {
+            documents: { ...current.documents, [pageId]: { ...live, saveState: "error", error: message, conflict: { seenRevision } } },
+          };
+        });
+        if (!already) get().notify(`“${doc.title || "Untitled"}” changed somewhere else. Choose which version to keep.`, "error");
+        return false;
+      }
+      const attempt = (retryAttempts.get(pageId) ?? 0) + 1;
+      retryAttempts.set(pageId, attempt);
+      const pending = retryTimers.get(pageId);
+      if (pending) clearTimeout(pending);
+      retryTimers.set(
+        pageId,
+        setTimeout(() => {
+          retryTimers.delete(pageId);
+          if (get().documents[pageId]) void get().saveNow(pageId);
+        }, retryDelay(attempt)),
+      );
       set((current) => {
         const live = current.documents[pageId];
         if (!live) return current;
@@ -2008,12 +2338,84 @@ export const useAppStore = create<AppState>((set, get) => ({
           documents: { ...current.documents, [pageId]: { ...live, saveState: "error", error: message } },
         };
       });
-      get().notify(`Save failed: ${message}`, "error");
+      // One toast per run of failures; the banner and status bar carry the rest.
+      if (attempt === 1) get().notify(`Save failed: ${readableSaveError(message)}. Trying again…`, "error");
       return false;
     }
   },
 
+  resolveConflict: async (pageId, keepMine) => {
+    const state = get();
+    const doc = state.documents[pageId];
+    const workspaceId = state.workspace?.id;
+    if (!doc?.conflict || !workspaceId || doc.workspaceId !== workspaceId) return false;
+    const handle = editorBridge.get(pageId);
+    let json: string;
+    try {
+      json = handle ? handle.getJSON() : doc.docJson;
+    } catch (error) {
+      get().notify(errorMessage(error), "error");
+      return false;
+    }
+    const version = editVersions.get(pageId) ?? 0;
+    try {
+      const result = await api.resolveConflict(workspaceId, pageId, json, doc.conflict.seenRevision, keepMine);
+      if (get().workspace?.id !== workspaceId) return false;
+      if (!keepMine) {
+        await get().reloadPage(pageId);
+        get().notify("Switched to the other version. Your edits are in Page history.", "success");
+        return true;
+      }
+      savedVersions.set(pageId, version);
+      savedJson.set(pageId, { loadVersion: doc.loadVersion, json });
+      clearRetry(pageId);
+      const hasNewerEdits = (editVersions.get(pageId) ?? 0) > version;
+      set((current) => {
+        const live = current.documents[pageId];
+        if (!live) return current;
+        return {
+          documents: {
+            ...current.documents,
+            [pageId]: {
+              ...live,
+              revision: result.revision,
+              updatedAt: result.updatedAt,
+              saveState: hasNewerEdits ? "dirty" : "saved",
+              error: undefined,
+              conflict: undefined,
+              wordCount: hasNewerEdits ? live.wordCount : result.wordCount,
+              blockCount: hasNewerEdits ? live.blockCount : result.blockCount,
+            },
+          },
+          pages: current.pages.map((page) => (page.id === pageId ? { ...page, updatedAt: result.updatedAt } : page)),
+        };
+      });
+      if (hasNewerEdits) scheduleSave(get, pageId);
+      get().notify("Kept your version. The other one is in Page history.", "success");
+      return true;
+    } catch (error) {
+      const message = errorMessage(error);
+      if (isConflictError(message)) {
+        // Changed again while deciding: ask again against the newest version.
+        const seenRevision = conflictRevision(message) ?? doc.conflict.seenRevision;
+        set((current) => {
+          const live = current.documents[pageId];
+          if (!live) return current;
+          return { documents: { ...current.documents, [pageId]: { ...live, error: message, conflict: { seenRevision } } } };
+        });
+        get().notify("The page changed again while you were choosing. Choose once more.", "error");
+        return false;
+      }
+      get().notify(`Couldn't resolve the conflict: ${readableSaveError(message)}`, "error");
+      return false;
+    }
+  },
+
+  closeBlocked: false,
+  setCloseBlocked: (blocked) => set({ closeBlocked: blocked }),
+
   saveAll: async () => {
+    const titlesSaved = await flushTitleDrafts();
     const state = get();
     const dirty = Object.keys(state.documents).filter((pageId) => {
       const version = editVersions.get(pageId) ?? 0;
@@ -2023,7 +2425,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const results = await Promise.all(dirty.map((pageId) => get().saveNow(pageId)));
     await get().persistTabsNow();
     await get().persistSettingsNow();
-    return results.every(Boolean);
+    return titlesSaved && results.every(Boolean);
   },
 
   persistTabsNow: async () => {
@@ -2080,6 +2482,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (state.activePageId === pageId && !sameOutline(state.outline, outline)) set({ outline });
   },
 
+  setActiveHeading: (pageId, id) => {
+    const state = get();
+    if (state.activePageId !== pageId) return;
+    const current = state.activeHeading;
+    if (current?.pageId === pageId && current.id === id) return;
+    set({ activeHeading: id ? { pageId, id } : null });
+  },
+
   setLiveStats: (pageId, wordCount, blockCount) => {
     const state = get();
     if (state.activePageId !== pageId) return;
@@ -2128,12 +2538,40 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   notify: (message, kind = "info", action) => {
     const id = ++toastSequence;
-    set((state) => ({ toasts: [...state.toasts, { id, message, kind, ...(action ? { action } : {}) }].slice(-4) }));
-    // A toast with a button stays longer, so there is time to press it.
-    setTimeout(() => get().dismissToast(id), action ? 9000 : 4600);
+    const kept = [...get().toasts, { id, message, kind, ...(action ? { action } : {}) }].slice(-4);
+    const keptIds = new Set(kept.map((toast) => toast.id));
+    // Toasts pushed out of the stack take their timers with them.
+    for (const old of toastTimers.keys()) if (!keptIds.has(old)) clearToastTimer(old);
+    set({ toasts: kept });
+    toastTimers.set(id, { timer: undefined, remaining: toastDuration(kind, Boolean(action)), startedAt: 0, pauses: 0 });
+    startToastTimer(id, () => get().dismissToast(id));
   },
 
-  dismissToast: (id) => set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) })),
+  dismissToast: (id) => {
+    clearToastTimer(id);
+    set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));
+  },
+
+  pauseToast: (id) => {
+    const entry = toastTimers.get(id);
+    if (!entry) return;
+    entry.pauses += 1;
+    if (entry.pauses > 1 || entry.timer === undefined) return;
+    clearTimeout(entry.timer);
+    entry.timer = undefined;
+    entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
+  },
+
+  resumeToast: (id) => {
+    const entry = toastTimers.get(id);
+    if (!entry || entry.pauses === 0) return;
+    entry.pauses -= 1;
+    if (entry.pauses > 0) return;
+    // A short grace after the pointer leaves, so the toast never vanishes the
+    // instant it is let go.
+    entry.remaining = Math.max(entry.remaining, TOAST_RESUME_MIN_MS);
+    startToastTimer(id, () => get().dismissToast(id));
+  },
 }));
 
 export function activeDocument(state: AppState): LoadedDocument | null {

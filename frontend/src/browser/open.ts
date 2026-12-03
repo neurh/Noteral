@@ -1,6 +1,6 @@
 import { openExternal } from "../components/home/widgets";
 import { isWebTab, useAppStore } from "../store";
-import { openPageAtBlock } from "../lib/mentions";
+import { openPageOrExplain } from "../lib/mentions";
 import { parsePageHref } from "../lib/pageHref";
 import { useBrowserStore } from "./store";
 
@@ -64,11 +64,9 @@ export interface OpenLinkOptions {
  * to the system.
  */
 export function openPageLink(href: string, options: OpenLinkOptions = {}) {
-  const app = useAppStore.getState();
   const page = parsePageHref(href);
   if (page) {
-    if (app.pages.some((item) => item.id === page.pageId)) void openPageAtBlock(app.selectPage, page.pageId, page.blockId);
-    else app.notify("That page no longer exists.", "error");
+    openPageOrExplain(page.pageId, page.blockId);
     return;
   }
   if (/^https?:\/\//i.test(href) && !options.external && useBrowserStore.getState().data.prefs.openLinksInApp) {

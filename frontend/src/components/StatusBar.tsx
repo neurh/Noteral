@@ -16,6 +16,7 @@ import { pluginRuntime, usePluginStatuses } from "../plugins/runtime";
 import { useAppStore } from "../store";
 import { PageIcon } from "./PageIcon";
 import { ViewFrame } from "./ViewFrame";
+import { pageFromState } from "../lib/pageSelectors";
 
 type Slot = {
   key: string;
@@ -190,7 +191,7 @@ function widthLabel(width: StatusWidth | undefined): string {
 export function StatusBar() {
   const document = useAppStore((state) => state.documents[state.activePageId]);
   const activeId = useAppStore((state) => state.activePageId);
-  const activeMeta = useAppStore((state) => state.pages.find((page) => page.id === state.activePageId));
+  const activeMeta = useAppStore((state) => pageFromState(state, state.activePageId));
   const showStats = useAppStore((state) => state.settings.showStats);
   const liveWords = useAppStore((state) => state.liveWordCount);
   const liveBlocks = useAppStore((state) => state.liveBlockCount);
@@ -207,7 +208,9 @@ export function StatusBar() {
       : state === "dirty"
         ? "Unsaved changes"
         : state === "error"
-          ? "Save failed"
+          ? document?.conflict
+            ? "Not saved"
+            : "Save failed"
           : document
             ? "Saved"
             : "Ready";
@@ -219,7 +222,16 @@ export function StatusBar() {
           <span className="save-dot" aria-hidden="true" />
           <span aria-live="polite">{label}</span>
         </span>
-        {document?.error ? (
+        {document?.conflict ? (
+          <button
+            type="button"
+            className="status-retry"
+            title="This page changed somewhere else. Choose which version to keep."
+            onClick={() => focusSaveProblem()}
+          >
+            Choose version
+          </button>
+        ) : document?.error ? (
           <button
             type="button"
             className="status-retry"
@@ -399,4 +411,14 @@ function widthStyle(width: StatusWidth | undefined): CSSProperties {
   // Shrinkable, so "100%" next to other items takes what's left instead of overflowing.
   if (typeof width === "string" && width.endsWith("%")) return { width: `${parseFloat(width)}cqw`, flex: `0 1 ${parseFloat(width)}cqw`, minWidth: 0 };
   return statusWidthStyle(width) as CSSProperties;
+}
+
+/** Brings the visible page's save notice into view and puts focus on its main choice. */
+function focusSaveProblem() {
+  const banners = Array.from(window.document.querySelectorAll<HTMLElement>("[data-save-problem]"));
+  const banner = banners.find((item) => item.offsetParent !== null) ?? banners[0];
+  if (!banner) return;
+  banner.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const choice = banner.querySelector<HTMLButtonElement>(".primary-button:not(:disabled)") ?? banner.querySelector<HTMLButtonElement>("button:not(:disabled)");
+  choice?.focus({ preventScroll: true });
 }

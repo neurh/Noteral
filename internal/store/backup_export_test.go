@@ -11,7 +11,7 @@ import (
 
 func TestSaveBackupCopyIsAWorkingLibrary(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	save(t, st, "pg_welcome", paraDoc("kept off this machine"))
 	writeAsset(t, filepath.Join(info.AssetsDir("ws_default"), "2026", "11", "a1-cat.png"), "cat")
 	other, err := st.CreateWorkspace("Side project")
@@ -77,7 +77,7 @@ func TestSaveBackupCopyIsAWorkingLibrary(t *testing.T) {
 
 func TestSaveBackupCopyRejectsBadFolders(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	for _, dir := range []string{"", "relative/path", filepath.Join(t.TempDir(), "missing"), info.Root, filepath.Join(info.Root, "workspaces")} {
 		if _, err := st.SaveBackupCopy(dir); err == nil {
 			t.Fatalf("expected %q to be refused", dir)

@@ -12,6 +12,7 @@ import { ImageLinkField } from "./ImageLinkField";
 import { Modal } from "./Modal";
 import { PageBackdrop } from "./PageBackdrop";
 import "../styles/page-background.css";
+import { pageFromState } from "../lib/pageSelectors";
 
 const ACCEPTED_IMAGES = "image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp";
 const MAX_UPLOAD = 12 * 1024 * 1024;
@@ -51,7 +52,7 @@ interface PageBackgroundDialogProps {
 export function PageBackgroundDialog({ open, onClose, pageId }: PageBackgroundDialogProps) {
   const saved = usePageBackground(pageId);
   const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
-  const title = useAppStore((state) => state.pages.find((page) => page.id === pageId)?.title || "Untitled");
+  const title = useAppStore((state) => pageFromState(state, pageId)?.title || "Untitled");
   const notify = useAppStore((state) => state.notify);
   const [draft, setDraft] = useState<PageBackground | null>(saved);
   const [tab, setTab] = useState<PageBackgroundKind>("color");

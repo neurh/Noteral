@@ -90,3 +90,28 @@ export function fillTemplateDoc(docJson: string, values: TemplateValues, makeId:
   };
   return JSON.stringify(walk(doc, true));
 }
+
+/**
+ * True when a BlockNote document has nothing in it: no blocks, or only empty
+ * paragraphs without children. Accepts the block array or its JSON.
+ */
+export function isBlankDocument(doc: string | readonly unknown[]): boolean {
+  let blocks: unknown = doc;
+  if (typeof doc === "string") {
+    try {
+      blocks = JSON.parse(doc || "[]");
+    } catch {
+      return false;
+    }
+  }
+  if (!Array.isArray(blocks)) return false;
+  return blocks.every((block) => {
+    if (!block || typeof block !== "object") return false;
+    const { type, content, children } = block as { type?: unknown; content?: unknown; children?: unknown };
+    if (type !== "paragraph") return false;
+    if (Array.isArray(children) && children.length) return false;
+    if (content === undefined || content === null) return true;
+    if (typeof content === "string") return content.trim() === "";
+    return Array.isArray(content) && content.every((run) => !!run && typeof run === "object" && (run as { type?: unknown }).type === "text" && String((run as { text?: unknown }).text ?? "").trim() === "");
+  });
+}

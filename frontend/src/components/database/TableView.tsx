@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronDown, Copy, FileText, GripVertical, Plus, Trash2, X } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   TITLE_ID,
   calcsFor,
@@ -23,6 +23,7 @@ import { autofitColumn } from "./autofit";
 import { consumeDragClick, startReorder } from "./dragReorder";
 import { addProperty, movePropertyInView, updateView } from "./ops";
 import type { DatabaseApi } from "./useDatabase";
+import { isMoveKey, moveCell } from "../../lib/tableKeys";
 
 const MIN_WIDTH = 72;
 
@@ -67,6 +68,8 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
     [schema, view],
   );
   const [editing, setEditing] = useState<CellRef | null>(null);
+  // The cell keyboard focus sits on; the only cell Tab reaches.
+  const [active, setActive] = useState<CellRef | null>(null);
   const [formulaCell, setFormulaCell] = useState<{ rowId: string; propertyId: string } | null>(null);
   const [menu, setMenu] = useState<{ propertyId: string; anchor: HTMLElement } | null>(null);
   const [pendingMenu, setPendingMenu] = useState<string | null>(null);
@@ -117,13 +120,79 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
   const editingProperty = editing ? columns.find((p) => p.id === editing.propertyId) : undefined;
   const formulaProperty = formulaCell ? schema.properties.find((p) => p.id === formulaCell.propertyId) : undefined;
 
+  // Falls back to the first cell so Tab can always enter the grid.
+  const focusable: CellRef | null =
+    active && rows.some((r) => r.id === active.rowId) && columns.some((p) => p.id === active.propertyId)
+      ? active
+      : rows.length && columns.length
+        ? { rowId: rows[0].id, propertyId: columns[0].id }
+        : null;
+
+  function focusCell(cell: CellRef) {
+    setActive(cell);
+    const node = cells.current.get(`${cell.rowId}:${cell.propertyId}`);
+    if (!node?.isConnected) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  /** After an editor closes, give the cell its focus back unless the user went elsewhere. */
+  function closeEditor(cell: CellRef) {
+    setEditing((current) => (current === cell ? null : current));
+    requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && focused.isConnected) return;
+      focusCell(cell);
+    });
+  }
+
+  function onGridKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    // Only keys on a cell itself: not editors, buttons inside cells or popovers rendered elsewhere.
+    if (editing || target.getAttribute("role") !== "gridcell" || !event.currentTarget.contains(target)) return;
+    const rowId = target.dataset.rowId;
+    const propertyId = target.dataset.propertyId;
+    if (!rowId || !propertyId) return;
+    const row = rows.find((r) => r.id === rowId);
+    const property = columns.find((p) => p.id === propertyId);
+    if (!row || !property) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (isMoveKey(event.key) && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = moveCell(rows.map((r) => r.id), columns.map((p) => p.id), { rowId, propertyId }, event.key, ctrl);
+      if (next) focusCell(next);
+      return;
+    }
+    if ((event.key === "Enter" || event.key === "F2") && !ctrl && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      onCellClick(row, property, target);
+      return;
+    }
+    if (event.key === " " && property.type === "checkbox") {
+      event.preventDefault();
+      event.stopPropagation();
+      onCellClick(row, property, target);
+      return;
+    }
+    if (event.key === "Escape" && selected.size) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSelected(new Set());
+    }
+  }
+
   function navigate(from: CellRef, direction: "next" | "prev" | "down") {
     const rowIndex = rows.findIndex((r) => r.id === from.rowId);
     const colIndex = columns.findIndex((p) => p.id === from.propertyId);
     if (rowIndex < 0 || colIndex < 0) return;
     if (direction === "down") {
       const next = rows[rowIndex + 1];
-      if (next) setEditing({ rowId: next.id, propertyId: from.propertyId });
+      if (next) {
+        setEditing({ rowId: next.id, propertyId: from.propertyId });
+        setActive({ rowId: next.id, propertyId: from.propertyId });
+      }
       return;
     }
     const step = direction === "next" ? 1 : -1;
@@ -134,6 +203,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
         const property = columns[c];
         if (isEditable(property) && property.type !== "checkbox") {
           setEditing({ rowId: rows[r].id, propertyId: property.id });
+          setActive({ rowId: rows[r].id, propertyId: property.id });
           return;
         }
         c += step;
@@ -236,7 +306,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
   const hasCalcs = Object.values(calcs).some((kind) => kind && kind !== "none");
 
   return (
-    <div className={`db-table ${view.wrap ? "is-wrap" : ""}`} role="grid" aria-rowcount={rows.length + 1}>
+    <div className={`db-table ${view.wrap ? "is-wrap" : ""}`} role="grid" aria-rowcount={rows.length + 1} aria-colcount={columns.length + 1} onKeyDown={onGridKeyDown}>
       {formulaCell && formulaProperty && !db.locked ? (
         <FormulaEditor db={db} property={formulaProperty} previewRowId={formulaCell.rowId} onClose={() => setFormulaCell(null)} />
       ) : null}
@@ -271,8 +341,8 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
       ) : null}
       <div className="db-table-scroll">
         <div className="db-table-inner" style={{ "--db-cols": template } as CSSProperties}>
-          <div className="db-tr db-thead" role="row">
-            <div className="db-th db-gutter" role="columnheader">
+          <div className="db-tr db-thead" role="row" aria-rowindex={1}>
+            <div className="db-th db-gutter" role="columnheader" aria-colindex={1}>
               {rows.length ? (
                 <button
                   type="button"
@@ -284,7 +354,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                 </button>
               ) : null}
             </div>
-            {columns.map((property) => (
+            {columns.map((property, columnIndex) => (
               <div
                 key={property.id}
                 ref={(node) => {
@@ -293,6 +363,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                 }}
                 className="db-th"
                 role="columnheader"
+                aria-colindex={columnIndex + 2}
                 data-reorder-id={db.locked ? undefined : property.id}
                 onPointerDown={
                   db.locked
@@ -348,6 +419,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
               key={row.id}
               className={`db-tr ${selected.has(row.id) ? "is-selected" : ""} ${dragRow === row.id ? "is-dragging" : ""} ${dropRow?.id === row.id ? `drop-${dropRow.side}` : ""}`}
               role="row"
+              aria-rowindex={index + 2}
               onDragOver={(event) => {
                 if (!dragRow) return;
                 event.preventDefault();
@@ -357,7 +429,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
               }}
               onDrop={onRowDrop}
             >
-              <div className="db-td db-gutter" role="gridcell">
+              <div className="db-td db-gutter" role="gridcell" aria-colindex={1}>
                 {view.rowNumbers ? <span className="db-row-num" aria-hidden>{index + 1}</span> : null}
                 <span
                   className={`db-row-handle ${canReorderRows ? "" : "is-disabled"}`}
@@ -391,8 +463,9 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                   {selected.has(row.id) ? <Check size={11} strokeWidth={3} /> : null}
                 </button>
               </div>
-              {columns.map((property) => {
+              {columns.map((property, columnIndex) => {
                 const key = `${row.id}:${property.id}`;
+                const isFocusable = focusable?.rowId === row.id && focusable.propertyId === property.id;
                 const isTitle = property.id === TITLE_ID;
                 const isActive = editing?.rowId === row.id && editing.propertyId === property.id;
                 return (
@@ -404,17 +477,18 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                     }}
                     className={`db-td type-${property.type} ${isTitle ? "is-title" : ""} ${isActive ? "is-editing" : ""} ${isEditable(property) ? "" : "is-readonly"} ${property.type === "formula" && !db.locked ? "is-formula-cell" : ""}`}
                     role="gridcell"
-                    tabIndex={property.type === "checkbox" ? 0 : -1}
-                    onClick={(event) => onCellClick(row, property, event.currentTarget)}
-                    onKeyDown={
-                      property.type === "checkbox"
-                        ? (event) => {
-                            if (event.key !== " " && event.key !== "Enter") return;
-                            event.preventDefault();
-                            onCellClick(row, property, event.currentTarget);
-                          }
-                        : undefined
-                    }
+                    aria-colindex={columnIndex + 2}
+                    aria-readonly={isEditable(property) ? undefined : true}
+                    data-row-id={row.id}
+                    data-property-id={property.id}
+                    tabIndex={isFocusable ? 0 : -1}
+                    onFocus={(event) => {
+                      if (event.target === event.currentTarget) setActive({ rowId: row.id, propertyId: property.id });
+                    }}
+                    onClick={(event) => {
+                      setActive({ rowId: row.id, propertyId: property.id });
+                      onCellClick(row, property, event.currentTarget);
+                    }}
                   >
                     {isTitle ? (
                       <>
@@ -487,7 +561,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
           row={editingRow}
           db={db}
           anchor={editingAnchor}
-          onClose={() => setEditing((current) => (current === editing ? null : current))}
+          onClose={() => closeEditor(editing)}
           onNavigate={(direction) => navigate(editing, direction)}
         />
       ) : null}

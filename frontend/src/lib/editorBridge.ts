@@ -81,13 +81,19 @@ export interface EditorHandle {
   setCustomBlockData?: (blockId: string, data: unknown) => Promise<void>;
   /** Replace the whole document with Markdown. */
   setMarkdown?: (markdown: string) => Promise<void>;
+  /**
+   * Replace the whole document with saved BlockNote blocks (a page's docJson), as
+   * one undoable edit. False when the JSON is unreadable or the editor is not ready.
+   */
+  replaceDocument?: (blocksJson: string) => boolean;
   undo?: () => boolean;
   redo?: () => boolean;
   getStats: () => EditorStats;
   insertBlocks: (blocks: unknown[]) => Promise<void>;
   insertPageLink: (pageId: string) => Promise<void>;
   openPagePicker: () => void;
-  scrollToBlock: (blockId: string) => void;
+  /** Scrolls to and flashes a block. Returns false when the page has no such block. */
+  scrollToBlock: (blockId: string) => boolean | void;
   focus: () => void;
   focusTitle: () => void;
   /** Open the page's find bar (with the Replace row when `replace` is set). */

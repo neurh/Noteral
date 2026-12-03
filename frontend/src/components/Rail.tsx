@@ -10,6 +10,8 @@ import { RAIL_LOCKED_KEY, railMovePatch, railPlacePatch } from "../lib/railLayou
 import { RailCustomizeDialog, RailIcon, useRail, useRailCustomized } from "./RailCustomizer";
 import type { RailButtonSlot } from "./RailCustomizer";
 import { railTabKey, resetRailLayout, runRailItem, saveRailLayout, setRailItemHidden } from "./railActions";
+import { pageFromState } from "../lib/pageSelectors";
+import { useDueTasks, type DueNow } from "../lib/dueTasks";
 
 // Search lives in the top bar (and Ctrl+K), the library in Settings and the command
 // palette, so by default the rail keeps the page tree, the browser and the graph up top
@@ -22,6 +24,17 @@ import { railTabKey, resetRailLayout, runRailItem, saveRailLayout, setRailItemHi
 export function nextTreeAction(leftOpen: boolean, leftTab: LeftTab): "open" | "switch" | "hide" {
   if (!leftOpen) return "open";
   return leftTab === "tree" ? "hide" : "switch";
+}
+
+/**
+ * The count on the Today button: open tasks that are overdue or due today, red
+ * when any are overdue. Null when nothing is due. Exported for unit tests.
+ */
+export function todayBadge(due: Pick<DueNow, "overdue" | "today">): { badge: string; tone?: "danger"; description: string } | null {
+  const count = due.overdue.length + due.today.length;
+  if (!count) return null;
+  const description = `${count} ${count === 1 ? "task" : "tasks"} due${due.overdue.length ? `, ${due.overdue.length} overdue` : ""}`;
+  return { badge: count > 99 ? "99+" : String(count), ...(due.overdue.length ? { tone: "danger" as const } : {}), description };
 }
 
 const OVERLAY_BUTTONS: Partial<Record<string, Exclude<Overlay, null>>> = {
@@ -42,10 +55,12 @@ export function Rail() {
   const browsing = useAppStore((state) => isWebTab(state.activeTabId));
   const graphing = useAppStore((state) => isGraphTab(state.activeTabId));
   const onToday = useAppStore((state) => {
-    const page = state.pages.find((item) => item.id === state.activePageId);
+    const page = pageFromState(state, state.activePageId);
     return !!page && page.title.trim() === dailyNoteTitle(new Date()) && isDailyNote(state.pages, page);
   });
   const openDailyNote = useAppStore((state) => state.openDailyNote);
+  const due = useDueTasks();
+  const dueBadge = todayBadge(due);
   const { slots, layout, resolved } = useRail();
   const customized = useRailCustomized();
   const [customizing, setCustomizing] = useState(false);
@@ -64,16 +79,22 @@ export function Rail() {
   };
 
   /** How a button looks and what it says: pressed (`selected`), "you are here" (`current`), label and tooltip. */
-  const describe = (slot: RailButtonSlot) => {
+  const describe = (slot: RailButtonSlot): { selected?: boolean; current?: boolean; label: string; title: string; badge?: string; tone?: string; badgeLabel?: string } => {
     if (slot.builtin === "tree") return { selected: treeVisible, label: "Page tree", title: treeVisible ? "Hide page tree" : "Show page tree" };
     if (slot.builtin === "browser") return { current: browsing, label: "Browser", title: "Browser (Ctrl+Shift+O)" };
     if (slot.builtin === "graph") return { current: graphing, label: slot.title, title: slot.title };
-    if (slot.builtin === "today") return { current: onToday, label: slot.title, title: "Today's note (Ctrl+Shift+D)" };
+    if (slot.builtin === "today")
+      return {
+        current: onToday,
+        label: slot.title,
+        title: dueBadge ? `Today's note (Ctrl+Shift+D) · ${dueBadge.description}` : "Today's note (Ctrl+Shift+D)",
+        ...(dueBadge ? { badge: dueBadge.badge, tone: dueBadge.tone, badgeLabel: dueBadge.description } : {}),
+      };
     if (slot.builtin) return { selected: overlay === OVERLAY_BUTTONS[slot.builtin], label: slot.title, title: slot.title };
     const item = slot.item!;
     const tab = item.tab ? railTabKey(item) : undefined;
     const selected = Boolean(item.active) || Boolean(tab && rightOpen && rightTab === tab);
-    return { selected, label: item.title, title: item.tooltip ?? item.title };
+    return { selected, label: item.title, title: item.tooltip ?? item.title, badge: item.badge, tone: item.tone, badgeLabel: item.badge };
   };
 
   const activate = (slot: RailButtonSlot) => {
@@ -140,7 +161,6 @@ export function Rail() {
 
   const button = (slot: RailButtonSlot) => {
     const state = describe(slot);
-    const item = slot.item;
     return (
       <button
         key={slot.key}
@@ -154,16 +174,16 @@ export function Rail() {
           .filter(Boolean)
           .join(" ")}
         data-rail-key={slot.key}
-        aria-label={item?.badge ? `${state.label} (${item.badge})` : state.label}
+        aria-label={state.badge ? `${state.label} (${state.badgeLabel ?? state.badge})` : state.label}
         aria-pressed={Boolean(state.selected || state.current)}
         title={state.title}
         onClick={() => activate(slot)}
         onContextMenu={(event) => openMenu(event, slot)}
       >
         <RailIcon slot={slot} />
-        {item?.badge ? (
-          <span className={`rail-badge${item.tone ? ` tone-${item.tone}` : ""}`} aria-hidden="true">
-            {item.badge}
+        {state.badge ? (
+          <span className={`rail-badge${state.tone ? ` tone-${state.tone}` : ""}`} aria-hidden="true">
+            {state.badge}
           </span>
         ) : null}
       </button>

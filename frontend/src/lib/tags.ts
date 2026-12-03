@@ -226,8 +226,15 @@ export function planTagRename(tags: readonly TagEntry[], from: string, input: st
 }
 
 /** The toast after a rename, e.g. "Renamed #idea to #ideas on 3 pages." */
-export function tagRenameMessage(from: string, result: { name: string; pages: readonly string[] | null; merged: boolean }): string {
+export function tagRenameMessage(
+  from: string,
+  result: { name: string; pages: readonly string[] | null; merged: boolean; skipped?: readonly string[] | null },
+): string {
   const count = result.pages?.length ?? 0;
   const where = count === 1 ? "1 page" : `${count} pages`;
-  return result.merged ? `Merged #${from} into #${result.name} on ${where}.` : `Renamed #${from} to #${result.name} on ${where}.`;
+  const done = result.merged ? `Merged #${from} into #${result.name} on ${where}.` : `Renamed #${from} to #${result.name} on ${where}.`;
+  const skipped = result.skipped?.length ?? 0;
+  if (!skipped) return done;
+  const locked = skipped === 1 ? "1 locked page still uses" : `${skipped} locked pages still use`;
+  return `${done} ${locked} #${from}.`;
 }

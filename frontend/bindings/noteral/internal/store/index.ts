@@ -8,6 +8,7 @@ export type {
     BackupPageDocument,
     BackupPageRestore,
     BackupWorkspace,
+    DeleteAssetsResult,
     DeletedWorkspace,
     ExternalBackup,
     HomeASCII,
@@ -33,6 +34,8 @@ export type {
     TagPage,
     TagRenameResult,
     TaskItem,
+    UnusedAsset,
+    UnusedAssetsReport,
     Workspace,
     WorkspaceSnapshot
 } from "./models.js";

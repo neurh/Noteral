@@ -39,17 +39,25 @@ type AppService struct {
 	localWebOnce sync.Once
 	info         datadir.Info
 	app          *application.App
-	flush        chan struct{}
-	once         sync.Once
+	// flush carries the renderer's answer to a close request: true when every
+	// edit was saved. It holds at most one answer.
+	flush     chan bool
+	closeMu   sync.Mutex
+	closeFunc func()
 }
 
 func New(st *store.Store, am *assets.Manager, pm *plugins.Manager, info datadir.Info) *AppService {
 	pm.SetAppVersion(Version)
-	return &AppService{store: st, assets: am, plugins: pm, ai: ai.New(info.Root), web: web.New(), info: info, flush: make(chan struct{})}
+	return &AppService{store: st, assets: am, plugins: pm, ai: ai.New(info.Root), web: web.New(), info: info, flush: make(chan bool, 1)}
 }
 
 // SetApp is called immediately after application.New so dialogs can be shown.
-func (s *AppService) SetApp(app *application.App) { s.app = app }
+func (s *AppService) SetApp(app *application.App) {
+	s.app = app
+	if app != nil {
+		s.store.SetOnTrashPurged(func(workspaceID string) { app.Event.Emit("noteral:trash-purged", workspaceID) })
+	}
+}
 
 // Bootstrap is called once at startup.
 type Bootstrap struct {
@@ -173,6 +181,32 @@ func (s *AppService) EmptyTrash(workspaceID string) (store.WorkspaceSnapshot, er
 	return s.store.Snapshot(workspaceID)
 }
 
+// GetTrashRetention is how many days pages stay in the trash before they are
+// deleted for good. 0, the default, means never.
+func (s *AppService) GetTrashRetention() int { return s.store.TrashRetentionDays() }
+
+// SetTrashRetention sets the automatic-emptying policy: 0 (never), 30 or 90
+// days. Expired pages are removed by the daily maintenance pass, after that
+// day's backup.
+func (s *AppService) SetTrashRetention(days int) (int, error) {
+	if err := s.store.SetTrashRetentionDays(days); err != nil {
+		return 0, err
+	}
+	return s.store.TrashRetentionDays(), nil
+}
+
+// ScanUnusedAssets lists the workspace's attachment files that nothing
+// mentions any more. It never deletes anything.
+func (s *AppService) ScanUnusedAssets(workspaceID string) (store.UnusedAssetsReport, error) {
+	return s.store.UnusedAssets(workspaceID, store.UnusedAssetMinAge)
+}
+
+// DeleteUnusedAssets removes attachments the user picked from a scan. Each
+// file is checked again first and kept when it is in use by then.
+func (s *AppService) DeleteUnusedAssets(workspaceID string, paths []string) (store.DeleteAssetsResult, error) {
+	return s.store.DeleteUnusedAssets(workspaceID, paths)
+}
+
 func (s *AppService) DuplicatePage(workspaceID, pageID string) (DuplicateResult, error) {
 	newID, err := s.store.DuplicatePage(workspaceID, pageID)
 	if err != nil {
@@ -197,6 +231,14 @@ func (s *AppService) ReorderChildren(workspaceID, parentID string, orderedIDs []
 
 func (s *AppService) SavePage(workspaceID, pageID, docJSON string, expectedRevision int64) (store.SaveResult, error) {
 	return s.store.SavePage(workspaceID, pageID, docJSON, expectedRevision)
+}
+
+// ResolveConflict settles a save that hit ERR_CONFLICT. seenRevision is the
+// stored revision the conflict reported. keepMine writes docJSON over the page;
+// otherwise docJSON is only kept in page history. The version not kept stays
+// in page history either way.
+func (s *AppService) ResolveConflict(workspaceID, pageID, docJSON string, seenRevision int64, keepMine bool) (store.SaveResult, error) {
+	return s.store.ResolveConflict(workspaceID, pageID, docJSON, seenRevision, keepMine)
 }
 
 // ListPageVersions returns a page's history snapshots, newest first.
@@ -251,6 +293,11 @@ func (s *AppService) LinkMention(workspaceID, sourcePageID, blockID, targetPageI
 // first, for the Tasks view.
 func (s *AppService) ListTasks(workspaceID string) ([]store.PageTasks, error) {
 	return s.store.ListTasks(workspaceID)
+}
+
+// ListTrash returns the workspace's trash (each deleted subtree once).
+func (s *AppService) ListTrash(workspaceID string) ([]store.PageMeta, error) {
+	return s.store.ListTrash(workspaceID)
 }
 
 // SetTaskChecked ticks or unticks one checklist block on a page.
@@ -628,16 +675,56 @@ func (s *AppService) RevealDataDir() error {
 	return s.app.Env.OpenFileManager(s.info.Root, false)
 }
 
-// FlushDone is called by the renderer after all dirty editors have committed.
-// The window close hook waits for this before destroying the window.
-func (s *AppService) FlushDone() {
-	s.once.Do(func() { close(s.flush) })
+// FlushDone is called by the renderer after it tried to commit every dirty
+// editor. saved is false when some edit could not be saved, which cancels the
+// close so the user can decide what to do.
+func (s *AppService) FlushDone(saved bool) {
+	select {
+	case s.flush <- saved:
+	default:
+	}
 }
 
-// WaitForFlush is used by the native close hook (not the renderer).
-func (s *AppService) WaitForFlush(timeout time.Duration) {
+// WaitForFlush is used by the native close hook, not the renderer: it is a
+// function rather than a method so it is not bound to the webview. It drops
+// any answer left over from an earlier close, calls request to ask the renderer
+// to flush, and returns the renderer's answer. A renderer that does not answer
+// within timeout is treated as saved, so a hung page can never keep the window
+// open.
+func WaitForFlush(s *AppService, timeout time.Duration, request func()) bool {
+	for drained := false; !drained; {
+		select {
+		case <-s.flush:
+		default:
+			drained = true
+		}
+	}
+	if request != nil {
+		request()
+	}
 	select {
-	case <-s.flush:
+	case saved := <-s.flush:
+		return saved
 	case <-time.After(timeout):
+		return true
+	}
+}
+
+// SetCloseFunc registers how CloseAnyway closes the window without another
+// flush. The native close hook sets it; like WaitForFlush it is not bound.
+func SetCloseFunc(s *AppService, fn func()) {
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+	s.closeFunc = fn
+}
+
+// CloseAnyway closes the window even though some edits were not saved. The
+// renderer calls it after the user confirms.
+func (s *AppService) CloseAnyway() {
+	s.closeMu.Lock()
+	fn := s.closeFunc
+	s.closeMu.Unlock()
+	if fn != nil {
+		go fn()
 	}
 }

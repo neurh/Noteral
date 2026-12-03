@@ -82,10 +82,14 @@ func (s *Store) ListTasks(workspaceID string) ([]PageTasks, error) {
 
 // SetTaskChecked ticks or unticks one checklist block and saves the page,
 // so it gets the usual revision check, version snapshot and index update.
+// A locked page is refused with ErrPageLocked.
 func (s *Store) SetTaskChecked(workspaceID, pageID, blockID string, checked bool) (SaveResult, error) {
 	doc, err := s.OpenPage(workspaceID, pageID)
 	if err != nil {
 		return SaveResult{}, err
+	}
+	if pageReadOnly(doc.Data) {
+		return SaveResult{}, ErrPageLocked
 	}
 	next, changed, err := setChecked(doc.DocJSON, blockID, checked)
 	if err != nil {

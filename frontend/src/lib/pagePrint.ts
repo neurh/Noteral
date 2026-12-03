@@ -1,6 +1,7 @@
 import { Window } from "@wailsio/runtime";
 import { editorBridge } from "./editorBridge";
 import { useAppStore } from "../store";
+import { pageFromState } from "./pageSelectors";
 
 type Notify = (message: string, kind?: "info" | "success" | "error") => void;
 
@@ -56,7 +57,7 @@ export async function printPage(pageId: string, notify: Notify): Promise<void> {
     notify("Open the page to print it.", "error");
     return;
   }
-  const title = useAppStore.getState().pages.find((page) => page.id === pageId)?.title ?? "";
+  const title = pageFromState(useAppStore.getState(), pageId)?.title ?? "";
   clearPrintRoot();
   const root = document.createElement("div");
   root.id = PRINT_ROOT_ID;

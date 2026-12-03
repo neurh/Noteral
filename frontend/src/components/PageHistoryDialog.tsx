@@ -8,6 +8,7 @@ import { collapseUnchanged, diffLines, diffStats, diffSummary, type DiffHunk, ty
 import { formatDate } from "../lib/format";
 import { useAppStore } from "../store";
 import "../styles/page-history.css";
+import { pageFromState } from "../lib/pageSelectors";
 
 interface Props {
   open: boolean;
@@ -26,7 +27,7 @@ type Load<T> = { status: "loading" } | { status: "error"; message: string } | { 
  */
 export function PageHistoryDialog({ open, pageId, onClose }: Props) {
   const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
-  const pageTitle = useAppStore((state) => state.pages.find((item) => item.id === pageId)?.title || "Untitled");
+  const pageTitle = useAppStore((state) => pageFromState(state, pageId)?.title || "Untitled");
   const saveNow = useAppStore((state) => state.saveNow);
   const reloadPage = useAppStore((state) => state.reloadPage);
   const notify = useAppStore((state) => state.notify);

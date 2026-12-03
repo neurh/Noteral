@@ -3,9 +3,9 @@ import type { ReplacePreview, ReplaceResult } from "./api";
 /** The longest text the find and replace dialog searches for or writes, as the backend allows. */
 export const REPLACE_TEXT_CAP = 200;
 
-/** Pages whose matches the dialog would replace: the previewed pages the user kept ticked. */
+/** Pages whose matches the dialog would replace: the previewed pages the user kept ticked. Locked pages never count. */
 export function chosenPages(previews: ReplacePreview[], skipped: ReadonlySet<string>): ReplacePreview[] {
-  return previews.filter((preview) => !skipped.has(preview.pageId));
+  return previews.filter((preview) => !preview.locked && !skipped.has(preview.pageId));
 }
 
 function plural(count: number, one: string, many = `${one}s`): string {
@@ -25,9 +25,19 @@ export function replaceButtonLabel(chosen: ReplacePreview[]): string {
   return `Replace ${places === 1 ? "1 match" : `${places} matches`}${chosen.length > 1 ? ` on ${chosen.length} pages` : ""}`;
 }
 
+/** "Skipped 2 locked pages.", or "" when none were. */
+export function skippedLockedMessage(skipped: readonly string[] | null | undefined): string {
+  const count = skipped?.length ?? 0;
+  return count ? `Skipped ${plural(count, "locked page")}.` : "";
+}
+
 /** The toast after a replace. */
 export function replaceMessage(result: ReplaceResult): string {
   const pages = result.pages?.length ?? 0;
-  if (!result.places) return "Nothing to replace: the text is no longer on those pages.";
-  return `Replaced ${plural(result.places, "match", "matches")} on ${plural(pages, "page")}. Each page's history has the old text.`;
+  const skipped = skippedLockedMessage(result.skipped);
+  if (!result.places) {
+    return skipped ? `Nothing replaced. ${skipped} Unlock them to replace there.` : "Nothing to replace: the text is no longer on those pages.";
+  }
+  const done = `Replaced ${plural(result.places, "match", "matches")} on ${plural(pages, "page")}.`;
+  return `${done}${skipped ? ` ${skipped}` : ""} Each page's history has the old text.`;
 }

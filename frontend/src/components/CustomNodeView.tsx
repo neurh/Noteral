@@ -3,6 +3,7 @@ import { Shapes } from "lucide-react";
 import { useContributions } from "../lib/contributions";
 import { useAppStore } from "../store";
 import { ViewFrame } from "./ViewFrame";
+import { pageFromState } from "../lib/pageSelectors";
 
 /** Stored item data for kind "custom": which node type it is, and that type's own data. */
 export interface CustomNodeData {
@@ -29,7 +30,7 @@ const MAX_NODE_DATA = 1_000_000;
  * only the page scrolls.
  */
 export function CustomNodeView({ pageId }: { pageId: string }) {
-  const item = useAppStore((state) => state.pages.find((entry) => entry.id === pageId));
+  const item = useAppStore((state) => pageFromState(state, pageId));
   const raw = item?.data;
   const title = item?.title ?? "";
   const icon = item?.icon ?? "";

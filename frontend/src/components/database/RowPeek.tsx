@@ -5,6 +5,7 @@ import { useRowPeek } from "../../lib/rowPeek";
 import { useAppStore } from "../../store";
 import { PageIcon } from "../PageIcon";
 import { PageView } from "../PageView";
+import { pageFromState } from "../../lib/pageSelectors";
 
 /**
  * Shows a database row page over the app: a centered window ("Center peek")
@@ -13,9 +14,9 @@ import { PageView } from "../PageView";
 export function RowPeekHost() {
   const { rowId, mode, siblings, open, setMode, close } = useRowPeek();
   const page = useAppStore((state) => (rowId ? state.documents[rowId] : undefined));
-  const meta = useAppStore((state) => (rowId ? state.pages.find((item) => item.id === rowId) : undefined));
+  const meta = useAppStore((state) => (rowId ? pageFromState(state, rowId) : undefined));
   const inTab = useAppStore((state) => (rowId ? state.tabs.includes(rowId) : false));
-  const parent = useAppStore((state) => (meta?.parentId ? state.pages.find((item) => item.id === meta.parentId) : undefined));
+  const parent = useAppStore((state) => (meta?.parentId ? pageFromState(state, meta.parentId) : undefined));
   const panel = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef<Element | null>(null);
 

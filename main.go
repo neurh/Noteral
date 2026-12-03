@@ -72,18 +72,16 @@ func main() {
 		},
 	})
 	svc.SetApp(app)
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		application.InvokeSync(enableFrameCORS)
-		application.InvokeSync(enableSpellChecking)
-	})
 
+	geometry, hasGeometry := st.WindowGeometry()
+	width, height := restoredSize(geometry, hasGeometry)
 	windowOptions := application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "Noteral",
-		Width:            1280,
-		Height:           820,
-		MinWidth:         860,
-		MinHeight:        560,
+		Width:            width,
+		Height:           height,
+		MinWidth:         minWindowWidth,
+		MinHeight:        minWindowHeight,
 		URL:              "/",
 		BackgroundColour: application.NewRGB(250, 248, 244),
 		Frameless:        runtime.GOOS != "darwin",
@@ -97,9 +95,31 @@ func main() {
 			Backdrop:                application.MacBackdropNormal,
 		}
 	}
+	if hasGeometry {
+		// A restored window starts hidden and is placed, maximised if it was,
+		// and shown once the app knows its screens. Positions passed as
+		// creation options are applied relative to the current monitor on
+		// Linux and unchecked elsewhere, so they are not used.
+		windowOptions.Hidden = true
+	}
 	window := app.Window.NewWithOptions(windowOptions)
 
-	setupCloseFlush(app, window, svc)
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		application.InvokeSync(enableFrameCORS)
+		application.InvokeSync(enableSpellChecking)
+		if hasGeometry {
+			// Never leave a hidden window stuck: show it after a short wait
+			// even if placing it failed part way.
+			time.AfterFunc(2*time.Second, func() {
+				if !window.IsVisible() {
+					window.Show()
+				}
+			})
+			restoreWindow(app, window, geometry)
+		}
+	})
+
+	setupCloseFlush(app, window, svc, st)
 	app.Event.On(zoomEvent, func(event *application.CustomEvent) {
 		if zoom, ok := event.Data.(float64); ok {
 			setWindowZoom(window, zoom)
@@ -127,23 +147,73 @@ func parseDataDir(args []string) string {
 	return ""
 }
 
+// restoreWindow puts a hidden, restored window back where it was saved, or
+// centres it when that spot is no longer on any screen (a monitor was
+// unplugged or the resolution dropped), maximises it if it was, then shows it.
+// Wayland ignores client positioning, so there the compositor decides.
+func restoreWindow(app *application.App, window *application.WebviewWindow, g store.WindowGeometry) {
+	screens := app.Screen.GetAll()
+	areas := make([]screenRect, 0, len(screens))
+	for _, screen := range screens {
+		areas = append(areas, screenRect{X: screen.WorkArea.X, Y: screen.WorkArea.Y, Width: screen.WorkArea.Width, Height: screen.WorkArea.Height})
+	}
+	x, y, center, maximise := restorePlan(g, areas)
+	if center {
+		window.Center()
+	} else {
+		window.SetPosition(x, y)
+	}
+	if maximise {
+		window.Maximise()
+	}
+	window.Show()
+}
+
+// saveWindowGeometry records the window's size, position and maximised state
+// for the next launch.
+func saveWindowGeometry(window *application.WebviewWindow, st *store.Store) {
+	if window.IsMinimised() {
+		return
+	}
+	previous, hadPrevious := st.WindowGeometry()
+	x, y := window.Position()
+	width, height := window.Size()
+	g := closingGeometry(previous, hadPrevious, window.IsMaximised(), x, y, width, height)
+	if err := st.SetWindowGeometry(g); err != nil {
+		log.Printf("Noteral could not save the window size: %v", err)
+	}
+}
+
 // setupCloseFlush coordinates the asynchronous renderer flush with the native
-// close event. The first close is cancelled, the frontend flushes dirty editors
-// and calls FlushDone, then the close is reissued after a short hard limit.
-func setupCloseFlush(app *application.App, window *application.WebviewWindow, svc *service.AppService) {
+// close event. The first close is cancelled and the frontend flushes dirty
+// editors, then calls FlushDone. If everything saved (or the renderer does not
+// answer within a short hard limit) the close is reissued. If something could
+// not be saved the window stays open and the renderer asks the user, who can
+// close anyway through CloseAnyway.
+func setupCloseFlush(app *application.App, window *application.WebviewWindow, svc *service.AppService, st *store.Store) {
 	var closing atomic.Bool
 	var force atomic.Bool
+	closeNow := func() {
+		force.Store(true)
+		window.Close()
+	}
+	service.SetCloseFunc(svc, closeNow)
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if force.Load() {
 			return
 		}
+		saveWindowGeometry(window, st)
 		e.Cancel()
 		if closing.CompareAndSwap(false, true) {
-			app.Event.Emit("noteral:before-close")
 			go func() {
-				svc.WaitForFlush(3500 * time.Millisecond)
-				force.Store(true)
-				window.Close()
+				saved := service.WaitForFlush(svc, 3500*time.Millisecond, func() {
+					app.Event.Emit("noteral:before-close")
+				})
+				if !saved {
+					closing.Store(false)
+					return
+				}
+				closeNow()
 			}()
 		}
 	})

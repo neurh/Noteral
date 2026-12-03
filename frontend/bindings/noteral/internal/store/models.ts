@@ -148,6 +148,20 @@ export interface BackupWorkspace {
 }
 
 /**
+ * DeleteAssetsResult reports what DeleteUnusedAssets removed.
+ */
+export interface DeleteAssetsResult {
+    "deleted": number;
+    "freed": number;
+
+    /**
+     * Skipped counts requested files that were kept: they are referenced
+     * again, too new, missing, or not attachment files at all.
+     */
+    "skipped": number;
+}
+
+/**
  * DeletedWorkspace is one workspace waiting in Deleted workspaces.
  */
 export interface DeletedWorkspace {
@@ -400,6 +414,11 @@ export interface ReplacePreview {
      * Snippets show up to three of those places with the text around them.
      */
     "snippets": MentionSnippet[] | null;
+
+    /**
+     * Locked pages are listed but ReplaceInPages leaves them alone.
+     */
+    "locked": boolean;
 }
 
 /**
@@ -415,6 +434,12 @@ export interface ReplaceResult {
      * Places is how many matches were replaced in all.
      */
     "places": number;
+
+    /**
+     * Skipped are the ids of listed pages that were left alone because they
+     * are locked.
+     */
+    "skipped": string[] | null;
 }
 
 /**
@@ -499,6 +524,12 @@ export interface TagRenameResult {
      * Merged is set when the new name was already a tag, so the two are now one.
      */
     "merged": boolean;
+
+    /**
+     * Skipped are the ids of locked pages that use the tag and were left alone,
+     * so they still carry the old name.
+     */
+    "skipped": string[] | null;
 }
 
 /**
@@ -508,6 +539,32 @@ export interface TaskItem {
     "blockId": string;
     "text": string;
     "checked": boolean;
+}
+
+/**
+ * UnusedAsset is an attachment file that nothing in the library mentions.
+ */
+export interface UnusedAsset {
+    /**
+     * Path is the stored reference form, "assets/2026/11/<hex>-photo.png".
+     */
+    "path": string;
+    "name": string;
+    "size": number;
+    "modTime": string;
+}
+
+/**
+ * UnusedAssetsReport is the result of scanning a workspace's attachments.
+ */
+export interface UnusedAssetsReport {
+    "assets": UnusedAsset[] | null;
+    "totalSize": number;
+
+    /**
+     * Checked is how many attachment files were looked at.
+     */
+    "checked": number;
 }
 
 /**

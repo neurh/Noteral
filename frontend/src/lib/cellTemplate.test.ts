@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { renderTemplate, sanitizeCss, sanitizeHtml, TemplateError } from "./cellTemplate";
+import { escapeHtml, renderTemplate, sanitizeCss, sanitizeHtml, TemplateError } from "./cellTemplate";
 
 describe("renderTemplate", () => {
   it("prints escaped values and nested paths", () => {
@@ -58,5 +58,34 @@ describe("sanitizeCss", () => {
     const out = sanitizeCss(`@import url(https://x.com/a.css); .a{background:url(https://x.com/i.png);color:red}`);
     expect(out).not.toContain("x.com");
     expect(out).toContain("color:red");
+  });
+});
+
+// The tests run under Node, whose process.env.TZ sets the zone Date uses.
+const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+
+describe("date filter", () => {
+  it("shows a stored YYYY-MM-DD as that day west of UTC", () => {
+    const previous = env.TZ;
+    env.TZ = "America/New_York";
+    try {
+      const expected = new Date(2026, 11, 2).toLocaleDateString();
+      // The timezone took effect: UTC midnight is still the 1st here.
+      expect(new Date(Date.UTC(2026, 11, 2)).getDate()).toBe(1);
+      expect(renderTemplate("{{value | date}}", { value: "2026-12-02" })).toBe(escapeHtml(expected));
+      // Date property values carry their day in `start`.
+      expect(renderTemplate("{{value | date}}", { value: { start: "2026-12-02", end: "2026-12-04" } })).toBe(escapeHtml(expected));
+      expect(renderTemplate("{{value | date:\"long\"}}", { value: "2026-12-02" })).toBe(
+        escapeHtml(new Date(2026, 11, 2).toLocaleDateString(undefined, { dateStyle: "long" })),
+      );
+      // Full timestamps are still parsed as written.
+      const stamp = "2026-12-02T15:30:00Z";
+      expect(renderTemplate("{{value | date}}", { value: stamp })).toBe(escapeHtml(new Date(Date.parse(stamp)).toLocaleDateString()));
+      expect(renderTemplate("{{value | date}}", { value: "not a date" })).toBe("not a date");
+      expect(renderTemplate("{{value | date}}", { value: { start: "" } })).toBe("");
+    } finally {
+      if (previous === undefined) delete env.TZ;
+      else env.TZ = previous;
+    }
   });
 });

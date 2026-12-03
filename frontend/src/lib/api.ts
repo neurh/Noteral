@@ -22,6 +22,7 @@ import type {
   BackupPageDocument,
   BackupPageRestore,
   BackupWorkspace,
+  DeleteAssetsResult,
   DeletedWorkspace,
   ExternalBackup,
   MarkdownExport,
@@ -40,6 +41,8 @@ import type {
   ReplaceResult,
   SaveResult,
   SearchHit,
+  UnusedAsset,
+  UnusedAssetsReport,
   Workspace,
   WorkspaceSnapshot,
 } from "../../bindings/noteral/internal/store/models";
@@ -63,7 +66,7 @@ export type {
   WebRequest,
   WebResponse,
 };
-export type { AppSettings, Asset, BackupInfo, BackupPage, BackupPageDocument, BackupPageRestore, RestoredBackupPage, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, ReplacePreview, ReplaceResult, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
+export type { AppSettings, Asset, BackupInfo, DeleteAssetsResult, UnusedAsset, UnusedAssetsReport, BackupPage, BackupPageDocument, BackupPageRestore, RestoredBackupPage, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, ReplacePreview, ReplaceResult, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
   bootstrap: () => AppService.Bootstrap(),
@@ -89,6 +92,13 @@ export const api = {
   restorePage: (workspaceId: string, pageId: string) => AppService.RestorePage(workspaceId, pageId),
   deletePagePermanently: (workspaceId: string, pageId: string) => AppService.DeletePagePermanently(workspaceId, pageId),
   emptyTrash: (workspaceId: string) => AppService.EmptyTrash(workspaceId),
+  /** Days a page stays in the trash before it is deleted for good; 0 is never. */
+  getTrashRetention: () => AppService.GetTrashRetention(),
+  setTrashRetention: (days: number) => AppService.SetTrashRetention(days),
+  /** Lists attachments nothing mentions any more. Deletes nothing. */
+  scanUnusedAssets: (workspaceId: string) => AppService.ScanUnusedAssets(workspaceId),
+  /** Deletes the chosen attachments, each re-checked as unused first. */
+  deleteUnusedAssets: (workspaceId: string, paths: string[]) => AppService.DeleteUnusedAssets(workspaceId, paths),
   duplicatePage: (workspaceId: string, pageId: string) => AppService.DuplicatePage(workspaceId, pageId),
   movePage: (workspaceId: string, pageId: string, newParentId: string, beforeId: string) =>
     AppService.MovePage(workspaceId, pageId, newParentId, beforeId),
@@ -96,6 +106,9 @@ export const api = {
   reorderChildren: (workspaceId: string, parentId: string, orderedIds: string[]) => AppService.ReorderChildren(workspaceId, parentId, orderedIds),
   savePage: (workspaceId: string, pageId: string, docJson: string, expectedRevision: number) =>
     AppService.SavePage(workspaceId, pageId, docJson, expectedRevision),
+  /** Settles an edit conflict. keepMine writes docJson over the page; otherwise it is kept only in page history. */
+  resolveConflict: (workspaceId: string, pageId: string, docJson: string, seenRevision: number, keepMine: boolean) =>
+    AppService.ResolveConflict(workspaceId, pageId, docJson, seenRevision, keepMine),
   listPageVersions: (workspaceId: string, pageId: string) => AppService.ListPageVersions(workspaceId, pageId),
   getPageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.GetPageVersion(workspaceId, pageId, versionId),
   restorePageVersion: (workspaceId: string, pageId: string, versionId: number) => AppService.RestorePageVersion(workspaceId, pageId, versionId),
@@ -124,6 +137,7 @@ export const api = {
   linkMention: (workspaceId: string, sourcePageId: string, blockId: string, targetPageId: string) =>
     AppService.LinkMention(workspaceId, sourcePageId, blockId, targetPageId),
   listTasks: (workspaceId: string) => AppService.ListTasks(workspaceId),
+  listTrash: (workspaceId: string) => AppService.ListTrash(workspaceId),
   listTags: (workspaceId: string) => AppService.ListTags(workspaceId),
   renameTag: (workspaceId: string, from: string, to: string) => AppService.RenameTag(workspaceId, from, to),
   previewReplace: (workspaceId: string, find: string, matchCase: boolean) => AppService.PreviewReplace(workspaceId, find, matchCase),
@@ -149,7 +163,10 @@ export const api = {
   saveSettings: (settings: AppSettings) => AppService.SaveSettings(settings),
   getDataDir: () => AppService.GetDataDir(),
   revealDataDir: () => AppService.RevealDataDir(),
-  flushDone: () => AppService.FlushDone(),
+  /** Tells the window close hook the editors were flushed; saved is false when some edit could not be saved. */
+  flushDone: (saved: boolean) => AppService.FlushDone(saved),
+  /** Closes the window without waiting for unsaved edits (after the person confirms). */
+  closeAnyway: () => AppService.CloseAnyway(),
   listPlugins: () => AppService.ListPlugins(),
   togglePlugin: (id: string, enabled: boolean) => AppService.TogglePlugin(id, enabled),
   uninstallPlugin: (id: string) => AppService.UninstallPlugin(id),

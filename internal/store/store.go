@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"noteral/internal/datadir"
@@ -19,6 +20,10 @@ import (
 )
 
 const schemaVersion = 3
+
+// workspaceSchemaVersion is the PRAGMA user_version of a workspace database.
+// It moves on its own: version 4 indexes database property values for search.
+const workspaceSchemaVersion = 4
 
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,80}$`)
 
@@ -40,6 +45,15 @@ type Store struct {
 	backupWG     sync.WaitGroup
 	backupCtx    context.Context
 	cancelBackup context.CancelFunc
+	// Closed once the first daily-maintenance pass after Open has finished.
+	startupBackupDone chan struct{}
+	// The day a daily-backup failure was last logged, so a failing backup
+	// logs once a day rather than on every hourly check.
+	backupFailLogged atomic.Value
+
+	// onTrashPurged is told which workspace lost pages to trash retention.
+	hookMu        sync.Mutex
+	onTrashPurged func(workspaceID string)
 }
 
 // WorkspaceDB is one isolated workspace database. MaxOpenConns(1) serializes
@@ -66,11 +80,9 @@ func Open(info datadir.Info) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	s.startupBackupDone = make(chan struct{})
 	s.backupWG.Add(1)
-	go func() {
-		defer s.backupWG.Done()
-		s.BackupIfNeeded()
-	}()
+	go s.runDailyMaintenance()
 	return s, nil
 }
 
@@ -538,8 +550,8 @@ func migrateWorkspace(db *sql.DB) error {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > schemaVersion {
-		return fmt.Errorf("workspace was created by a newer version (schema %d, this build supports %d)", version, schemaVersion)
+	if version > workspaceSchemaVersion {
+		return fmt.Errorf("workspace was created by a newer version (schema %d, this build supports %d)", version, workspaceSchemaVersion)
 	}
 	if version == 0 {
 		tx, err := db.Begin()
@@ -563,7 +575,8 @@ func migrateWorkspace(db *sql.DB) error {
 				updated_at TEXT NOT NULL,
 				deleted_at TEXT,
 				kind TEXT NOT NULL DEFAULT 'page',
-				data TEXT NOT NULL DEFAULT ''
+				data TEXT NOT NULL DEFAULT '',
+				props_text TEXT NOT NULL DEFAULT ''
 			)`,
 			`CREATE INDEX IF NOT EXISTS idx_pages_parent ON pages(parent_id, position)`,
 			`CREATE INDEX IF NOT EXISTS idx_pages_updated ON pages(updated_at)`,
@@ -590,22 +603,9 @@ func migrateWorkspace(db *sql.DB) error {
 				key TEXT PRIMARY KEY,
 				value TEXT NOT NULL
 			)`,
-			`CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
-				title, text_content, content='pages', content_rowid='seq',
-				tokenize='unicode61 remove_diacritics 2'
-			)`,
-			`CREATE TRIGGER IF NOT EXISTS pages_ai AFTER INSERT ON pages BEGIN
-				INSERT INTO pages_fts(rowid,title,text_content) VALUES(new.seq,new.title,new.text_content);
-			END`,
-			`CREATE TRIGGER IF NOT EXISTS pages_ad AFTER DELETE ON pages BEGIN
-				INSERT INTO pages_fts(pages_fts,rowid,title,text_content) VALUES('delete',old.seq,old.title,old.text_content);
-			END`,
-			`CREATE TRIGGER IF NOT EXISTS pages_au AFTER UPDATE OF title,text_content ON pages BEGIN
-				INSERT INTO pages_fts(pages_fts,rowid,title,text_content) VALUES('delete',old.seq,old.title,old.text_content);
-				INSERT INTO pages_fts(rowid,title,text_content) VALUES(new.seq,new.title,new.text_content);
-			END`,
-			`PRAGMA user_version = 3`,
 		}
+		stmts = append(stmts, pagesFTSStatements...)
+		stmts = append(stmts, `PRAGMA user_version = 4`)
 		for _, stmt := range stmts {
 			if _, err := tx.Exec(stmt); err != nil {
 				return fmt.Errorf("initialize workspace database: %w", err)
@@ -651,8 +651,86 @@ func migrateWorkspace(db *sql.DB) error {
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+		version = 3
+	}
+	if version == 3 {
+		if err := migrateWorkspaceTo4(db); err != nil {
+			return fmt.Errorf("upgrade workspace schema to 4: %w", err)
+		}
 	}
 	return nil
+}
+
+// pagesFTSStatements create the full-text index over page titles, body text
+// and database property values, with the triggers that keep it in sync.
+var pagesFTSStatements = []string{
+	`CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
+		title, text_content, props_text, content='pages', content_rowid='seq',
+		tokenize='unicode61 remove_diacritics 2'
+	)`,
+	`CREATE TRIGGER IF NOT EXISTS pages_ai AFTER INSERT ON pages BEGIN
+		INSERT INTO pages_fts(rowid,title,text_content,props_text) VALUES(new.seq,new.title,new.text_content,new.props_text);
+	END`,
+	`CREATE TRIGGER IF NOT EXISTS pages_ad AFTER DELETE ON pages BEGIN
+		INSERT INTO pages_fts(pages_fts,rowid,title,text_content,props_text) VALUES('delete',old.seq,old.title,old.text_content,old.props_text);
+	END`,
+	`CREATE TRIGGER IF NOT EXISTS pages_au AFTER UPDATE OF title,text_content,props_text ON pages BEGIN
+		INSERT INTO pages_fts(pages_fts,rowid,title,text_content,props_text) VALUES('delete',old.seq,old.title,old.text_content,old.props_text);
+		INSERT INTO pages_fts(rowid,title,text_content,props_text) VALUES(new.seq,new.title,new.text_content,new.props_text);
+	END`,
+}
+
+// migrateWorkspaceTo4 adds props_text, rebuilds the full-text index with it
+// and fills it for every existing database row.
+func migrateWorkspaceTo4(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmts := []string{
+		`ALTER TABLE pages ADD COLUMN props_text TEXT NOT NULL DEFAULT ''`,
+		`DROP TRIGGER IF EXISTS pages_ai`,
+		`DROP TRIGGER IF EXISTS pages_ad`,
+		`DROP TRIGGER IF EXISTS pages_au`,
+		`DROP TABLE IF EXISTS pages_fts`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	rows, err := tx.Query(`SELECT r.id FROM pages r JOIN pages d ON d.id=r.parent_id WHERE d.kind=?`, KindDatabase)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// Filled before the new index and triggers exist; the rebuild reads it all.
+	if err := refreshPropsText(tx, ids...); err != nil {
+		return err
+	}
+	stmts = append(append([]string{}, pagesFTSStatements...),
+		`INSERT INTO pages_fts(pages_fts) VALUES('rebuild')`,
+		`PRAGMA user_version = 4`,
+	)
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func nowString() string { return time.Now().UTC().Format(time.RFC3339Nano) }

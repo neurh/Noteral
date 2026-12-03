@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useAppStore } from "../../store";
 import { parseRefs, serializeRefs, type ViewRef } from "../../lib/databaseRefs";
 import { DatabaseView } from "./DatabaseView";
+import { pageFromState } from "../../lib/pageSelectors";
 
 function DatabaseEmbed({ databaseId, views, blockId, onRefsChange }: { databaseId: string; views: string; blockId: string; onRefsChange: (refs: ViewRef[]) => void }) {
   const refs = useMemo(() => parseRefs(views), [views]);
@@ -14,7 +15,7 @@ function DatabaseEmbed({ databaseId, views, blockId, onRefsChange }: { databaseI
 }
 
 function DatabaseExport({ databaseId }: { databaseId: string }) {
-  const title = useAppStore((state) => state.pages.find((page) => page.id === databaseId)?.title ?? "Collection");
+  const title = useAppStore((state) => pageFromState(state, databaseId)?.title ?? "Collection");
   return <a href={`noteral-page://${databaseId}`}>{title}</a>;
 }
 

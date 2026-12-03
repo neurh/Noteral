@@ -9,7 +9,7 @@ import (
 
 func TestDeleteWorkspaceMovesItAsideAndRestoresIt(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 
 	other, err := st.CreateWorkspace("Side project")
 	if err != nil {
@@ -89,7 +89,7 @@ func TestDeleteWorkspaceMovesItAsideAndRestoresIt(t *testing.T) {
 
 func TestDeleteWorkspaceRefusesLastAndUnknown(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	if _, err := st.DeleteWorkspace("ws_default"); err == nil || !strings.Contains(err.Error(), "only workspace") {
 		t.Fatalf("expected only-workspace refusal, got %v", err)
 	}
@@ -114,7 +114,7 @@ func TestDeleteWorkspaceRefusesLastAndUnknown(t *testing.T) {
 
 func TestPurgeDeletedWorkspaceAndRestoreUnderNewID(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 
 	a, _ := st.CreateWorkspace("Alpha")
 	first, err := st.DeleteWorkspace(a.ID)
@@ -156,7 +156,7 @@ func TestPurgeDeletedWorkspaceAndRestoreUnderNewID(t *testing.T) {
 
 func TestRestoreBackupOfDeletedWorkspaceKeepsAttachments(t *testing.T) {
 	st, info := openTestStore(t)
-	st.backupWG.Wait()
+	st.waitStartupBackup()
 	w, _ := st.CreateWorkspace("Photos")
 	if err := os.WriteFile(filepath.Join(info.AssetsDir(w.ID), "cat.png"), []byte("meow"), 0o644); err != nil {
 		t.Fatal(err)

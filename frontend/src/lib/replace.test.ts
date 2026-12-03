@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ReplacePreview } from "./api";
-import { chosenPages, matchSummary, replaceButtonLabel, replaceMessage } from "./replace";
+import { chosenPages, matchSummary, replaceButtonLabel, replaceMessage, skippedLockedMessage } from "./replace";
 
-function preview(pageId: string, count: number): ReplacePreview {
-  return { pageId, title: pageId, kind: "page", count, snippets: [] };
+function preview(pageId: string, count: number, locked = false): ReplacePreview {
+  return { pageId, title: pageId, kind: "page", count, snippets: [], locked };
 }
 
 describe("find and replace text", () => {
@@ -12,6 +12,12 @@ describe("find and replace text", () => {
   it("keeps the ticked pages", () => {
     expect(chosenPages(previews, new Set(["b"])).map((p) => p.pageId)).toEqual(["a", "c"]);
     expect(chosenPages(previews, new Set())).toHaveLength(3);
+  });
+
+  it("never chooses a locked page", () => {
+    const withLocked = [...previews, preview("d", 4, true)];
+    expect(chosenPages(withLocked, new Set()).map((p) => p.pageId)).toEqual(["a", "b", "c"]);
+    expect(replaceButtonLabel(chosenPages(withLocked, new Set()))).toBe("Replace 6 matches on 3 pages");
   });
 
   it("sums matches", () => {
@@ -27,9 +33,17 @@ describe("find and replace text", () => {
   });
 
   it("reports the result", () => {
-    expect(replaceMessage({ pages: ["a", "b"], places: 5 })).toBe("Replaced 5 matches on 2 pages. Each page's history has the old text.");
-    expect(replaceMessage({ pages: ["a"], places: 1 })).toBe("Replaced 1 match on 1 page. Each page's history has the old text.");
-    expect(replaceMessage({ pages: [], places: 0 })).toMatch(/Nothing to replace/);
-    expect(replaceMessage({ pages: null, places: 0 })).toMatch(/Nothing to replace/);
+    expect(replaceMessage({ pages: ["a", "b"], places: 5, skipped: [] })).toBe("Replaced 5 matches on 2 pages. Each page's history has the old text.");
+    expect(replaceMessage({ pages: ["a"], places: 1, skipped: null })).toBe("Replaced 1 match on 1 page. Each page's history has the old text.");
+    expect(replaceMessage({ pages: [], places: 0, skipped: [] })).toMatch(/Nothing to replace/);
+    expect(replaceMessage({ pages: null, places: 0, skipped: null })).toMatch(/Nothing to replace/);
+  });
+
+  it("says which locked pages were left alone", () => {
+    expect(replaceMessage({ pages: ["a"], places: 2, skipped: ["l1", "l2"] })).toBe(
+      "Replaced 2 matches on 1 page. Skipped 2 locked pages. Each page's history has the old text.",
+    );
+    expect(replaceMessage({ pages: [], places: 0, skipped: ["l1"] })).toBe("Nothing replaced. Skipped 1 locked page. Unlock them to replace there.");
+    expect(skippedLockedMessage(undefined)).toBe("");
   });
 });

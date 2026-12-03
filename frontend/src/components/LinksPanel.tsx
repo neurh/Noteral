@@ -3,10 +3,12 @@ import { ArrowUpRight, ChevronRight, Link2 } from "lucide-react";
 import { KindIcon } from "./KindIcon";
 import { PageIcon } from "./PageIcon";
 import { useLiveLinks } from "../lib/liveLinks";
+import { isPageReadOnly } from "../lib/pageProperties";
 import { api, errorMessage, type MentionSnippet, type PageMention } from "../lib/api";
 import { mentionTotal, moreMentionsLabel, openPageAtBlock, snippetKey } from "../lib/mentions";
 import { useAppStore } from "../store";
 import "../styles/mentions.css";
+import { pageFromState, selectPageStructure } from "../lib/pageSelectors";
 
 interface LinkedPage {
   id: string;
@@ -20,9 +22,10 @@ interface LinkedPage {
 /** The Links tab: pages this one links to, pages that link here (with the
  *  sentence around each link), and pages that name it without a link. */
 export function LinksPanel({ pageId, backlinks }: { pageId: string; backlinks: LinkedPage[] }) {
-  const pages = useAppStore((state) => state.pages);
+  // Structure only: saves that just bump updatedAt don't re-render this.
+  const pages = useAppStore(selectPageStructure);
   const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
-  const pageTitle = useAppStore((state) => state.pages.find((item) => item.id === pageId)?.title ?? "");
+  const pageTitle = useAppStore((state) => pageFromState(state, pageId)?.title ?? "");
   const selectPage = useAppStore((state) => state.selectPage);
   const outgoingIds = useLiveLinks(pageId);
   const byId = useMemo(() => new Map(pages.map((item) => [item.id, item])), [pages]);
@@ -68,8 +71,12 @@ export function LinksPanel({ pageId, backlinks }: { pageId: string; backlinks: L
     if (!workspaceId || linking) return;
     setLinking(key);
     try {
-      // Save pending edits first so the link is made on what is on screen.
-      if (state.documents[source.page.id]) await state.saveNow(source.page.id);
+      // Save pending edits first so the link is made on what is on screen; the
+      // page reloads afterwards, which would drop edits that did not save.
+      if (state.documents[source.page.id] && !(await state.saveNow(source.page.id))) {
+        state.notify(`“${source.page.title || "Untitled"}” has changes that couldn't be saved, so the link wasn't made.`, "error");
+        return;
+      }
       await api.linkMention(workspaceId, source.page.id, snippet.blockId, pageId);
       if (useAppStore.getState().documents[source.page.id]) await useAppStore.getState().reloadPage(source.page.id);
       await useAppStore.getState().refreshBacklinks();
@@ -115,7 +122,7 @@ export function LinksPanel({ pageId, backlinks }: { pageId: string; backlinks: L
               <mark>{snippet.match}</mark>
               {snippet.after}
             </button>
-            {canLink && snippet.linkable ? (
+            {canLink && snippet.linkable && !isPageReadOnly(byId.get(mention.page.id)?.data ?? mention.page.data) ? (
               <button
                 type="button"
                 className="mention-link-button"

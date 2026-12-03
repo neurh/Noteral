@@ -20,6 +20,7 @@ import { BrowserSettings } from "../browser/BrowserSettings";
 import { Modal } from "./Modal";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { BackupSettings } from "./BackupSettings";
+import { UnusedAttachments } from "./UnusedAttachments";
 import { MarkdownExportRow } from "./MarkdownExportRow";
 import { CommandShortcuts } from "./CommandShortcuts";
 import "../styles/backups.css";
@@ -134,6 +135,7 @@ export function SettingsDialog() {
         { label: "Save now", keys: [mod, "S"] },
         { label: "Close tab", keys: [mod, "W"] },
         { label: "Quick capture to today's note", keys: [mod, "⇧", "A"] },
+        { label: "Undo the last action (outside the editor)", keys: [mod, "Z"] },
       ],
     },
     {
@@ -248,6 +250,8 @@ export function SettingsDialog() {
               </section>
 
               <BackupSettings />
+
+              <UnusedAttachments />
 
               <section className="settings-group">
                 <div className="settings-group-head">

@@ -1,4 +1,5 @@
 import { Clock, ListTree, Star, Trash2 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../store";
 import { PageList } from "./PageList";
 import { PageTree } from "./PageTree";
@@ -34,8 +35,10 @@ export function LeftTabBody({ tabKey }: { tabKey: string }) {
 
 function FavoritesList() {
   const favorites = useAppStore((state) => state.favorites);
-  const pages = useAppStore((state) => state.pages);
-  return <PageList pages={pages.filter((page) => favorites.includes(page.id))} empty="Star pages you want close at hand." />;
+  // Only the starred pages: PageList shows their edit times, so they still
+  // follow saves, but saves to other pages don't re-render the list.
+  const pages = useAppStore(useShallow((state) => state.pages.filter((page) => favorites.includes(page.id))));
+  return <PageList pages={pages} empty="Star pages you want close at hand." />;
 }
 
 function RecentList() {
