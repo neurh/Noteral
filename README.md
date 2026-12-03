@@ -42,13 +42,25 @@ npm install -g noteral-app
 noteral
 ```
 
+**Homebrew** (macOS)
+
+```sh
+brew tap neurh/Noteral https://github.com/neurh/Noteral
+brew install --cask noteral
+```
+
+The URL is required because this is not a `homebrew-*` repo; the cask lives in
+[`Casks/noteral.rb`](Casks/noteral.rb) and is bumped by the release workflow.
+Update with `brew upgrade --cask noteral`.
+
 The installers pick the right build for your system and check its checksum. You can also
 download a file yourself from [Releases](https://github.com/neurh/Noteral/releases): a
 setup `.exe` for Windows, a `.zip` for macOS, and `.deb`, `.rpm` or `.tar.gz` for Linux.
 
 - **Linux** needs GTK 3 and WebKitGTK 4.1; the script installs them if they are missing.
-- **macOS**: the app is not notarized yet. The script clears the download quarantine;
-  if you download the `.zip` yourself, right-click Noteral.app and choose Open the first time.
+- **macOS**: the app is not notarized yet. The script and the Homebrew cask clear the
+  download quarantine; if you download the `.zip` yourself, right-click Noteral.app and
+  choose Open the first time.
 - **Uninstall**: run the same command with `--uninstall` (`| sh -s -- --uninstall`), or on
   Windows remove Noteral in Settings > Apps. Your notes are kept.
 

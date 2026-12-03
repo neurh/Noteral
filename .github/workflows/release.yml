@@ -230,6 +230,40 @@ jobs:
           EOF
           gh release create "${GITHUB_REF_NAME}" artifacts/* --title "Noteral ${VERSION}" --notes-file notes.md --verify-tag
 
+  # Bumps Casks/noteral.rb with the version and checksum of the release that
+  # was just published, so `brew upgrade --cask noteral` sees it. Uses the
+  # built-in GITHUB_TOKEN, so it needs Settings → Actions → General → Workflow
+  # permissions set to "Read and write" on this repo. No separate tap repo.
+  homebrew:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Bump the cask
+        run: |
+          set -eu
+          gh release download "v${VERSION}" --pattern SHA256SUMS.txt --dir .
+          sha="$(awk '$2 == "noteral-macos-universal.zip" { print $1 }' SHA256SUMS.txt)"
+          test -n "$sha" || { echo "::error::noteral-macos-universal.zip missing from SHA256SUMS.txt"; exit 1; }
+          sed -i -e "s|^  version \".*\"|  version \"${VERSION}\"|" \
+                 -e "s|^  sha256 \".*\"|  sha256 \"${sha}\"|" \
+                 Casks/noteral.rb
+          if git diff --quiet -- Casks/noteral.rb; then
+            echo "Cask already at ${VERSION}."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -am "Casks: noteral ${VERSION}"
+          git push origin HEAD:main
+
   test-install:
     needs: release
     strategy:
