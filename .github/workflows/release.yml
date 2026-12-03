@@ -264,6 +264,31 @@ jobs:
               commit -am "Casks: noteral ${VERSION}"
           git push origin HEAD:main
 
+  winget:
+    needs: [version, release]
+    runs-on: ubuntu-latest
+    # Needs a PAT with the public_repo scope in the WINGET_TOKEN secret; the job is
+    # skipped until that secret exists.
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Populate the winget manifest
+        if: env.WINGET_TOKEN != ''
+        run: |
+          set -eu
+          asset=$(curl -fsSL https://api.github.com/repos/russellbanks/Komac/releases/latest \
+            | grep -o 'https://[^"]*komac-[0-9.]*-x86_64-unknown-linux-gnu.tar.gz' | head -1)
+          test -n "$asset" || { echo "::error::no komac Linux asset found"; exit 1; }
+          curl -fsSL -o komac.tgz "$asset"
+          tar xzf komac.tgz
+          ./komac update Noteral.Noteral \
+            -v "${VERSION}" \
+            -u "https://github.com/neurh/Noteral/releases/download/v${VERSION}/noteral-windows-amd64-setup.exe" \
+               "https://github.com/neurh/Noteral/releases/download/v${VERSION}/noteral-windows-arm64-setup.exe" \
+            --release-notes-url "https://github.com/neurh/Noteral/releases/tag/v${VERSION}" \
+            -t "${WINGET_TOKEN}" --submit
+
   test-install:
     needs: release
     strategy:
