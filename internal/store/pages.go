@@ -26,7 +26,7 @@ func metaDest(p *PageMeta) []any {
 }
 
 func validKind(kind string) bool {
-	return kind == KindPage || kind == KindFolder || kind == KindDatabase || kind == KindCustom
+	return kind == KindPage || kind == KindFolder || kind == KindDatabase || kind == KindCustom || kind == KindCanvas
 }
 
 // PageMetaByID returns a single page's metadata.
@@ -403,6 +403,9 @@ func (s *Store) CreateItem(workspaceID, parentID, kind, title, data string) (Pag
 	var maxPos float64
 	_ = ws.DB.QueryRow(`SELECT COALESCE(MAX(position),0) FROM pages WHERE parent_id=? AND deleted_at IS NULL`, parentID).Scan(&maxPos)
 	doc := emptyDocument()
+	if kind == KindCanvas {
+		doc = blocknote.EmptyCanvas()
+	}
 	_, err = ws.DB.Exec(`INSERT INTO pages(id,parent_id,title,icon,cover,position,doc_json,text_content,revision,created_at,updated_at,kind,data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id, parentID, title, "", "", maxPos+1024, doc, "", 1, now, now, kind, data)
 	if err != nil {
@@ -470,6 +473,9 @@ func (s *Store) CreateItems(workspaceID, parentID, kind string, items []NewItem)
 	defer stmt.Close()
 	now := nowString()
 	doc := emptyDocument()
+	if kind == KindCanvas {
+		doc = blocknote.EmptyCanvas()
+	}
 	out := make([]PageMeta, 0, len(items))
 	for i, item := range items {
 		title := item.Title

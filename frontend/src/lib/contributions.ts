@@ -213,6 +213,30 @@ export interface NodeTypeDef {
   layout?: "full" | "page";
 }
 
+/** Card size limits on a canvas, in canvas units. */
+export const CARD_SIZE = { minWidth: 80, maxWidth: 2000, minHeight: 60, maxHeight: 2000, width: 320, height: 220 } as const;
+
+/**
+ * A kind of card a plugin or layer adds to canvases. The card is an HTML view (surface
+ * "card") that fills the card's box; the canvas saves its size, position and `data`.
+ */
+export interface CardTypeDef {
+  type: string;
+  title: string;
+  description?: string;
+  icon?: string;
+  /** The card view. */
+  html: string;
+  defaultData?: unknown;
+  /** Default size in canvas units (width 80..2000, default 320; height 60..2000, default 220). */
+  width?: number;
+  height?: number;
+  /** Whether the user can resize the card (default true). */
+  resizable?: boolean;
+  /** Keep the width/height ratio when resizing. */
+  keepRatio?: boolean;
+}
+
 /**
  * App menus a plugin or layer can add items to: page (page actions ⋯), tree (page tree row),
  * block (block handle), tab (pane tab options ⌄), tabItem (right-click a tab), status
@@ -267,6 +291,8 @@ export interface ContributionSet {
   railItems: RailItemDef[];
   blockTypes: BlockTypeDef[];
   nodeTypes: NodeTypeDef[];
+  /** Canvas card types. */
+  cardTypes: CardTypeDef[];
   menuItems: MenuItemDef[];
   /** Options a plugin lets the user edit (plugins only). */
   settings: SettingFieldDef[];
@@ -292,6 +318,7 @@ export type StatusWidgetContribution = StatusWidgetDef & Owned;
 export type RailItemContribution = RailItemDef & Owned;
 export type BlockTypeContribution = BlockTypeDef & Owned;
 export type NodeTypeContribution = NodeTypeDef & Owned;
+export type CardTypeContribution = CardTypeDef & Owned;
 export type MenuItemContribution = MenuItemDef & Owned;
 export type OverlayContribution = OverlayDef & Owned;
 export type PropertyTypeContribution = PropertyTypeDef & Owned;
@@ -302,11 +329,13 @@ export interface ContributionSnapshot {
   railItems: RailItemContribution[];
   blockTypes: BlockTypeContribution[];
   nodeTypes: NodeTypeContribution[];
+  cardTypes: CardTypeContribution[];
   menuItems: MenuItemContribution[];
   overlays: OverlayContribution[];
   propertyTypes: PropertyTypeContribution[];
   blockTypeMap: ReadonlyMap<string, BlockTypeContribution>;
   nodeTypeMap: ReadonlyMap<string, NodeTypeContribution>;
+  cardTypeMap: ReadonlyMap<string, CardTypeContribution>;
   propertyTypeMap: ReadonlyMap<string, PropertyTypeContribution>;
 }
 
@@ -316,6 +345,7 @@ export const LIMITS = {
   railItems: 6,
   blockTypes: 40,
   nodeTypes: 20,
+  cardTypes: 20,
   menuItems: 24,
   settings: 40,
   overlays: 12,
@@ -328,7 +358,7 @@ export const TYPE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const LOCAL_ID = /^[a-zA-Z0-9][\w.-]{0,63}$/;
 
 export function emptySet(): ContributionSet {
-  return { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [] };
+  return { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], cardTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [] };
 }
 
 // ── normalization (stored data and SDK input both go through here) ──────────
@@ -589,6 +619,30 @@ export function normalizeNodeType(value: unknown): NodeTypeDef | undefined {
   return def;
 }
 
+function clampSize(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, Math.round(value))) : undefined;
+}
+
+export function normalizeCardType(value: unknown): CardTypeDef | undefined {
+  if (!isObject(value)) return undefined;
+  const type = str(value.type, 64);
+  const html = str(value.html, LIMITS.html);
+  if (!TYPE_ID.test(type) || !html.trim()) return undefined;
+  const def: CardTypeDef = { type, title: optStr(value.title, 60) ?? type, html };
+  const description = optStr(value.description, 200);
+  if (description) def.description = description;
+  const icon = optStr(value.icon, 32);
+  if (icon) def.icon = icon;
+  if (value.defaultData !== undefined) def.defaultData = jsonClone(value.defaultData);
+  const width = clampSize(value.width, CARD_SIZE.minWidth, CARD_SIZE.maxWidth);
+  if (width !== undefined) def.width = width;
+  const height = clampSize(value.height, CARD_SIZE.minHeight, CARD_SIZE.maxHeight);
+  if (height !== undefined) def.height = height;
+  if (value.resizable === false) def.resizable = false;
+  if (value.keepRatio === true) def.keepRatio = true;
+  return def;
+}
+
 const SETTING_KEY = /^[a-zA-Z][\w.-]{0,63}$/;
 
 function strList(value: unknown, max: number, re: RegExp): string[] | undefined {
@@ -692,6 +746,7 @@ export function normalizeSet(value: unknown): ContributionSet {
     railItems: uniqueBy(list(v.railItems, normalizeRailItem), (t) => t.id, LIMITS.railItems),
     blockTypes: uniqueBy(list(v.blockTypes, normalizeBlockType), (t) => t.type, LIMITS.blockTypes),
     nodeTypes: uniqueBy(list(v.nodeTypes, normalizeNodeType), (t) => t.type, LIMITS.nodeTypes),
+    cardTypes: uniqueBy(list(v.cardTypes, normalizeCardType), (t) => t.type, LIMITS.cardTypes),
     menuItems: uniqueBy(list(v.menuItems, normalizeMenuItem), (t) => t.id, LIMITS.menuItems),
     settings: uniqueBy(list(v.settings, normalizeSettingField), (t) => t.key, LIMITS.settings),
     overlays: uniqueBy(list(v.overlays, normalizeOverlay), (t) => t.id, LIMITS.overlays),
@@ -731,6 +786,7 @@ function build(): ContributionSnapshot {
   const railItems: RailItemContribution[] = [];
   const blockTypeMap = new Map<string, BlockTypeContribution>();
   const nodeTypeMap = new Map<string, NodeTypeContribution>();
+  const cardTypeMap = new Map<string, CardTypeContribution>();
   const menuItems: MenuItemContribution[] = [];
   const overlays: OverlayContribution[] = [];
   const propertyTypeMap = new Map<string, PropertyTypeContribution>();
@@ -743,6 +799,7 @@ function build(): ContributionSnapshot {
     for (const block of source.blockTypes) if (!blockTypeMap.has(block.type)) blockTypeMap.set(block.type, { ...block, ...owned, key: `${key}:${block.type}` });
     for (const item of source.menuItems ?? []) menuItems.push({ ...item, ...owned, key: `${key}:${item.id}` });
     for (const node of source.nodeTypes) if (!nodeTypeMap.has(node.type)) nodeTypeMap.set(node.type, { ...node, ...owned, key: `${key}:${node.type}` });
+    for (const card of source.cardTypes ?? []) if (!cardTypeMap.has(card.type)) cardTypeMap.set(card.type, { ...card, ...owned, key: `${key}:${card.type}` });
     for (const overlay of source.overlays ?? []) overlays.push({ ...overlay, ...owned, key: `${key}:${overlay.id}` });
     for (const def of source.propertyTypes ?? []) if (!propertyTypeMap.has(def.type)) propertyTypeMap.set(def.type, { ...def, ...owned, key: `${key}:${def.type}` });
   }
@@ -754,11 +811,13 @@ function build(): ContributionSnapshot {
     railItems,
     blockTypes: [...blockTypeMap.values()],
     nodeTypes: [...nodeTypeMap.values()],
+    cardTypes: [...cardTypeMap.values()],
     menuItems,
     overlays,
     propertyTypes: [...propertyTypeMap.values()],
     blockTypeMap,
     nodeTypeMap,
+    cardTypeMap,
     propertyTypeMap,
   };
 }

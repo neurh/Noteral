@@ -1,0 +1,584 @@
+import { ExternalLink, FileText, ImageOff, Link2, Lock, Play, Square } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Favicon } from "../../browser/WebTabIcon";
+import { openMarkdownLink } from "../../lib/links";
+import { playerFrameUrl, playerHostBase } from "../../lib/playerHost";
+import { Markdown } from "../../lib/markdownView";
+import { openPageOrExplain } from "../../lib/mentions";
+import { previewMarkdown, readPageDoc } from "../../lib/pagePreview";
+import { useAppStore } from "../../store";
+import { KindIcon } from "../KindIcon";
+import { PageIcon } from "../PageIcon";
+import { DatabaseCard, FolderCard, PageBlocks } from "./CanvasPageContent";
+import { CustomCardBody } from "./CustomCardBody";
+import { canvasToMarkdown, embedOf, hostOf, parseCanvas, strokePath, toneClass, toneVars, type CanvasNode, type Side } from "./canvasModel";
+
+function titleOf(pageId: string): string {
+  return useAppStore.getState().pages.find((page) => page.id === pageId)?.title ?? "";
+}
+
+/** The newest saved or live body of another page. */
+function pageBody(workspaceId: string, pageId: string, updatedAt: string): Promise<string> {
+  const loaded = useAppStore.getState().documents[pageId]?.docJson;
+  if (loaded != null) return Promise.resolve(loaded);
+  return readPageDoc(workspaceId, pageId, updatedAt);
+}
+
+function previewOf(docJson: string): string {
+  if (docJson.trimStart().startsWith("{")) {
+    const doc = parseCanvas(docJson);
+    if (doc.nodes.length) return canvasToMarkdown(doc, titleOf);
+  }
+  return previewMarkdown(docJson, titleOf);
+}
+
+const SIDES: Side[] = ["top", "right", "bottom", "left"];
+
+export interface NodeViewProps {
+  node: CanvasNode;
+  selected: boolean;
+  editing: boolean;
+  highlighted: boolean;
+  /** A connection is being dragged over this node. */
+  target: boolean;
+  /** Shows the connection dots and resize handles. */
+  handles: boolean;
+  onTextChange: (id: string, text: string, grow: number | null) => void;
+  onEndEdit: (id: string, cancel: boolean) => void;
+  onLabelChange?: (id: string, label: string) => void;
+  /** Saves a change a card makes to itself (a database card's view, a plugin card's data). */
+  onPatch?: (id: string, patch: Partial<CanvasNode>) => void;
+  /** The canvas page these cards belong to. */
+  canvasId?: string;
+}
+
+/** Text, note and shape cards keep a size step: small, normal, large, huge. */
+const SIZE_CLASS = ["", "is-small", "", "is-large", "is-huge"];
+
+export const NodeView = memo(function NodeView({ node, selected, editing, highlighted, target, handles, onTextChange, onEndEdit, onPatch, canvasId }: NodeViewProps) {
+  const style: CSSProperties = {
+    transform: `translate(${node.x}px, ${node.y}px)`,
+    width: node.width,
+    height: node.height,
+  };
+  const tone = node.color ? ` ${toneClass(node.color)}` : "";
+  Object.assign(style, toneVars(node.color));
+  const classes = [
+    "canvas-node",
+    `type-${node.type}`,
+    node.type === "shape" ? `shape-${node.shape ?? "rounded"}` : "",
+    node.color ? "has-color" : "",
+    selected ? "is-selected" : "",
+    editing ? "is-editing" : "",
+    highlighted ? "is-found" : "",
+    target ? "is-target" : "",
+    node.locked ? "is-locked" : "",
+    node.align ? `align-${node.align}` : "",
+    node.font ? `font-${node.font}` : "",
+    node.border ? `border-${node.border}` : "",
+    node.fill ? `fill-${node.fill}` : "",
+    SIZE_CLASS[node.size ?? 2],
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return (
+    <div className={classes + tone} style={style} data-node-id={node.id}>
+      <NodeBody node={node} editing={editing} selected={selected} onTextChange={onTextChange} onEndEdit={onEndEdit} onPatch={onPatch} canvasId={canvasId} />
+      {node.locked && selected ? (
+        <span className="canvas-node-lock" aria-label="Locked">
+          <Lock size={11} />
+        </span>
+      ) : null}
+      {handles && node.type !== "draw" && !node.locked
+        ? SIDES.map((side) => <span key={side} className={`canvas-connector side-${side}`} data-connector={side} title="Drag to connect" data-tip="off" />)
+        : null}
+    </div>
+  );
+});
+
+function NodeBody({ node, editing, selected, onTextChange, onEndEdit, onPatch, canvasId }: Pick<NodeViewProps, "node" | "editing" | "selected" | "onTextChange" | "onEndEdit" | "onPatch" | "canvasId">) {
+  switch (node.type) {
+    case "text":
+    case "note":
+      return <TextBody node={node} editing={editing} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
+    case "shape":
+      return (
+        <>
+          <ShapeOutline node={node} />
+          <TextBody node={node} editing={editing} onTextChange={onTextChange} onEndEdit={onEndEdit} />
+        </>
+      );
+    case "page":
+      return <PageBody node={node} onPatch={onPatch} />;
+    case "image":
+      return <ImageBody node={node} />;
+    case "link":
+      return <LinkBody node={node} />;
+    case "embed":
+      return <EmbedBody node={node} selected={selected} />;
+    case "group":
+      return <GroupBody node={node} editing={editing} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
+    case "draw":
+      return <DrawBody node={node} />;
+    case "custom":
+      return <CustomCardBody node={node} canvasId={canvasId ?? ""} selected={selected} onPatch={onPatch} />;
+  }
+}
+
+function ShapeOutline({ node }: { node: CanvasNode }) {
+  const w = node.width;
+  const h = node.height;
+  const shape = node.shape ?? "rounded";
+  let d: string;
+  if (shape === "ellipse") d = `M${w / 2},1 A${w / 2 - 1},${h / 2 - 1} 0 1 1 ${w / 2 - 0.01},1 Z`;
+  else if (shape === "diamond") d = `M${w / 2},1 L${w - 1},${h / 2} L${w / 2},${h - 1} L1,${h / 2} Z`;
+  else {
+    const r = shape === "rect" ? 2 : Math.min(18, w / 4, h / 4);
+    d = `M${r + 1},1 H${w - r - 1} Q${w - 1},1 ${w - 1},${r + 1} V${h - r - 1} Q${w - 1},${h - 1} ${w - r - 1},${h - 1} H${r + 1} Q1,${h - 1} 1,${h - r - 1} V${r + 1} Q1,1 ${r + 1},1 Z`;
+  }
+  return (
+    <svg className="canvas-shape-outline" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+function TextBody({ node, editing, onTextChange, onEndEdit }: Pick<NodeViewProps, "node" | "editing" | "onTextChange" | "onEndEdit">) {
+  const text = node.text ?? "";
+  if (editing) return <CardEditor node={node} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
+  if (!text.trim()) {
+    return (
+      <div className="canvas-card-body canvas-scroll">
+        <span className="canvas-card-placeholder">{node.type === "note" ? "Sticky note" : node.type === "shape" ? "" : "Empty card"}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="canvas-card-body canvas-scroll">
+      <Markdown source={text} className="canvas-md" onLink={openMarkdownLink} images />
+    </div>
+  );
+}
+
+/** The textarea a card is written in. It grows the card when the text outgrows it. */
+function CardEditor({ node, onTextChange, onEndEdit }: Pick<NodeViewProps, "node" | "onTextChange" | "onEndEdit">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  }, []);
+  function grow(el: HTMLTextAreaElement): number | null {
+    // The textarea sits in world units, so its scroll height is too.
+    const chrome = node.type === "shape" ? 24 : 26;
+    const needed = el.scrollHeight + chrome;
+    return needed > node.height + 1 && node.type !== "shape" ? Math.ceil(needed) : null;
+  }
+  return (
+    <div className="canvas-card-body is-editing">
+      <textarea
+        ref={ref}
+        className="canvas-card-input"
+        value={node.text ?? ""}
+        spellCheck
+        placeholder={node.type === "note" ? "Write a note…" : "Write in Markdown…"}
+        aria-label="Card text"
+        onChange={(event) => onTextChange(node.id, event.target.value, grow(event.target))}
+        onBlur={() => onEndEdit(node.id, false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key === "Enter")) {
+            event.preventDefault();
+            event.stopPropagation();
+            onEndEdit(node.id, false);
+            return;
+          }
+          if (event.key === "Tab") {
+            // Indent and outdent lists instead of leaving the card.
+            event.preventDefault();
+            const el = event.currentTarget;
+            const { selectionStart, selectionEnd, value } = el;
+            const lineStart = value.lastIndexOf("\n", selectionStart - 1) + 1;
+            if (event.shiftKey) {
+              if (value.startsWith("  ", lineStart)) {
+                const next = value.slice(0, lineStart) + value.slice(lineStart + 2);
+                onTextChange(node.id, next, null);
+                requestAnimationFrame(() => el.setSelectionRange(Math.max(lineStart, selectionStart - 2), Math.max(lineStart, selectionEnd - 2)));
+              }
+            } else {
+              const next = value.slice(0, lineStart) + "  " + value.slice(lineStart);
+              onTextChange(node.id, next, null);
+              requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionEnd + 2));
+            }
+            return;
+          }
+          if (event.key === "Enter" && !event.shiftKey) {
+            // Continue a list on the next line.
+            const el = event.currentTarget;
+            const { selectionStart, value } = el;
+            const lineStart = value.lastIndexOf("\n", selectionStart - 1) + 1;
+            const line = value.slice(lineStart, selectionStart);
+            const match = line.match(/^(\s*)([-*+]\s\[[ xX]\]\s|[-*+]\s|(\d+)\.\s)/);
+            if (match) {
+              event.preventDefault();
+              if (line.trim() === match[2].trim()) {
+                // An empty item ends the list.
+                const next = value.slice(0, lineStart) + value.slice(selectionStart);
+                onTextChange(node.id, next, null);
+                requestAnimationFrame(() => el.setSelectionRange(lineStart, lineStart));
+                return;
+              }
+              const bullet = match[3] ? `${Number(match[3]) + 1}. ` : match[2].replace(/\[[xX]\]/, "[ ]");
+              const insert = `\n${match[1]}${bullet}`;
+              const next = value.slice(0, selectionStart) + insert + value.slice(el.selectionEnd);
+              onTextChange(node.id, next, grow(el));
+              requestAnimationFrame(() => el.setSelectionRange(selectionStart + insert.length, selectionStart + insert.length));
+            }
+          }
+        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        onWheel={(event) => event.stopPropagation()}
+      />
+    </div>
+  );
+}
+
+function GroupBody({ node, editing, onTextChange, onEndEdit }: Pick<NodeViewProps, "node" | "editing" | "onTextChange" | "onEndEdit">) {
+  const [draft, setDraft] = useState(node.label ?? "");
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) {
+      setDraft(node.label ?? "");
+      requestAnimationFrame(() => ref.current?.select());
+    }
+  }, [editing, node.label]);
+  return (
+    <>
+      <div className="canvas-group-label" data-group-label>
+        {editing ? (
+          <input
+            ref={ref}
+            className="canvas-group-input"
+            value={draft}
+            aria-label="Group name"
+            placeholder="Group name"
+            size={Math.max(6, draft.length + 1)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              onTextChange(node.id, event.target.value, null);
+            }}
+            onBlur={() => onEndEdit(node.id, false)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                onEndEdit(node.id, false);
+              }
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+          />
+        ) : (
+          <span>{node.label?.trim() || "Untitled group"}</span>
+        )}
+      </div>
+    </>
+  );
+}
+
+function PageBody({ node, onPatch }: { node: CanvasNode; onPatch?: NodeViewProps["onPatch"] }) {
+  const pageId = node.pageId ?? "";
+  const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
+  const page = useAppStore((state) => state.pages.find((item) => item.id === pageId));
+  const [docJson, setDocJson] = useState<string | null>(null);
+  const gone = !page || !!page.deletedAt;
+  const kind = page?.kind ?? "page";
+  const reads = !gone && kind !== "folder" && kind !== "database";
+  const updatedAt = page?.updatedAt ?? "";
+  useEffect(() => {
+    if (!reads || !workspaceId) return;
+    let cancelled = false;
+    pageBody(workspaceId, pageId, updatedAt)
+      .then((json) => {
+        if (!cancelled) setDocJson(json);
+      })
+      .catch(() => {
+        if (!cancelled) setDocJson("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reads, workspaceId, pageId, updatedAt]);
+  const isCanvas = kind === "canvas";
+  const canvasPreview = useMemo(() => (isCanvas && docJson ? previewOf(docJson) : ""), [docJson, isCanvas]);
+  const subtitle = gone ? "" : kind === "database" ? "Collection" : kind === "folder" ? "Folder" : isCanvas ? "Canvas" : "";
+  return (
+    <div className={`canvas-page-card kind-${kind}${gone ? " is-missing" : ""}`}>
+      <div className="canvas-page-head">
+        <span className="canvas-page-icon">
+          {page ? <PageIcon value={page.icon} size={16} fallback={<KindIcon page={page} size={16} />} /> : <FileText size={16} />}
+        </span>
+        <span className="canvas-page-title">{gone ? "Missing page" : page.title.trim() || "Untitled"}</span>
+        {subtitle ? <span className="canvas-page-kind">{subtitle}</span> : null}
+        {!gone ? (
+          <button
+            type="button"
+            className="canvas-icon-button canvas-page-open"
+            title="Open page"
+            aria-label="Open page"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => openPageOrExplain(pageId)}
+          >
+            <ExternalLink size={13} />
+          </button>
+        ) : null}
+      </div>
+      {gone ? (
+        <div className="canvas-page-preview">
+          <p className="canvas-muted">This page was deleted or moved to the trash.</p>
+        </div>
+      ) : kind === "database" ? (
+        <div className="canvas-page-db canvas-scroll">
+          <DatabaseCard
+            databaseId={pageId}
+            viewId={node.viewId}
+            layout={node.layout}
+            onPick={(patch) => onPatch?.(node.id, { ...("viewId" in patch ? { viewId: patch.viewId } : {}), ...("layout" in patch ? { layout: patch.layout } : {}) })}
+          />
+        </div>
+      ) : kind === "folder" ? (
+        <div className="canvas-page-db canvas-scroll">
+          <FolderCard folderId={pageId} />
+        </div>
+      ) : (
+        <div className={`canvas-page-preview canvas-scroll${isCanvas ? "" : " is-blocks"}`}>
+          {docJson === null ? (
+            <div className="canvas-skeleton" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          ) : isCanvas ? (
+            canvasPreview.trim() ? <Markdown source={canvasPreview} className="canvas-md" onLink={openMarkdownLink} /> : <p className="canvas-muted">Empty canvas</p>
+          ) : (
+            <PageBlocks docJson={docJson} pageId={pageId} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ImageBody({ node }: { node: CanvasNode }) {
+  const [failed, setFailed] = useState(false);
+  if (!node.url || failed) {
+    return (
+      <div className="canvas-image is-broken">
+        <ImageOff size={20} />
+        <span>{node.name || "Image unavailable"}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="canvas-image">
+      <img src={node.url} alt={node.name ?? ""} draggable={false} onError={() => setFailed(true)} />
+      {node.name ? <span className="canvas-image-name">{node.name}</span> : null}
+    </div>
+  );
+}
+
+function LinkBody({ node }: { node: CanvasNode }) {
+  const url = node.url ?? "";
+  const host = hostOf(url);
+  return (
+    <div className="canvas-link-card">
+      <div className="canvas-link-head">
+        <span className="canvas-link-favicon">{url ? <Favicon location={url} size={16} /> : <Link2 size={16} />}</span>
+        <span className="canvas-link-host">{host || "Link"}</span>
+        <button
+          type="button"
+          className="canvas-icon-button"
+          title="Open link"
+          aria-label="Open link"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => url && openMarkdownLink(url)}
+        >
+          <ExternalLink size={13} />
+        </button>
+      </div>
+      <div className="canvas-link-title">{node.title?.trim() || host || url}</div>
+      {node.text?.trim() ? <div className="canvas-link-desc">{node.text.trim()}</div> : null}
+      <div className="canvas-link-url">{url}</div>
+    </div>
+  );
+}
+
+const PROVIDER_NAMES: Record<string, string> = { youtube: "YouTube", vimeo: "Vimeo", loom: "Loom", spotify: "Spotify", figma: "Figma" };
+
+/**
+ * A video, track or design file playing inside the card.
+ *
+ * Players with a poster (YouTube) show it until the pointer comes near, then
+ * load the real player, without autoplay, under the poster and reveal it once
+ * it is ready. The first click then lands on the provider's own play button,
+ * so playback starts with sound on every engine. (WebKit refuses to start a
+ * player that was only asked to autoplay after a click outside its frame.) A
+ * click on the poster before the player is ready falls back to autoplay, which
+ * Chromium and WKWebView honour.
+ *
+ * Unselected players sit under a shield so they drag like any other card; a
+ * ready, unstarted player leaves a hole over its play button. Wheel input over
+ * a player pans the canvas until the user clicks into the player; from then
+ * on it goes to the player (its menus scroll) until the pointer leaves it.
+ */
+function EmbedBody({ node, selected }: { node: CanvasNode; selected: boolean }) {
+  const url = node.url ?? "";
+  const info = useMemo(() => embedOf(url), [url]);
+  const hasPoster = !!info?.thumbnail;
+  // poster: our poster only. armed: the player loads under it. playing: the
+  // player is showing (started by the user, or one without a poster).
+  const [stage, setStage] = useState<"poster" | "armed" | "playing">(() => (info && !info.thumbnail ? "playing" : "poster"));
+  const [autoplay, setAutoplay] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    setStage(info && !info.thumbnail ? "playing" : "poster");
+    setAutoplay(false);
+    setLoaded(false);
+    setPosterFailed(false);
+  }, [info]);
+  const arm = () => setStage((current) => (current === "poster" && hasPoster ? "armed" : current));
+  useEffect(() => {
+    if (selected) arm();
+  });
+  // null until we know where players are framed from (see lib/playerHost).
+  const [host, setHost] = useState<string | null>(null);
+  const framed = stage !== "poster";
+  useEffect(() => {
+    if (!framed || host !== null) return;
+    let live = true;
+    void playerHostBase().then((base) => live && setHost(base));
+    return () => {
+      live = false;
+    };
+  }, [host, framed]);
+  // The provider draws its own play button a moment after the frame loads.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!loaded) {
+      setReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setReady(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [loaded]);
+  // A click into the player moves focus into its frame: the user started it,
+  // and wheel input over it now belongs to it.
+  useEffect(() => {
+    if (!framed) return;
+    const frame = () => frameRef.current;
+    const onBlur = () =>
+      window.setTimeout(() => {
+        const el = frame();
+        if (!el || document.activeElement !== el) return;
+        el.dataset.engaged = "true";
+        setStage("playing");
+      }, 0);
+    const onMove = (event: PointerEvent) => {
+      const el = frame();
+      if (!el?.dataset.engaged || event.target === el) return;
+      delete el.dataset.engaged;
+      // Hand focus back so the next click into the player is seen again.
+      if (document.activeElement === el) el.blur();
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("pointermove", onMove, true);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("pointermove", onMove, true);
+    };
+  }, [framed]);
+  if (!info) return <LinkBody node={node} />;
+  const src = autoplay ? `${info.src}${info.src.includes("?") ? "&" : "?"}autoplay=1` : info.src;
+  const title = node.title?.trim() && node.title !== info.label ? node.title.trim() : `${PROVIDER_NAMES[info.provider]} ${info.provider === "spotify" ? "player" : info.provider === "figma" ? "file" : "video"}`;
+  const revealed = framed && host !== null && (ready || !hasPoster || autoplay);
+  const stop = () => {
+    setStage("poster");
+    setAutoplay(false);
+    setLoaded(false);
+  };
+  const playFromPoster = () => {
+    if (revealed) return;
+    // The player is not ready to take the click itself: ask it to autoplay.
+    setAutoplay(true);
+    setLoaded(false);
+    setStage("playing");
+  };
+  return (
+    <div className={`canvas-embed provider-${info.provider}${stage === "playing" ? " is-playing" : ""}`} onPointerEnter={arm}>
+      <div className="canvas-embed-head">
+        <span className="canvas-link-favicon">
+          <Favicon location={url} size={16} />
+        </span>
+        <span className="canvas-embed-title" title={title}>
+          {title}
+        </span>
+        {stage === "playing" && hasPoster ? (
+          <button type="button" className="canvas-icon-button" title="Stop" aria-label="Stop playing" onPointerDown={(event) => event.stopPropagation()} onClick={stop}>
+            <Square size={12} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="canvas-icon-button"
+          title={`Open in ${PROVIDER_NAMES[info.provider]}`}
+          aria-label={`Open in ${PROVIDER_NAMES[info.provider]}`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => openMarkdownLink(url)}
+        >
+          <ExternalLink size={13} />
+        </button>
+      </div>
+      <div className="canvas-embed-player">
+        {framed && host !== null ? (
+          <iframe
+            key={src}
+            ref={frameRef}
+            src={playerFrameUrl(src, title, host)}
+            title={title}
+            allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={() => setLoaded(true)}
+          />
+        ) : null}
+        {hasPoster && !revealed ? (
+          <div className="canvas-embed-poster" aria-busy={framed || undefined}>
+            {!posterFailed ? <img src={info.thumbnail} alt="" draggable={false} onError={() => setPosterFailed(true)} /> : null}
+            <button
+              type="button"
+              className="canvas-embed-play"
+              aria-label={`Play ${title}`}
+              title="Play"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={playFromPoster}
+            >
+              <Play size={22} fill="currentColor" />
+            </button>
+          </div>
+        ) : null}
+        {/* Unselected players are dragged, not clicked; a ready one keeps its play button clickable. */}
+        {revealed && !selected ? <div className={`canvas-embed-shield${stage === "armed" ? " has-hole" : ""}`} aria-hidden="true" /> : null}
+      </div>
+    </div>
+  );
+}
+
+function DrawBody({ node }: { node: CanvasNode }) {
+  return (
+    <svg className="canvas-draw" width={node.width} height={node.height} viewBox={`0 0 ${node.width} ${node.height}`} aria-hidden="true">
+      <path d={strokePath(node.points ?? [])} strokeWidth={node.stroke ?? 3} />
+    </svg>
+  );
+}

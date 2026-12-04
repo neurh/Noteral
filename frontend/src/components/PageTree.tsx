@@ -426,7 +426,7 @@ export function PageTree() {
         isOpen && kids.length ? <FolderOpen size={14} /> : <Folder size={14} />
       ) : kind === "database" ? (
         <Table2 size={14} />
-      ) : kind === "custom" ? (
+      ) : kind === "custom" || kind === "canvas" ? (
         <KindIcon page={page} />
       ) : (
         <FileText size={14} />

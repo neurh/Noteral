@@ -1,12 +1,12 @@
 /**
  * HTML views: sandboxed iframes that render contributed UI (sidebar tabs, status widgets,
- * custom blocks, custom nodes, Home HTML widgets).
+ * custom blocks, custom nodes, canvas cards, Home HTML widgets).
  *
  * A view gets `window.noteral` inside the frame:
  *   noteral.props                    // { data, ...context } — what the host passed in
  *   noteral.app.<ns>.<method>(params) // the App API, with the owner's permissions
  *   noteral.call(method, params)
- *   noteral.setData(data)            // persist the view's data (blocks, nodes, Home widgets)
+ *   noteral.setData(data)            // persist the view's data (blocks, nodes, cards, Home widgets)
  *   noteral.onProps(fn) / onTheme(fn) / onMessage(fn)
  *   noteral.on(event, fn)            // app events, e.g. "document:changed"
  *   noteral.post(name, payload)      // message the owning plugin ("view:message" event)
@@ -62,6 +62,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .n-item{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:4px 8px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}.n-item:hover{background:var(--bg-hover)}
 html[data-surface=database] body{padding:10px 2px}
 html[data-surface=modal] body{padding:4px 2px}html[data-surface=popover] body{padding:10px}
+html[data-surface=card],html[data-surface=card] body{height:100%;margin:0;padding:0;overflow:hidden}
 table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--border);padding:5px 6px;text-align:left}th{color:var(--text-muted);font-weight:600;font-size:12px}
 ::selection{background:var(--selection)}
 }
@@ -135,7 +136,8 @@ export function currentTheme(): "light" | "dark" {
 }
 
 /** Where a view is mounted. Views read it as `noteral.surface` and `html[data-surface]`. */
-export type ViewSurface = "page" | "block" | "sidebar" | "status" | "home" | "panel" | "database" | "modal" | "popover" | "overlay";
+/** "card" is a canvas card: the view fills the card's box (the canvas sets its size) and never resizes it. */
+export type ViewSurface = "page" | "block" | "sidebar" | "status" | "home" | "panel" | "database" | "modal" | "popover" | "overlay" | "card";
 
 export interface ViewDocOptions {
   html: string;

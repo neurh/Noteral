@@ -128,6 +128,10 @@ func isBlankBody(b pageBody) bool {
 	if doc == "" || doc == "[]" || doc == emptyDocument() {
 		return true
 	}
+	if blocknote.IsCanvasDocument(doc) {
+		// Shapes and drawings carry no text: any node is content.
+		return !strings.Contains(doc, `"x":`)
+	}
 	// Images, files and embeds carry a url even with no text.
 	return !strings.Contains(doc, `"url"`)
 }

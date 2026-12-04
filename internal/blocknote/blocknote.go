@@ -36,6 +36,9 @@ func Parse(raw string) ([]any, error) {
 	case []any:
 		return v, nil
 	case map[string]any:
+		if blocks, ok := canvasBlocks(v); ok {
+			return blocks, nil
+		}
 		for _, key := range []string{"blocks", "document", "content"} {
 			if arr, ok := v[key].([]any); ok {
 				return arr, nil
@@ -218,6 +221,10 @@ func Analyze(raw string) (Analysis, error) {
 
 	out.Text = strings.TrimSpace(text.String())
 	out.WordCount = CountWords(out.Text)
+	if cards, ok := canvasCardCount(raw); ok {
+		// A canvas counts its cards, not the blocks it is read as.
+		out.BlockCount = cards
+	}
 	out.Backlinks = sortedSet(links)
 	out.Assets = sortedSet(assets)
 	return out, nil

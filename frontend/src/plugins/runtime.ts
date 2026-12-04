@@ -101,7 +101,7 @@ export interface TrialResult {
   /** Errors and console output from the plugin while it ran. */
   logs: { level: string; message: string }[];
   commands: string[];
-  contributions: { sidebarTabs: string[]; statusWidgets: string[]; railItems: string[]; blockTypes: string[]; nodeTypes: string[]; menuItems: string[]; settings: string[]; overlays: string[]; propertyTypes: string[]; panels: string[]; statusItems: string[] };
+  contributions: { sidebarTabs: string[]; statusWidgets: string[]; railItems: string[]; blockTypes: string[]; nodeTypes: string[]; cardTypes: string[]; menuItems: string[]; settings: string[]; overlays: string[]; propertyTypes: string[]; panels: string[]; statusItems: string[] };
   /** App API calls the plugin made while loading. */
   calls: string[];
   /** Write calls that were not run during the test. */
@@ -390,7 +390,7 @@ class PluginRuntimeManager {
     } catch (error) {
       return {
         ok: false, status: "failed", error: errorMessage(error), logs: [], commands: [], calls: [], skipped: [],
-        contributions: { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [], panels: [], statusItems: [] },
+        contributions: { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], cardTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [], panels: [], statusItems: [] },
       };
     }
     if (!frame) throw new ApiError("Could not start the test frame.", "failed");
@@ -411,6 +411,7 @@ class PluginRuntimeManager {
         railItems: (frame.contrib.railItems ?? []).map((item) => item.id),
         blockTypes: frame.contrib.blockTypes.map((block) => block.type),
         nodeTypes: frame.contrib.nodeTypes.map((node) => node.type),
+        cardTypes: (frame.contrib.cardTypes ?? []).map((card) => card.type),
         menuItems: frame.contrib.menuItems.map((item) => `${item.menu}:${item.id}`),
         settings: frame.contrib.settings.map((field) => field.key),
         overlays: (frame.contrib.overlays ?? []).map((overlay) => overlay.id),

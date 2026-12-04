@@ -33,6 +33,7 @@ export function layerSummary(layer: Layer): string[] {
     count(layer.railItems?.length ?? 0, "rail button"),
     count(layer.blockTypes.length, "block type"),
     count(layer.nodeTypes.length, "page type"),
+    count(layer.cardTypes?.length ?? 0, "card type"),
     count(layer.menuItems.length, "menu item"),
   ].filter(Boolean);
 }
@@ -55,6 +56,7 @@ function LayerDetails({ layer }: { layer: Layer }) {
     ...(layer.railItems ?? []).map((item) => ({ kind: "Rail button", id: item.id, title: item.title })),
     ...layer.blockTypes.map((item) => ({ kind: "Block type", id: item.type, title: item.title })),
     ...layer.nodeTypes.map((item) => ({ kind: "Page type", id: item.type, title: item.title })),
+    ...(layer.cardTypes ?? []).map((item) => ({ kind: "Card type", id: item.type, title: item.title })),
     ...layer.menuItems.map((item) => ({ kind: `Menu item (${item.menu})`, id: item.id, title: item.title })),
   ];
   return (

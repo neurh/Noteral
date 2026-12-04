@@ -266,6 +266,7 @@ var allowedPermissions = map[string]bool{
 	"nodes":            true,
 	"home":             true,
 	"menus":            true,
+	"canvas":           true,
 }
 
 // AllowedPermissions returns the sorted permission vocabulary.

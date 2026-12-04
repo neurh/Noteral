@@ -1,6 +1,6 @@
 import { createReactBlockSpec } from "@blocknote/react";
 import { useMemo } from "react";
-import { ArrowUpRight, FileText, Folder, Layers, Plus, Table2 } from "lucide-react";
+import { ArrowUpRight, FileText, Folder, Layers, Plus, Presentation, Table2 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { editorPageId } from "../lib/editorPage";
 import { useAppStore } from "../store";
@@ -9,6 +9,7 @@ import { PageIcon } from "./PageIcon";
 function KindIcon({ kind }: { kind: string }) {
   if (kind === "database") return <Table2 size={15} />;
   if (kind === "folder") return <Folder size={15} />;
+  if (kind === "canvas") return <Presentation size={15} />;
   return <FileText size={15} />;
 }
 

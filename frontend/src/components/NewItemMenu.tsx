@@ -1,4 +1,4 @@
-import { FileText, Folder, LayoutTemplate, Shapes, Table2 } from "lucide-react";
+import { FileText, Folder, LayoutTemplate, Presentation, Shapes, Table2 } from "lucide-react";
 import { useMemo } from "react";
 import { templatePages } from "../lib/templates";
 import { useContributions } from "../lib/contributions";
@@ -19,6 +19,7 @@ const ITEMS: { kind: ItemKind; name: string; hint: string; icon: typeof FileText
   { kind: "page", name: "Page", hint: "A blank page to write in", icon: FileText },
   { kind: "folder", name: "Folder", hint: "Group pages together", icon: Folder },
   { kind: "database", name: "Collection", hint: "Table, board, calendar and more", icon: Table2 },
+  { kind: "canvas", name: "Canvas", hint: "Cards, notes and links on a board", icon: Presentation },
 ];
 
 /** Builds the payload for a new item of the given kind. */

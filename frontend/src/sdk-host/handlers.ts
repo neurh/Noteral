@@ -159,6 +159,7 @@ export function kindOfMeta(meta: PageMeta): PageInfo["kind"] {
   if (meta.kind === "database") return "database";
   if (meta.kind === "folder") return "folder";
   if (meta.kind === "custom") return "custom";
+  if (meta.kind === "canvas") return "canvas";
   if (meta.parentId && isDatabase(findMeta(meta.parentId))) return "row";
   return "page";
 }

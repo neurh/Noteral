@@ -39,7 +39,7 @@ await writeFile(
 
 // Examples: examples/<name>/src/main.ts → examples/<name>/main.js. The ones
 // in CATALOG are also copied into the app's bundled catalog.
-const EXAMPLES = ["reading-time", "meeting-notes", "starter"];
+const EXAMPLES = ["reading-time", "meeting-notes", "tally-card", "starter"];
 // Noteral ships no bundled plugins: the examples live in examples/ and the registry.
 const CATALOG = /** @type {string[]} */ ([]);
 const catalogDir = path.join(root, "internal/plugins/catalog");

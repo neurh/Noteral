@@ -51,10 +51,10 @@ export type LeftTab = string;
 export type RightTab = string;
 
 /** "custom" nodes get their look and behaviour from a node type (plugin or layer). */
-export type ItemKind = "page" | "folder" | "database" | "custom";
+export type ItemKind = "page" | "folder" | "database" | "custom" | "canvas";
 
 export function kindOf(page: { kind?: string } | undefined | null): ItemKind {
-  return page?.kind === "folder" || page?.kind === "database" || page?.kind === "custom" ? page.kind : "page";
+  return page?.kind === "folder" || page?.kind === "database" || page?.kind === "custom" || page?.kind === "canvas" ? page.kind : "page";
 }
 
 // Structured-data writes are serialized per page so a slow early write can

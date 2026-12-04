@@ -15,6 +15,8 @@ import (
 
 	"noteral/internal/assets"
 	"noteral/internal/datadir"
+	"noteral/internal/embedhost"
+	"noteral/internal/gstcodecs"
 	"noteral/internal/plugins"
 	"noteral/internal/service"
 	"noteral/internal/store"
@@ -25,6 +27,11 @@ import (
 var embeddedFrontend embed.FS
 
 func main() {
+	// Before any web view starts: lets WebKitGTK play YouTube's Opus audio on
+	// Linux systems without gstreamer1.0-plugins-bad (no-op elsewhere).
+	if _, err := gstcodecs.Setup(); err != nil {
+		log.Printf("Noteral media codecs: %v", err)
+	}
 	dataDir := parseDataDir(os.Args[1:])
 	info, err := datadir.Resolve(dataDir)
 	if err != nil {
@@ -41,6 +48,13 @@ func main() {
 	pluginManager := plugins.New(st, info)
 	svc := service.New(st, assetManager, pluginManager, info)
 	browserFrame := service.BrowserFrame(svc)
+	// Players (YouTube, Vimeo, …) need an http origin to send a referrer from.
+	players, err := embedhost.Start()
+	if err != nil {
+		log.Printf("Noteral player host is off: %v", err)
+	}
+	defer players.Close()
+	playersJSON := []byte(`{"base":"` + players.Base() + `"}`)
 
 	app := application.New(application.Options{
 		Name:        "Noteral",
@@ -55,6 +69,12 @@ func main() {
 					// Browser pages load at the site's own path (see web.MirrorParam).
 					if web.IsMirroredFrame(r) {
 						browserFrame.ServeHTTP(w, r)
+						return
+					}
+					if r.URL.Path == "/__embed-host" {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("Cache-Control", "no-store")
+						_, _ = w.Write(playersJSON)
 						return
 					}
 					if strings.HasPrefix(r.URL.Path, "/__assets/") {

@@ -19,6 +19,9 @@ const (
 	KindPage     = "page"
 	KindFolder   = "folder"
 	KindDatabase = "database"
+	// KindCanvas is a free-form board of cards, shapes and connections. Its
+	// body is a canvas document (see blocknote.EmptyCanvas), not a block array.
+	KindCanvas = "canvas"
 	// KindCustom is a page of a plugin- or assistant-defined type. Data holds
 	// {"type": "<type id>", "data": <JSON>}; the app renders it with the type's view.
 	KindCustom = "custom"

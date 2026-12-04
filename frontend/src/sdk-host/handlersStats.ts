@@ -116,7 +116,7 @@ export const STATS_HANDLERS: Record<string, Handler> = {
     const state = store();
     const pages = state.pages.filter((page) => !page.deletedAt);
     const byId = new Map(pages.map((page) => [page.id, page] as const));
-    const counts = { page: 0, database: 0, row: 0, folder: 0, custom: 0 };
+    const counts = { page: 0, database: 0, row: 0, folder: 0, custom: 0, canvas: 0 };
     let maxDepth = 0;
     let lastEdited: { pageId: string; title: string; updatedAt: string } | null = null;
     for (const meta of pages) {
@@ -133,6 +133,7 @@ export const STATS_HANDLERS: Record<string, Handler> = {
       rows: counts.row,
       folders: counts.folder,
       custom: counts.custom,
+      canvases: counts.canvas,
       topLevel: pages.filter((page) => !page.parentId).length,
       favorites: state.favorites.length,
       trashed: state.trash.length,

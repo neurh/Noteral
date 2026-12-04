@@ -32,6 +32,12 @@ depends:
   - libgtk-3-0
   - libwebkit2gtk-4.1-0
 
+# Video players in canvas cards: H.264/AAC (Vimeo, Loom) come from libav; the
+# Opus parser YouTube needs is bundled in the app (internal/gstcodecs).
+recommends:
+  - gstreamer1.0-libav
+  - gstreamer1.0-plugins-bad
+
 # Distribution-specific overrides for different package formats
 overrides:
   # RPM packages for Fedora / RHEL / AlmaLinux / Rocky Linux
@@ -39,6 +45,9 @@ overrides:
     depends:
       - gtk3
       - webkit2gtk4.1
+    recommends:
+      - gstreamer1-plugin-libav
+      - gstreamer1-plugins-bad-free
 
   # Arch Linux packages
   archlinux:

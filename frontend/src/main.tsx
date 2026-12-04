@@ -15,6 +15,8 @@ import "./styles/browser.css";
 import "./styles/editor-toolbars.css";
 import "./styles/blocks.css";
 import "./styles/rail.css";
+import "./styles/canvas.css";
+import "./styles/canvas-content.css";
 import "./styles/print.css";
 import App from "./App";
 import { customizations } from "./lib/customizations";

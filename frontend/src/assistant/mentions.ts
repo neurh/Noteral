@@ -46,7 +46,7 @@ function pageMention(pageId: string): Mention | null {
   const kind = kindOf(page);
   const isRow = parent ? kindOf(parent) === "database" : false;
   return {
-    kind: isRow ? "row" : kind === "page" ? "page" : kind,
+    kind: isRow ? "row" : kind === "page" || kind === "canvas" ? "page" : kind,
     id: page.id,
     label: page.title || "Untitled",
     ...(isRow && parent ? { pageId: parent.id } : {}),

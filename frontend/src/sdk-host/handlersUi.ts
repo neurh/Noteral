@@ -877,7 +877,7 @@ const MENU_HANDLERS: Record<string, Handler> = {
 
 // ── blocks and nodes ──────────────────────────────────────────────────────
 
-function typeClash(kind: "blockTypes" | "nodeTypes", type: string, owner: ContributionOwner) {
+function typeClash(kind: "blockTypes" | "nodeTypes" | "cardTypes", type: string, owner: ContributionOwner) {
   const other = contributions.current()[kind].find((item) => item.type === type);
   if (other && (other.owner.kind !== owner.kind || other.owner.id !== owner.id)) {
     throw new Error(`The type "${type}" is already added by ${other.owner.name}. Pick another type id.`);
@@ -1269,3 +1269,5 @@ export const UI_HANDLERS: Record<string, Handler> = {
 
 /** Exposed for the Created tab and tests. */
 export { lookOf, pluginLayerId };
+/** Shared with handlersCanvas (card types are contributions like node types). */
+export { contributionTarget, editSet, ownerInfo, ownerOf, typeClash };

@@ -1,0 +1,80 @@
+/**
+ * Open canvases register here so code outside the editor (plugin SDK calls,
+ * the assistant) can read and change them through the same history the user's
+ * own edits go through: every change is one undo step and saves like a drag.
+ */
+import type { CanvasDoc, CanvasNode } from "./canvasModel";
+
+export interface CanvasHost {
+  pageId: string;
+  /** The current document, including unsaved edits. */
+  read: () => CanvasDoc;
+  /** Replaces the document with `change(doc)` as one undoable step. */
+  apply: (change: (doc: CanvasDoc) => CanvasDoc) => void;
+  /** Selects these cards and moves the view to them. */
+  reveal: (ids: string[]) => void;
+  /** Where a new card of this size fits near the middle of the view, in world units. */
+  freeSpot: (width: number, height: number) => { x: number; y: number };
+  /** Builds a card with the editor's defaults (id, size, position). */
+  makeNode: (type: CanvasNode["type"], at: { x: number; y: number }, extra?: Partial<CanvasNode>) => CanvasNode;
+}
+
+const hosts = new Map<string, CanvasHost>();
+/** Most recently focused canvas first. */
+const order: string[] = [];
+const listeners = new Set<() => void>();
+
+function notify() {
+  for (const listener of listeners) listener();
+}
+
+export function registerCanvasHost(host: CanvasHost): () => void {
+  hosts.set(host.pageId, host);
+  touchCanvasHost(host.pageId);
+  return () => {
+    if (hosts.get(host.pageId) !== host) return;
+    hosts.delete(host.pageId);
+    const at = order.indexOf(host.pageId);
+    if (at >= 0) order.splice(at, 1);
+    notify();
+  };
+}
+
+/** Marks a canvas as the one most recently used. */
+export function touchCanvasHost(pageId: string) {
+  const at = order.indexOf(pageId);
+  if (at === 0) return;
+  if (at > 0) order.splice(at, 1);
+  order.unshift(pageId);
+  notify();
+}
+
+/** The open canvas for a page, or the most recently used one when no page is given. */
+export function canvasHost(pageId?: string): CanvasHost | null {
+  if (pageId) return hosts.get(pageId) ?? null;
+  for (const id of order) {
+    const host = hosts.get(id);
+    if (host) return host;
+  }
+  return null;
+}
+
+/** Waits for a canvas to open (after asking the app to open it), up to `ms`. */
+export function waitForCanvasHost(pageId: string, ms = 4000): Promise<CanvasHost | null> {
+  const ready = hosts.get(pageId);
+  if (ready) return Promise.resolve(ready);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      listeners.delete(check);
+      resolve(hosts.get(pageId) ?? null);
+    }, ms);
+    function check() {
+      const host = hosts.get(pageId);
+      if (!host) return;
+      clearTimeout(timer);
+      listeners.delete(check);
+      resolve(host);
+    }
+    listeners.add(check);
+  });
+}

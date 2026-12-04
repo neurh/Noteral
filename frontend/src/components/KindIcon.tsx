@@ -1,4 +1,4 @@
-import { FileText, Folder, Shapes, Table2 } from "lucide-react";
+import { FileText, Folder, Presentation, Shapes, Table2 } from "lucide-react";
 import { kindOf } from "../store";
 import { useNodeType } from "./CustomNodeView";
 import { PageIcon } from "./PageIcon";
@@ -13,6 +13,7 @@ export function KindIcon({ page, size = 14 }: { page?: { kind?: string; data?: s
   const kind = page ? kindOf(page) : "page";
   if (kind === "folder") return <Folder size={size} />;
   if (kind === "database") return <Table2 size={size} />;
+  if (kind === "canvas") return <Presentation size={size} />;
   if (kind === "custom") return <CustomKindIcon data={page?.data} size={size} />;
   return <FileText size={size} />;
 }

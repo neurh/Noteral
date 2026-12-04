@@ -408,6 +408,7 @@ function syncContributions() {
       !layer.railItems?.length &&
       !layer.blockTypes.length &&
       !layer.nodeTypes.length &&
+      !layer.cardTypes?.length &&
       !layer.menuItems.length &&
       !layer.overlays?.length &&
       !layer.propertyTypes?.length;
@@ -421,6 +422,7 @@ function syncContributions() {
       railItems: layer.railItems ?? [],
       blockTypes: layer.blockTypes,
       nodeTypes: layer.nodeTypes,
+      cardTypes: layer.cardTypes ?? [],
       menuItems: layer.menuItems,
       overlays: layer.overlays ?? [],
       propertyTypes: layer.propertyTypes ?? [],

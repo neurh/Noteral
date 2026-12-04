@@ -260,6 +260,10 @@ export function StatusBar() {
           ) : null}
         </span>
       ) : null
+    ) : document && document.kind === "canvas" ? (
+      <span className="status-stats">
+        {liveBlocks.toLocaleString()} {liveBlocks === 1 ? "card" : "cards"} <span className="status-stats-dot" aria-hidden="true">·</span> {liveWords.toLocaleString()} words
+      </span>
     ) : document && (document.kind ?? "page") === "page" ? (
       <span className="status-stats">
         {liveWords.toLocaleString()} words <span className="status-stats-dot" aria-hidden="true">·</span> {liveBlocks.toLocaleString()} blocks

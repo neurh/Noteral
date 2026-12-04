@@ -44,7 +44,8 @@ export type Permission =
   | "blocks"
   | "nodes"
   | "home"
-  | "menus";
+  | "menus"
+  | "canvas";
 
 /**
  * How far a method reaches. The assistant's modes are built from tiers:
@@ -121,6 +122,7 @@ export const PERMISSIONS: PermissionSpec[] = [
   { id: "nodes", title: "Custom page types", description: "Add new kinds of items to the page tree (rendered in a sandbox).", risk: "low" },
   { id: "home", title: "Home", description: "Create, change and remove Home views and widgets.", risk: "medium" },
   { id: "menus", title: "Menu items", description: "Add items to page, tree, block, tab and status bar menus.", risk: "low" },
+  { id: "canvas", title: "Canvas cards", description: "Add new kinds of cards to canvases and change open canvases (rendered in a sandbox).", risk: "low" },
 ];
 
 const pageId = s.str("Page id. Defaults to the page open in the focused pane.");
@@ -2161,6 +2163,146 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   { name: "nodes.getData", summary: "Read a custom item's type and data.", permission: "pages.read", tier: "read", params: s.obj({ pageId: s.str("Item id.") }, ["pageId"]), returns: "{ type: string; data: unknown }" },
   { name: "nodes.setData", summary: "Replace a custom item's data.", permission: "pages.write", tier: "content", params: s.obj({ pageId: s.str("Item id."), data: s.any("New data.") }, ["pageId", "data"]), returns: "void" },
+
+  // ── canvas ────────────────────────────────────────────────────────────
+  {
+    name: "canvas.registerCardType",
+    summary: "Register a custom card type for canvases, drawn by an HTML view that fills the card.",
+    details:
+      "Cards of this type are added with canvas.addCards ({ type: \"custom\", cardType }) or from the canvas's add menu. The view (surface \"card\") fills the card's box and does not resize it; the canvas owns size and position. It gets `noteral.props` = { data, cardId, pageId, width, height, color, selected, editable, theme } and saves with `noteral.setData(next)` (one undo step). `noteral.onProps(fn)` runs when the card is resized, recolored, selected or its data changes. Registering the same type again replaces it; cards already on canvases keep their data.",
+    permission: "canvas",
+    tier: "app",
+    params: s.obj(
+      {
+        type: s.str("Type id (lowercase letters, digits, dots, dashes), e.g. \"acme.counter\".", { maxLength: 64, minLength: 1 }),
+        title: s.str("Type name shown in the add menu, e.g. \"Counter\".", { maxLength: 60, minLength: 1 }),
+        description: s.str("Shown in the add menu.", { maxLength: 160 }),
+        icon: iconParam,
+        html: htmlView,
+        defaultData: s.json("Data for new cards (a JSON object)."),
+        width: s.int("Default width in canvas units.", { minimum: 80, maximum: 2000, default: 320 }),
+        height: s.int("Default height in canvas units.", { minimum: 60, maximum: 2000, default: 220 }),
+        resizable: s.bool("Whether the user can resize the card.", { default: true }),
+        keepRatio: s.bool("Keep the width/height ratio when resizing.", { default: false }),
+        layer: layerParam,
+      },
+      ["type", "title", "html"],
+    ),
+    returns: "CardTypeInfo",
+    example: `await app.canvas.registerCardType({\n  type: "acme.counter",\n  title: "Counter",\n  icon: "plus",\n  width: 220,\n  height: 140,\n  defaultData: { label: "Count", value: 0 },\n  html: \`<button id="b" class="n-btn"></button>\n<script>\n  const b = document.getElementById("b");\n  const draw = () => (b.textContent = noteral.props.data.label + ": " + noteral.props.data.value);\n  b.onclick = () => noteral.setData({ ...noteral.props.data, value: noteral.props.data.value + 1 });\n  noteral.onProps(draw);\n  draw();\n</script>\`,\n});`,
+  },
+  { name: "canvas.unregisterCardType", summary: "Remove a custom card type (cards already on canvases show a placeholder and keep their data).", permission: "canvas", tier: "app", params: s.obj({ type: s.str("Type id."), layer: layerParam }, ["type"]), returns: "void" },
+  { name: "canvas.listCardTypes", summary: "List custom canvas card types.", permission: null, tier: "read", params: EMPTY, returns: "CardTypeInfo[]" },
+  {
+    name: "canvas.read",
+    summary: "Read a canvas: its cards and the lines between them.",
+    details:
+      "Without pageId, reads the canvas used most recently (it must be open). With pageId, opens that canvas if needed. Includes unsaved edits. Positions and sizes are in canvas units; x/y is the card's top-left corner.",
+    permission: "pages.read",
+    tier: "read",
+    params: s.obj({ pageId: s.str("Canvas page id. Defaults to the canvas used most recently.") }),
+    returns: "CanvasInfo",
+    example: `const canvas = await app.canvas.read();\nconst notes = canvas.cards.filter((card) => card.type === "note");`,
+  },
+  {
+    name: "canvas.addCards",
+    summary: "Add cards to a canvas.",
+    details:
+      "Each card is { type, … }: text, note and shape take text (Markdown); page takes pageId; link, embed and image take url; group takes label; custom takes cardType (from canvas.listCardTypes) and data (defaults to the type's defaultData). Omitted x/y = a free spot near the middle of the view; omitted size = the kind's default. Adding is one undo step. Returns the new card ids in order.",
+    permission: "canvas",
+    tier: "content",
+    params: s.obj(
+      {
+        pageId: s.str("Canvas page id. Defaults to the canvas used most recently."),
+        cards: s.arr(
+          "Cards to add.",
+          s.obj(
+            {
+              type: s.str("Card kind.", { enum: ["text", "note", "shape", "page", "link", "embed", "image", "group", "custom"] }),
+              text: s.str("Markdown (text, note, shape).", { maxLength: 20_000 }),
+              title: s.str("Title (link, embed, image).", { maxLength: 300 }),
+              url: s.str("URL (link, embed, image).", { maxLength: 2000 }),
+              pageId: s.str("Page shown (page cards)."),
+              label: s.str("Group label.", { maxLength: 200 }),
+              color: s.str("A tone (gray, brown, orange, yellow, green, blue, purple, pink, red) or #rrggbb.", { maxLength: 20 }),
+              x: s.num("Left edge in canvas units."),
+              y: s.num("Top edge in canvas units."),
+              width: s.num("Width in canvas units.", { minimum: 1, maximum: 10_000 }),
+              height: s.num("Height in canvas units.", { minimum: 1, maximum: 10_000 }),
+              cardType: s.str("Custom card type (custom cards).", { maxLength: 64 }),
+              data: s.map("Card data (custom cards), JSON up to 256 KB."),
+            },
+            ["type"],
+          ),
+          100,
+        ),
+        select: s.bool("Select the new cards and move the view to them.", { default: false }),
+      },
+      ["cards"],
+    ),
+    returns: "string[]",
+    example: `const [a, b] = await app.canvas.addCards({\n  cards: [\n    { type: "note", text: "Idea", color: "yellow" },\n    { type: "custom", cardType: "acme.counter", data: { label: "Votes", value: 0 } },\n  ],\n});\nawait app.canvas.connect({ from: a, to: b, label: "counts" });`,
+  },
+  {
+    name: "canvas.updateCard",
+    summary: "Change a card on a canvas: text, position, size, color, data or lock.",
+    details:
+      "Only the given fields change. `data` replaces a custom card's data (a card view can do the same with noteral.setData). An empty string clears text, title, url, label or color. One undo step.",
+    permission: "canvas",
+    tier: "content",
+    params: s.obj(
+      {
+        pageId: s.str("Canvas page id. Defaults to the canvas used most recently."),
+        id: s.str("Card id."),
+        patch: s.obj(
+          {
+            text: s.str("Markdown (text, note, shape).", { maxLength: 20_000 }),
+            title: s.str("Title.", { maxLength: 300 }),
+            url: s.str("URL.", { maxLength: 2000 }),
+            label: s.str("Group label.", { maxLength: 200 }),
+            color: s.str("A tone or #rrggbb; \"\" for the default.", { maxLength: 20 }),
+            x: s.num("Left edge."),
+            y: s.num("Top edge."),
+            width: s.num("Width.", { minimum: 1, maximum: 10_000 }),
+            height: s.num("Height.", { minimum: 1, maximum: 10_000 }),
+            data: s.map("New data (custom cards), JSON up to 256 KB."),
+            locked: s.bool("Lock the card in place."),
+          },
+          [],
+          "Fields to change.",
+        ),
+      },
+      ["id", "patch"],
+    ),
+    returns: "void",
+  },
+  {
+    name: "canvas.removeCards",
+    summary: "Remove cards from a canvas, with the lines attached to them.",
+    details: "Ids of lines (from canvas.read links) are accepted too. One undo step.",
+    permission: "canvas",
+    tier: "content",
+    confirm: true,
+    params: s.obj({ pageId: s.str("Canvas page id. Defaults to the canvas used most recently."), ids: s.arr("Card or line ids.", s.str("Id."), 500) }, ["ids"]),
+    returns: "void",
+  },
+  {
+    name: "canvas.connect",
+    summary: "Draw a line from one card to another.",
+    permission: "canvas",
+    tier: "content",
+    params: s.obj(
+      {
+        pageId: s.str("Canvas page id. Defaults to the canvas used most recently."),
+        from: s.str("Card id the line starts at."),
+        to: s.str("Card id the line ends at (with an arrow)."),
+        label: s.str("Text on the line.", { maxLength: 200 }),
+        color: s.str("A tone or #rrggbb.", { maxLength: 20 }),
+      },
+      ["from", "to"],
+    ),
+    returns: "string",
+  },
 
   // ── home ──────────────────────────────────────────────────────────────
   { name: "home.listViews", summary: "List Home views (built-in templates and custom views).", permission: null, tier: "read", params: EMPTY, returns: "HomeViewSummary[]" },

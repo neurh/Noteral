@@ -8,6 +8,7 @@ import { BrowserView } from "../browser/BrowserView";
 import { GraphView } from "./graph/GraphView";
 import { HomeView } from "./HomeView";
 import { PageView } from "./PageView";
+import { CanvasView } from "./canvas/CanvasView";
 
 // Kept mounted while hidden, so they must not re-render when something else changes.
 const StackedBrowser = memo(BrowserView);
@@ -57,6 +58,9 @@ export function EditorStack({ pane }: EditorStackProps) {
               <span>Opening page…</span>
             </div>
           );
+        }
+        if (page.kind === "canvas") {
+          return <CanvasView key={`${page.id}:${page.loadVersion}`} page={page} active={pane.activeTabId === tabId} />;
         }
         return (
           <PageView

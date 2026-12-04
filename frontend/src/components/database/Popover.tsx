@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from "react-dom";
 
 export type Anchor = HTMLElement | DOMRect | { x: number; y: number } | null;
-export type Placement = "bottom-start" | "bottom-end" | "right-start" | "cover";
+export type Placement = "bottom-start" | "bottom-end" | "top-start" | "right-start" | "cover";
 
 interface PopoverProps {
   anchor: Anchor;
@@ -110,7 +110,9 @@ export function Popover({ anchor, onClose, children, placement = "bottom-start",
         left = current.left;
         top = current.top;
       }
-      if (placement !== "right-start" && placement !== "cover" && top + h > vh - 8 && current.top - h - 4 > 8) top = current.top - h - 4;
+      // Above the anchor, falling back to below it when there is no room.
+      if (placement === "top-start") top = current.top - h - 4 > 8 ? current.top - h - 4 : current.bottom + 4;
+      if (placement !== "right-start" && placement !== "cover" && placement !== "top-start" && top + h > vh - 8 && current.top - h - 4 > 8) top = current.top - h - 4;
       left = Math.max(8, Math.min(left, vw - w - 8));
       top = Math.max(8, Math.min(top, vh - h - 8));
       setStyle({
