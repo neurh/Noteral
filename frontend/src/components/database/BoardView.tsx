@@ -2,7 +2,6 @@ import { EyeOff, MoreHorizontal, Plus } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
 import {
   NO_GROUP,
-  groupRows,
   propertyById,
   type BoardGroup,
   type DatabaseRow,
@@ -16,6 +15,7 @@ import { OptionChip } from "./parts";
 import { Popover } from "./Popover";
 import { OptionEditor } from "./OptionPicker";
 import { updateView } from "./ops";
+import { groupRowsHeld, useRowHoldApi } from "./rowHold";
 import type { DatabaseApi } from "./useDatabase";
 
 interface BoardViewProps {
@@ -48,7 +48,8 @@ export function boardColumnTint(colorColumns: boolean | undefined, color: Option
 
 export function BoardView({ db, view, rows, onAddRow, editTitleFor, clearEditTitle, onOpenSettings }: BoardViewProps) {
   const property = view.groupBy ? propertyById(db.schema, view.groupBy) : undefined;
-  const groups = useMemo(() => groupRows(rows, property), [rows, property]);
+  const { held } = useRowHoldApi();
+  const groups = useMemo(() => groupRowsHeld(rows, property, held), [rows, property, held]);
   const hidden = new Set(view.hiddenGroups ?? []);
   const [drag, setDrag] = useState<{ rowId: string; from: string } | null>(null);
   const [over, setOver] = useState<{ group: string; before: string } | null>(null);

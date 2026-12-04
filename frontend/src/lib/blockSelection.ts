@@ -226,6 +226,55 @@ function isEmbedBlock(block: PMNode): boolean {
   return !!content && content.isLeaf;
 }
 
+/** Every top-level block, as a block range (null for an empty document). */
+export function allBlocksRange(doc: PMNode): BlockRange | null {
+  const group = doc.firstChild;
+  if (!group || !group.childCount) return null;
+  return { from: 1, to: 1 + group.content.size };
+}
+
+/**
+ * What Ctrl/⌘+A selects next, from the current selection:
+ * - a caret or part of one block's text (a paragraph, a code block, a table
+ *   cell) → all of that text;
+ * - that text already selected, an empty block, a selection across blocks, a
+ *   selected image, a table cell range, a block selection → every block, as a
+ *   block selection (the same highlight the marquee draws).
+ * Null when nothing would change.
+ */
+export function nextSelectAll(state: EditorState): Selection | null {
+  const { selection, doc } = state;
+  const all = allBlocksRange(doc);
+  const allBlocks = all ? createBlockSelection(doc, all) : null;
+  if (isBlockSelection(selection)) {
+    return allBlocks && !(selection.from === allBlocks.from && selection.to === allBlocks.to) ? allBlocks : null;
+  }
+  const { $from, $to } = selection;
+  const parent = $from.parent;
+  if (selection instanceof TextSelection && $from.sameParent($to) && parent.isTextblock && parent.content.size > 0) {
+    const start = $from.start();
+    const end = $from.end();
+    if (selection.from !== start || selection.to !== end) return TextSelection.create(doc, start, end);
+  }
+  return allBlocks;
+}
+
+/**
+ * Ctrl+A (⌘+A on a Mac). Matched on the physical key too, so it still works
+ * with a non-Latin keyboard layout, where `key` is another letter.
+ */
+export function isSelectAllKey(event: Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false;
+  return event.key.toLowerCase() === "a" || event.code === "KeyA";
+}
+
+/** Applies the next Ctrl/⌘+A step. Always true: the key is spent either way. */
+export function selectAllStep(view: EditorView): boolean {
+  const next = nextSelectAll(view.state);
+  if (next) view.dispatch(view.state.tr.setSelection(next).setMeta("noteral:selectAll", true));
+  return true;
+}
+
 /** Position before the innermost block containing `pos`. */
 function innermostBlock(doc: PMNode, pos: number): number | null {
   const $pos = doc.resolve(pos);
@@ -240,8 +289,11 @@ function handleBlockSelectionKey(view: EditorView, event: KeyboardEvent, actions
   const selection = state.selection;
   const ids = selectedBlockIds(selection);
   if (event.isComposing) return false;
-  if (!ids.length) return selectEmbedNeighbor(view, event) || extendTextIntoBlocks(view, event);
   const mod = event.metaKey || event.ctrlKey;
+  if (!ids.length) {
+    if (isSelectAllKey(event)) return selectAllStep(view);
+    return selectEmbedNeighbor(view, event) || extendTextIntoBlocks(view, event);
+  }
   const range = { from: selection.from, to: selection.to };
 
   switch (event.key) {
@@ -291,14 +343,7 @@ function handleBlockSelectionKey(view: EditorView, event: KeyboardEvent, actions
       actions.duplicate(ids);
       return true;
     }
-    if (key === "a") {
-      const first = state.doc.firstChild;
-      if (first) {
-        const top = { from: 1, to: 1 + first.content.size };
-        view.dispatch(state.tr.setSelection(createBlockSelection(state.doc, top)));
-      }
-      return true;
-    }
+    if (isSelectAllKey(event)) return selectAllStep(view);
     // Copy, cut, undo and the rest stay with the editor.
     return false;
   }

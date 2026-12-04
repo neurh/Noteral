@@ -1,7 +1,10 @@
 /**
  * Hides the browser's own right-click menu wherever the app has no menu of its
  * own. Text fields, the editor and selected text keep it (spelling, cut, copy,
- * paste). In development builds Shift+right-click still opens it, for "Inspect".
+ * paste). The page editor opens its own menu and stops here before this runs;
+ * Shift+right-click in it skips that menu and lands here, so the browser's
+ * menu (spelling suggestions) stays one modifier away. In development builds
+ * Shift+right-click anywhere still opens it, for "Inspect".
  */
 
 export function allowsNativeMenu(target: EventTarget | null, selection: string): boolean {

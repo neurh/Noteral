@@ -180,10 +180,12 @@ interface CellEditorProps {
   onClose: () => void;
   /** Tab / Shift+Tab / Enter navigation out of a text editor. */
   onNavigate?: (direction: "next" | "prev" | "down") => void;
+  /** Narrowest width of a text editor (cards: a value line can be narrower than its editor needs). */
+  minWidth?: number;
 }
 
 /** Text-like inline editor laid over the cell. */
-function TextEditor({ property, row, db, anchor, onClose, onNavigate }: CellEditorProps) {
+function TextEditor({ property, row, db, anchor, onClose, onNavigate, minWidth }: CellEditorProps) {
   const isTitle = property.id === TITLE_ID;
   const initial = (() => {
     const value = cellValue(row, property);
@@ -235,7 +237,7 @@ function TextEditor({ property, row, db, anchor, onClose, onNavigate }: CellEdit
   }
 
   return (
-    <Popover anchor={anchor} onClose={() => { commit(); onClose(); }} placement="cover" matchWidth className="db-cell-popover" label={`Edit ${property.name}`}>
+    <Popover anchor={anchor} onClose={() => { commit(); onClose(); }} placement="cover" width={minWidth} matchWidth className="db-cell-popover" label={`Edit ${property.name}`}>
       <textarea
         ref={ref}
         className={`db-cell-input ${property.type === "number" ? "is-number" : ""}`}

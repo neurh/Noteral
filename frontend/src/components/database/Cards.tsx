@@ -1,35 +1,11 @@
 import { ArrowUpRight, Copy, FileText, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { coverStyle } from "../../lib/covers";
-import {
-  TITLE_ID,
-  cellValue,
-  isEmptyValue,
-  dateStart,
-  propertyById,
-  visiblePropertyIds,
-  type DatabaseRow,
-  type DatabaseView,
-  type Property,
-} from "../../lib/database";
+import type { DatabaseRow, DatabaseView } from "../../lib/database";
 import { PageIcon } from "../PageIcon";
-import { CheckboxToggle } from "./CellMarks";
-import { CellDisplay } from "./CellValue";
+import { CardProperty, cardEditorJustClosed, useCardLines } from "./CardProperty";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
-
-/** The view's visible properties that have a value on this row (checkboxes always count). */
-export function shownProperties(db: DatabaseApi, view: DatabaseView, row: DatabaseRow, hide?: string): Property[] {
-  return visiblePropertyIds(db.schema, view)
-    .filter((id) => id !== TITLE_ID && id !== hide)
-    .map((id) => propertyById(db.schema, id))
-    .filter((p): p is Property => {
-      if (!p) return false;
-      const value = cellValue(row, p);
-      if (p.type === "checkbox") return true;
-      return !isEmptyValue(p.type === "date" ? dateStart(value) : value);
-    });
-}
 
 function TitleInput({ db, row, onDone }: { db: DatabaseApi; row: DatabaseRow; onDone: () => void }) {
   const [text, setText] = useState(row.meta.title === "Untitled" ? "" : row.meta.title);
@@ -103,7 +79,7 @@ export function RowCard({ db, view, row, hideProperty, editingTitle, onTitleDone
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const editing = renaming || !!editingTitle;
-  const properties = shownProperties(db, view, row, hideProperty);
+  const lines = useCardLines(db, view, row, hideProperty);
   const cover = preview ? coverStyle(row.meta.cover) : undefined;
   return (
     <article
@@ -117,7 +93,7 @@ export function RowCard({ db, view, row, hideProperty, editingTitle, onTitleDone
       }}
       onDragEnd={onDragEnd}
       onClick={() => {
-        if (!editing) db.openRow(row.id);
+        if (!editing && !cardEditorJustClosed()) db.openRow(row.id);
       }}
       tabIndex={0}
       onKeyDown={(event) => {
@@ -152,15 +128,17 @@ export function RowCard({ db, view, row, hideProperty, editingTitle, onTitleDone
             <span className="db-card-title-text">{row.meta.title || "Untitled"}</span>
           )}
         </div>
-        {properties.map((property) => (
-          <div key={property.id} className={`db-card-prop type-${property.type}`} title={property.name}>
-            {property.type === "checkbox" ? (
-              <CheckboxToggle checked={!!cellValue(row, property)} name={property.name} showName onToggle={() => db.setValue(row.id, property.id, !cellValue(row, property))} />
-            ) : (
-              <CellDisplay property={property} row={row} compact db={db} />
-            )}
-          </div>
+        {lines.filled.map((property) => (
+          <CardProperty key={property.id} db={db} row={row} property={property} className={`db-card-prop type-${property.type}`} checkboxName />
         ))}
+        {lines.empty.length ? (
+          // Empty properties the card can fill: a quiet row of icons that shows on hover / focus.
+          <div className="db-prop-slots">
+            {lines.empty.map((property) => (
+              <CardProperty key={property.id} as="span" db={db} row={row} property={property} className="db-prop-slot" slot />
+            ))}
+          </div>
+        ) : null}
       </div>
       <button
         type="button"
@@ -213,7 +191,7 @@ function ListRow({ db, view, row, editingTitle, onTitleDone }: { db: DatabaseApi
   const [renaming, setRenaming] = useState(false);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const editing = renaming || editingTitle;
-  const properties = shownProperties(db, view, row);
+  const lines = useCardLines(db, view, row);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (editingTitle) ref.current?.scrollIntoView({ block: "nearest" });
@@ -225,7 +203,7 @@ function ListRow({ db, view, row, editingTitle, onTitleDone }: { db: DatabaseApi
       role="listitem"
       tabIndex={0}
       onClick={() => {
-        if (!editing) db.openRow(row.id);
+        if (!editing && !cardEditorJustClosed()) db.openRow(row.id);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !editing && event.target === event.currentTarget) db.openRow(row.id);
@@ -245,14 +223,15 @@ function ListRow({ db, view, row, editingTitle, onTitleDone }: { db: DatabaseApi
         <span className="db-list-title">{row.meta.title || "Untitled"}</span>
       )}
       <span className="db-list-props">
-        {properties.map((property) => (
-          <span key={property.id} className={`db-list-prop type-${property.type}`} title={property.name}>
-            {property.type === "checkbox" ? (
-              <CheckboxToggle checked={!!cellValue(row, property)} name={property.name} onToggle={() => db.setValue(row.id, property.id, !cellValue(row, property))} />
-            ) : (
-              <CellDisplay property={property} row={row} compact db={db} />
-            )}
+        {lines.empty.length ? (
+          <span className="db-prop-slots is-inline">
+            {lines.empty.map((property) => (
+              <CardProperty key={property.id} as="span" db={db} row={row} property={property} className="db-prop-slot" slot />
+            ))}
           </span>
+        ) : null}
+        {lines.filled.map((property) => (
+          <CardProperty key={property.id} as="span" db={db} row={row} property={property} className={`db-list-prop type-${property.type}`} />
         ))}
       </span>
       <button

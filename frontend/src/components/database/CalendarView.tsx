@@ -2,7 +2,6 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   dateEnd,
-  cellValue,
   dateStart,
   localDateOf,
   parseISODate,
@@ -13,9 +12,7 @@ import {
   type RowValues,
 } from "../../lib/database";
 import { PageIcon } from "../PageIcon";
-import { shownProperties } from "./Cards";
-import { CheckboxToggle } from "./CellMarks";
-import { CellDisplay } from "./CellValue";
+import { CardProperty, cardEditorJustClosed, useCardLines } from "./CardProperty";
 import { monthGrid } from "./DatePicker";
 import type { DatabaseApi } from "./useDatabase";
 
@@ -210,7 +207,8 @@ interface CalendarItemProps {
 
 /** One page on a day: its title, then the view's visible properties (the date itself is implied by the day). */
 function CalendarItem({ db, view, row, dateProperty, draggable, dragging, onDragStart, onDragEnd }: CalendarItemProps) {
-  const properties = shownProperties(db, view, row, dateProperty);
+  // Calendar entries are small: they show values but no empty slots (fill those from the page or another view).
+  const properties = useCardLines(db, view, row, dateProperty).filled;
   return (
     <div
       role="button"
@@ -223,7 +221,9 @@ function CalendarItem({ db, view, row, dateProperty, draggable, dragging, onDrag
         onDragStart();
       }}
       onDragEnd={onDragEnd}
-      onClick={() => db.openRow(row.id)}
+      onClick={() => {
+        if (!cardEditorJustClosed()) db.openRow(row.id);
+      }}
       onKeyDown={(event) => {
         if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
           event.preventDefault();
@@ -237,13 +237,7 @@ function CalendarItem({ db, view, row, dateProperty, draggable, dragging, onDrag
         <span className="db-calendar-item-name">{row.meta.title || "Untitled"}</span>
       </span>
       {properties.map((p) => (
-        <span key={p.id} className={`db-calendar-prop type-${p.type}`} title={p.name}>
-          {p.type === "checkbox" ? (
-            <CheckboxToggle checked={!!cellValue(row, p)} name={p.name} showName onToggle={() => db.setValue(row.id, p.id, !cellValue(row, p))} />
-          ) : (
-            <CellDisplay property={p} row={row} compact db={db} />
-          )}
-        </span>
+        <CardProperty key={p.id} as="span" db={db} row={row} property={p} className={`db-calendar-prop type-${p.type}`} checkboxName editorWidth={220} />
       ))}
     </div>
   );

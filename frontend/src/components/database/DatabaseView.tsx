@@ -9,7 +9,6 @@ import {
   countRules,
   defaultFilter,
   defaultSchema,
-  groupRows,
   isComputed,
   newView,
   parseSchema,
@@ -50,6 +49,7 @@ import { TableView } from "./TableView";
 import { SourcePicker } from "./SourcePicker";
 import { ViewSettings, groupablePropertiesFor, type SettingsPage } from "./ViewSettings";
 import { updateView } from "./ops";
+import { RowHoldContext, groupRowsHeld, useRowHold, useRowHoldApi } from "./rowHold";
 import { updateSchemaOf, useDatabase, type DatabaseApi } from "./useDatabase";
 import { pageFromState } from "../../lib/pageSelectors";
 import { useDatabaseStatus } from "../../lib/databaseStatus";
@@ -347,7 +347,8 @@ function GroupedRows({
   limit: number;
   render: (rows: DatabaseRow[], seed: RowValues) => ReactNode;
 }) {
-  const groups = useMemo(() => groupRows(rows, property), [rows, property]);
+  const { held } = useRowHoldApi();
+  const groups = useMemo(() => groupRowsHeld(rows, property, held), [rows, property, held]);
   const hidden = new Set(view.hiddenGroups ?? []);
   const collapsed = new Set(view.collapsedGroups ?? []);
   const visible = groups.filter((group) => !hidden.has(group.id) && !((view.hideEmptyGroups || group.id === NO_GROUP) && !group.rows.length));
@@ -425,7 +426,9 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   const filterButton = useRef<HTMLButtonElement>(null);
   const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
 
-  const rows = useMemo(() => (view ? applyView(base.rows, schema, view, search) : []), [base.rows, schema, view, search]);
+  const liveRows = useMemo(() => (view ? applyView(base.rows, schema, view, search) : []), [base.rows, schema, view, search]);
+  // While a card edits a value in place, the view keeps its layout (see rowHold.ts).
+  const { rows, api: rowHold } = useRowHold(liveRows, base.rows);
   // The database's own page reports what it shows to the status bar.
   const viewName = view?.name ?? "";
   const viewType = view?.type ?? "table";
@@ -739,6 +742,7 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
         </div>
       </div>
       <FilterBar db={db} view={current} editRuleId={editRuleId} setEditRuleId={setEditRuleId} onOpenAdvanced={openAdvanced} />
+      <RowHoldContext.Provider value={rowHold}>
       <div className="db-body">
         {paged ? (
           grouped ? (
@@ -773,6 +777,7 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
         ) : null}
         {!filtered && !total && current.type !== "table" && current.type !== "calendar" && current.type !== "graph" && current.type !== "custom" ? <div className="db-count">No pages yet</div> : null}
       </div>
+      </RowHoldContext.Provider>
 
       {addView ? (
         <Popover anchor={addView.anchor} onClose={() => setAddView(null)} width={addView.page === "sources" ? 270 : 220} label="Add a view">

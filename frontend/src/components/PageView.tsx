@@ -54,7 +54,6 @@ import { blockEmbedSpec } from "./BlockEmbed";
 import { BlockPickerDialog } from "./BlockPickerDialog";
 import { embedsItself } from "../lib/blockEmbed";
 import { parsePageHref } from "../lib/pageHref";
-import { Clipboard } from "@wailsio/runtime";
 import { pdfBlockSpec } from "./PdfBlock";
 import { setEditorPage } from "../lib/editorPage";
 import { codeBlockSpec } from "../lib/codeLanguages";
@@ -70,6 +69,9 @@ import { ImageViewer, collectImages, type ViewerImage } from "./ImageViewer";
 import { isPageReadOnly } from "../lib/pageProperties";
 import { isSameOpenTask, nextDueMessage, recurringCopy, taskOptionsFor } from "../lib/taskRecurrence";
 import { useBlockMarquee } from "./useBlockMarquee";
+import { openEditorContextMenu } from "./EditorContextMenu";
+import { allBlocksRange, isSelectAllKey, selectAllStep, selectBlockRange } from "../lib/blockSelection";
+import { readClipboardText } from "../lib/editorMenuActions";
 import { EditorFormattingToolbar, EditorLinkToolbar, formattingToolbarFloating, linkToolbarFloating } from "./EditorToolbars";
 import { openPageLink } from "../browser/open";
 import { pageFromState } from "../lib/pageSelectors";
@@ -194,18 +196,6 @@ interface PageViewProps {
   active: boolean;
 }
 
-/** The clipboard's text: the desktop clipboard, or the browser's in the server build. Empty when unreadable. */
-async function readClipboardText(): Promise<string> {
-  try {
-    return (await Clipboard.Text()) ?? "";
-  } catch {
-    try {
-      return (await navigator.clipboard?.readText()) ?? "";
-    } catch {
-      return "";
-    }
-  }
-}
 
 /** The title as it is saved: one line, trimmed, at most 300 characters. */
 function cleanTitle(title: string): string {
@@ -833,6 +823,16 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     if (!active || kind !== "page") return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+      if (isSelectAllKey(event)) {
+        // Ctrl+A with nothing focused (after Esc cleared a selection) selects the page's blocks.
+        const target = document.activeElement;
+        const view = editor.prosemirrorView;
+        if ((target && target !== document.body) || !view || view.isDestroyed) return;
+        event.preventDefault();
+        view.focus();
+        selectBlockRange(view, allBlocksRange(view.state.doc));
+        return;
+      }
       const key = event.key.toLowerCase();
       if (key !== "z" && key !== "y") return;
       const target = document.activeElement;
@@ -1031,6 +1031,15 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   }
 
   function handleEditorKeyDownCapture(event: ReactKeyboardEvent<HTMLDivElement>) {
+    // Ctrl/Cmd+A in the page: the block's text first, then every block (highlighted).
+    // Only the editor itself; a field inside the page keeps its own select-all.
+    const view = editor.prosemirrorView;
+    if (kind === "page" && view && !view.isDestroyed && event.target === view.dom && isSelectAllKey(event.nativeEvent)) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectAllStep(view);
+      return;
+    }
     if (event.key !== "ArrowUp" || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
     if (!(event.target as HTMLElement).closest(".ProseMirror")) return;
     // ArrowUp on the first line climbs into the title, as in a single document.
@@ -1039,6 +1048,12 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       event.stopPropagation();
       focusTitleEnd();
     }
+  }
+
+  /** Right-click in the page opens the editor's own menu (Shift+right-click keeps the browser's). */
+  function handleEditorContextMenu(event: ReactMouseEvent<HTMLDivElement>) {
+    if (kind !== "page") return;
+    if (openEditorContextMenu(event.nativeEvent, { editor, pageId: page.id, readOnly: readOnly || !editor.isEditable })) event.stopPropagation();
   }
 
   /** A click in the empty space under the last block continues the page there. */
@@ -1471,7 +1486,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
             {kind === "folder" ? <FolderView folderId={page.id} /> : null}
             {kind === "custom" ? <CustomNodeView pageId={page.id} /> : null}
             {kind === "page" ? (
-            <div className="page-body" ref={pageBodyRef} onKeyDownCapture={handleEditorKeyDownCapture} onMouseDownCapture={handleEditorLinkMouseDown} onClickCapture={handleEditorLinkClick} onAuxClick={handleEditorLinkClick}>
+            <div className="page-body" ref={pageBodyRef} onKeyDownCapture={handleEditorKeyDownCapture} onMouseDownCapture={handleEditorLinkMouseDown} onClickCapture={handleEditorLinkClick} onAuxClick={handleEditorLinkClick} onContextMenu={handleEditorContextMenu}>
             <BlockNoteView
               editor={editor}
               theme={theme}

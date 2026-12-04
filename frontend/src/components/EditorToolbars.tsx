@@ -52,6 +52,7 @@ import { Favicon } from "../browser/WebTabIcon";
 import { openPageLink } from "../browser/open";
 import { VIEW_IMAGE_EVENT } from "../lib/editorBridge";
 import { parsePageHref } from "../lib/pageHref";
+import type { PopupMenuItem } from "../lib/popups";
 import { useAppStore } from "../store";
 import { PageIcon } from "./PageIcon";
 
@@ -225,6 +226,8 @@ interface AssistantAction {
   id: string;
   label: string;
   icon: LucideIcon;
+  /** The same icon by name, for menus opened with lib/popups. */
+  glyph: string;
   mode: AssistantMode;
   /** Sent right away… */
   prompt?: string;
@@ -235,16 +238,34 @@ interface AssistantAction {
 const REPLACE = "Replace exactly that passage in the open page and leave everything else as it is.";
 
 const ASSISTANT_ACTIONS: (AssistantAction | "separator")[] = [
-  { id: "improve", label: "Improve writing", icon: WandSparkles, mode: "edit", prompt: `Improve the writing of the selected passage: clearer and tighter, with the same meaning and voice. ${REPLACE}` },
-  { id: "fix", label: "Fix spelling & grammar", icon: SpellCheck, mode: "edit", prompt: `Fix spelling and grammar in the selected passage, keeping the wording otherwise unchanged. ${REPLACE}` },
-  { id: "shorter", label: "Make shorter", icon: Minimize2, mode: "edit", prompt: `Make the selected passage about half as long, keeping every key point. ${REPLACE}` },
-  { id: "simpler", label: "Simplify language", icon: Type, mode: "edit", prompt: `Rewrite the selected passage in plainer, simpler language. ${REPLACE}` },
-  { id: "translate", label: "Translate…", icon: Languages, mode: "edit", draft: "Translate the selected passage, in place, into " },
+  { id: "improve", label: "Improve writing", icon: WandSparkles, glyph: "wand-sparkles", mode: "edit", prompt: `Improve the writing of the selected passage: clearer and tighter, with the same meaning and voice. ${REPLACE}` },
+  { id: "fix", label: "Fix spelling & grammar", icon: SpellCheck, glyph: "spell-check", mode: "edit", prompt: `Fix spelling and grammar in the selected passage, keeping the wording otherwise unchanged. ${REPLACE}` },
+  { id: "shorter", label: "Make shorter", icon: Minimize2, glyph: "minimize-2", mode: "edit", prompt: `Make the selected passage about half as long, keeping every key point. ${REPLACE}` },
+  { id: "simpler", label: "Simplify language", icon: Type, glyph: "type", mode: "edit", prompt: `Rewrite the selected passage in plainer, simpler language. ${REPLACE}` },
+  { id: "translate", label: "Translate…", icon: Languages, glyph: "languages", mode: "edit", draft: "Translate the selected passage, in place, into " },
   "separator",
-  { id: "explain", label: "Explain", icon: Lightbulb, mode: "ask", prompt: "Explain the selected passage in simple terms." },
-  { id: "summarize", label: "Summarize", icon: ScrollText, mode: "ask", prompt: "Summarize the selected passage in two or three sentences." },
-  { id: "ask", label: "Ask about it…", icon: MessageCircleQuestion, mode: "ask", draft: "About the selected passage: " },
+  { id: "explain", label: "Explain", icon: Lightbulb, glyph: "lightbulb", mode: "ask", prompt: "Explain the selected passage in simple terms." },
+  { id: "summarize", label: "Summarize", icon: ScrollText, glyph: "scroll-text", mode: "ask", prompt: "Summarize the selected passage in two or three sentences." },
+  { id: "ask", label: "Ask about it…", icon: MessageCircleQuestion, glyph: "message-circle-question", mode: "ask", draft: "About the selected passage: " },
 ];
+
+function runAssistantAction(action: AssistantAction, selected: string, pageId: string | undefined) {
+  const text = selected.trim();
+  if (!text) {
+    useAppStore.getState().notify("Select some text first.", "info");
+    return;
+  }
+  const mentions: Mention[] = [{ kind: "selection", id: "selection", label: "Selection", pageId, content: text }];
+  if (action.prompt) sendToAssistant(action.prompt, action.mode, mentions);
+  else draftInAssistant(action.draft ?? "", action.mode, mentions);
+}
+
+/** The "Ask AI" actions for `selected` text, as popup menu entries (the editor's right-click menu). */
+export function assistantSelectionItems(selected: string, pageId: string | undefined): PopupMenuItem[] {
+  return ASSISTANT_ACTIONS.map((action) =>
+    action === "separator" ? { type: "separator" } : { id: `ai-${action.id}`, label: action.label, icon: action.glyph, run: () => runAssistantAction(action, selected, pageId) },
+  );
+}
 
 /** "Ask AI": rewrite, fix or explain the selected text with the assistant. */
 function AskAssistantMenu() {
@@ -260,16 +281,7 @@ function AskAssistantMenu() {
   // menu holds focus and the editor's selection may already be gone.
   const picked = useRef("");
   if (!available) return null;
-  const run = (action: AssistantAction) => {
-    const text = picked.current.trim();
-    if (!text) {
-      useAppStore.getState().notify("Select some text first.", "info");
-      return;
-    }
-    const mentions: Mention[] = [{ kind: "selection", id: "selection", label: "Selection", pageId: pageId ?? undefined, content: text }];
-    if (action.prompt) sendToAssistant(action.prompt, action.mode, mentions);
-    else draftInAssistant(action.draft ?? "", action.mode, mentions);
-  };
+  const run = (action: AssistantAction) => runAssistantAction(action, picked.current, pageId ?? undefined);
   return (
     <Components.Generic.Menu.Root
       position="bottom-start"

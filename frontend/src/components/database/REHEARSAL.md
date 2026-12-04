@@ -57,3 +57,45 @@ It is a real app screen, not a staged demo: real rows, real states, real control
 - Canvas pauses when off-screen (IntersectionObserver) or the window is hidden, and
   the simulation stops once settled. Focus and hide narrow the model the canvas gets,
   so a big database's local graph is cheap.
+
+# Card property editing — rehearsal notes
+
+`CardProperty.tsx` (+ `rowHold.ts`, the `.db-card-prop` / `.db-prop-slots` block in
+`styles/database.css`). Used by `Cards.tsx` (board and gallery cards, list rows) and
+`CalendarView.tsx` (calendar entries). Real app screen: real rows, real editors.
+
+## Look and hierarchy
+
+- No new editors: every value opens the table's `CellEditor` (option picker, date
+  picker, relation picker, text/number/url/email/phone input, custom types) anchored to
+  the value; checkboxes reuse `CheckboxToggle`.
+- At rest a card looks exactly as before. Hover gives an editable value the same faint
+  wash as a table cell (`color-mix(--text 7%)`); keyboard focus shows `--focus`.
+- Empty editable properties don't take a line: they sit as a row of 22px property icons
+  (`PropertyIcon`) at the bottom of a card / before the values on a list row, invisible
+  until the card is hovered or focused (always faintly visible on touch screens). Each
+  has a tooltip and the label "Add <name>". Calendar entries are too small for them.
+- Read-only kinds (formula, rollup, created/edited time, button, title) look and act as
+  before: a click opens the page.
+
+## Interaction
+
+- Click/tap a value: edit it; the card doesn't open. Click title or card padding: opens.
+- Links, e-mails, phones and relation chips on a card edit too; Ctrl/Cmd/Shift-click
+  or middle-click still follows them.
+- Enter/Space on a focused value opens the editor; Esc closes it and focus returns to
+  the value. A press outside closes the editor without also opening the card under it.
+- While an editor is open the view holds its order, grouping and filtering (`rowHold`),
+  so a card whose value changes stays where it is (and a newly filled property keeps
+  its slot) until the editor closes; then it moves.
+- Drag still starts from anywhere on a card, values included (native DnD; a click is
+  never a drag).
+- Locked databases: values stay editable, as in the table (lock covers structure only).
+
+## Layout checks
+
+Filmed in the real server build at 1440x900 and 390x844, light and dark: board
+(priority picker, number input in a sorted board, slot fill, link edit, date picker,
+keyboard open/close, formula, checkbox, outside press), gallery grouped by status
+(status pick moves the card only after closing, multi-select stays open), calendar
+(priority picker, title opens), list (slot fill, title opens).

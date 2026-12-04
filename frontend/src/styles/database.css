@@ -675,6 +675,43 @@ button.db-switch::before { content: none; }
 .db-calendar-more { border: 0; background: transparent; padding: 2px 6px; text-align: left; font-size: 11.5px; color: var(--text-muted); border-radius: 4px; }
 .db-calendar-more:hover { background: var(--bg-hover); color: var(--text); }
 
+/* Property values on cards, list rows and calendar entries edit in place (CardProperty.tsx):
+   a quiet wash on hover, the focus ring on keyboard focus. Empty properties a card can fill
+   are a row of small icons ("slots") that shows while the card is hovered or focused, and
+   faintly all the time where there is no hover. */
+.db-card-prop.is-editable, .db-list-prop.is-editable, .db-calendar-prop.is-editable {
+  --db-prop-pad: 4px;
+  margin-inline: calc(var(--db-prop-pad) * -1); padding-inline: var(--db-prop-pad); border-radius: 4px;
+  cursor: default; transition: background-color 90ms ease;
+}
+.db-card-prop.is-editable { min-height: 22px; }
+.db-calendar-prop.is-editable { --db-prop-pad: 3px; border-radius: 3px; }
+.db-card-prop.is-editable:hover, .db-list-prop.is-editable:hover, .db-calendar-prop.is-editable:hover,
+.db-card-prop.is-editing, .db-list-prop.is-editing, .db-calendar-prop.is-editing {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.db-card-prop.is-editable:focus-visible, .db-list-prop.is-editable:focus-visible, .db-calendar-prop.is-editable:focus-visible,
+.db-prop-slot:focus-visible { outline: none; box-shadow: var(--focus); }
+/* A value emptied while its editor is open keeps its line: name it faintly. */
+.db-card-empty { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-faint); font-size: 12px; }
+.db-card-empty-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-prop-slots { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 0 -4px; }
+.db-prop-slots.is-inline { flex-wrap: nowrap; align-items: center; flex-shrink: 0; margin: 0; }
+.db-prop-slot {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 4px;
+  color: var(--text-faint); cursor: default;
+  transition: background-color 90ms ease, color 90ms ease;
+}
+.db-prop-slot:hover, .db-prop-slot.is-editing { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-muted); }
+.db-prop-slots, .db-prop-slots.is-inline { opacity: 0; transition: opacity 120ms ease; }
+.db-card:hover .db-prop-slots, .db-card:focus-within .db-prop-slots, .db-prop-slots:has(.is-editing),
+.db-list-row:hover .db-prop-slots.is-inline, .db-list-row:focus-within .db-prop-slots.is-inline, .db-prop-slots.is-inline:has(.is-editing) { opacity: 1; }
+@media (hover: none) {
+  .db-prop-slots, .db-prop-slots.is-inline { opacity: 0.75; }
+}
+.db-card.is-dragging .db-prop-slots { opacity: 0; }
+.db-card-editor-host { display: contents; }
+
 /* Empty / setup states */
 .db-empty-state {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;

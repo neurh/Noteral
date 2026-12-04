@@ -38,18 +38,10 @@ import {
 } from "../lib/blockActions";
 import { selectBlocks, selectedBlockIds } from "../lib/blockSelection";
 import { pageHref } from "../lib/pageHref";
+import { BLOCK_COLORS as COLORS, MOD, SHIFT, colorName, isItemFor, typeName } from "../lib/blockMenu";
 
 type AnyBlock = Block<any, any, any>;
 
-const COLORS = ["default", "gray", "brown", "red", "orange", "yellow", "green", "blue", "purple", "pink"] as const;
-
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
-const MOD = isMac ? "⌘" : "Ctrl+";
-const SHIFT = isMac ? "⇧" : "Shift+";
-
-function colorName(color: string) {
-  return color === "default" ? "Default" : color[0].toUpperCase() + color.slice(1);
-}
 
 /**
  * The block side menu: one handle (drag to move, click for the block menu) and
@@ -489,19 +481,4 @@ function ColorSection({ kind, blocks, onPick }: { kind: ColorKind; blocks: AnyBl
       ))}
     </>
   );
-}
-
-function isItemFor(item: { type: string; props?: Record<string, unknown> }, blocks: AnyBlock[]) {
-  if (!blocks.length) return false;
-  return blocks.every(
-    (b) =>
-      b.type === item.type &&
-      Object.entries(item.props ?? {}).every(([key, value]) => (b.props as Record<string, unknown>)[key] === value),
-  );
-}
-
-function typeName(block: AnyBlock) {
-  if (block.type === "database") return "Collection";
-  const spaced = block.type.replace(/([A-Z])/g, " $1");
-  return spaced[0].toUpperCase() + spaced.slice(1).toLowerCase();
 }
