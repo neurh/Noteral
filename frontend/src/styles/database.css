@@ -90,6 +90,27 @@
 .db-menu-item > .db-menu-trail:only-of-type { margin-left: auto; }
 .db-menu-sep { height: 1px; background: var(--border); margin: 4px 3px; flex: 0 0 auto; }
 .db-menu-empty { padding: 8px; color: var(--text-muted); font-size: 12px; }
+.db-menu-item.is-open { background: var(--bg-hover); color: var(--text); }
+/* Property menu → "Edit options" side menu */
+.db-options-count {
+  display: inline-grid; place-items: center; min-width: 17px; height: 16px; margin-left: 4px; padding: 0 4px; border-radius: 99px;
+  background: var(--bg-sunken); color: var(--text-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; vertical-align: 1px;
+}
+.db-options-list { max-height: min(320px, calc(100vh - 150px)); }
+.db-options-row { display: flex; align-items: center; gap: 2px; border-radius: 5px; }
+.db-options-row:hover, .db-options-row:focus-within { background: var(--bg-hover); }
+.db-options-row:hover .db-option-grip, .db-options-row:focus-within .db-option-grip { opacity: 1; }
+.db-options-row.is-dragging { opacity: 0.45; }
+.db-options-row .db-option-grip { margin-left: 2px; }
+.db-options-edit {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; min-height: 30px; padding: 0 6px 0 2px;
+  border: 0; border-radius: 5px; background: transparent; text-align: left; cursor: pointer; color: var(--text-soft);
+}
+.db-options-edit .db-chip { flex: 0 1 auto; }
+.db-options-edit > .db-chip + .db-menu-trail { margin-left: auto; }
+.db-options-edit:disabled { cursor: default; }
+.db-options-edit:disabled .db-menu-trail { display: none; }
+.db-options-add { color: var(--text-muted); }
 .db-menu-pad { padding: 4px 4px 3px; display: flex; align-items: center; gap: 6px; }
 .db-toggle-row { justify-content: space-between; cursor: pointer; }
 
@@ -630,7 +651,25 @@ button.db-switch::before { content: none; }
   border: 1px solid var(--border); border-radius: 5px; background: var(--bg); box-shadow: var(--shadow-sm);
   font-size: 12px; font-weight: 520; color: var(--text); text-align: left; cursor: pointer;
 }
-.db-calendar-item > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-calendar-item-title { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.db-calendar-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* With properties the entry grows into a small card: title, then one line per property. */
+.db-calendar-item.has-props {
+  flex-direction: column; align-items: stretch; gap: 1px; height: auto; min-height: 24px; padding: 3px 6px 4px;
+}
+.db-calendar-item.has-props .db-calendar-item-title { line-height: 16px; }
+.db-calendar-prop {
+  display: flex; align-items: center; min-width: 0; overflow: hidden;
+  font-size: 11px; font-weight: 450; line-height: 17px; color: var(--text-soft);
+}
+.db-calendar-prop .db-text, .db-calendar-prop .db-link { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Several tags: whole chips in a row, the overflow fades out instead of squeezing every chip to "B…". */
+.db-calendar-prop .db-chips { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; gap: 3px; overflow: hidden; mask-image: linear-gradient(to right, #000 calc(100% - 10px), transparent); }
+.db-calendar-prop .db-chips > .db-chip { flex-shrink: 0; }
+.db-calendar-prop .db-number { text-align: left; width: auto; }
+.db-calendar-prop .db-chip { max-width: 100%; height: 17px; line-height: 17px; padding: 0 5px; font-size: 11px; }
+.db-calendar-prop .db-check-toggle { font-size: 11px; }
+.db-calendar-item:focus-visible { outline: none; box-shadow: var(--focus); }
 .db-calendar-item:hover { border-color: var(--border-strong); background: var(--bg-hover); }
 .db-calendar-item.is-dragging { opacity: 0.4; }
 .db-calendar-more { border: 0; background: transparent; padding: 2px 6px; text-align: left; font-size: 11.5px; color: var(--text-muted); border-radius: 4px; }
@@ -782,12 +821,20 @@ button.db-prop-name-icon:hover { border-color: var(--border-strong); background:
   .db-calendar-day { min-height: 76px; padding: 2px; }
   .db-calendar-item { padding: 0 4px; font-size: 11px; height: 22px; }
   .db-calendar-item .db-title-icon { display: none; }
+  .db-calendar-item.has-props { padding: 2px 4px 3px; }
+  .db-calendar-prop { font-size: 10.5px; line-height: 16px; }
+  .db-calendar-prop .db-chip { height: 16px; line-height: 16px; padding: 0 4px; font-size: 10.5px; gap: 3px; }
   .db-calendar-weekday { padding: 5px 4px; font-size: 10.5px; }
   .db-calendar-num { min-width: 20px; height: 20px; padding: 0 3px; font-size: 11px; white-space: nowrap; }
   .db-calendar-day-head { justify-content: flex-start; }
   .db-calendar-add { display: none; }
   .db-gallery { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
   .db-list-props { display: none; }
+}
+/* Phone-width days are too narrow for property lines (the page has them): titles only. */
+@container db (max-width: 460px) {
+  .db-calendar-prop { display: none; }
+  .db-calendar-item.has-props { height: 22px; min-height: 0; padding: 0 4px; justify-content: center; }
 }
 @media (max-width: 720px) {
   .db-rowprop { grid-template-columns: minmax(96px, 120px) minmax(0, 1fr); }

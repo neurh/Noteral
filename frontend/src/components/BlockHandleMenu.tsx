@@ -1,20 +1,22 @@
-import { BlockInsertButton } from "./BlockInsertButton";
+import { BlockInsertLines, writeInsertGeometry } from "./BlockInsertLines";
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { useAppStore } from "../store";
-import { createContext, useContext, useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { Block } from "@blocknote/core";
 import { SideMenuExtension } from "@blocknote/core/extensions";
 import {
-  DragHandleButton,
   DragHandleMenu,
   SideMenu,
   SideMenuController,
+  TableHandlesController,
   TableColumnHeaderItem,
   TableRowHeaderItem,
   blockTypeSelectItems,
   useBlockNoteEditor,
   useComponentsContext,
+  useExtension,
   useExtensionState,
+  usePortalElement,
   type FloatingUIOptions,
   type SideMenuProps,
 } from "@blocknote/react";
@@ -49,13 +51,61 @@ function colorName(color: string) {
   return color === "default" ? "Default" : color[0].toUpperCase() + color.slice(1);
 }
 
-/** The block side menu with Noteral's drag-handle menu. */
+/**
+ * The block side menu: one handle (drag to move, click for the block menu) and
+ * the insert lines on the block's top and bottom edges.
+ */
 export function NoteralSideMenu(props: SideMenuProps) {
   return (
     <SideMenu {...props} dragHandleMenu={BlockHandleMenu}>
-      <BlockInsertButton />
-      <DragHandleButton {...props} dragHandleMenu={BlockHandleMenu} />
+      <BlockInsertLines />
+      <BlockHandleButton />
     </SideMenu>
+  );
+}
+
+/**
+ * The handle's mark: a 2×3 grid of dots, the familiar "take hold here" grip,
+ * drawn on whole pixels so it stays crisp at 1x.
+ */
+const GRIP_DOTS: [number, number][] = [[6, 4], [10, 4], [6, 8], [10, 8], [6, 12], [10, 12]];
+
+function GripIcon() {
+  return (
+    <svg className="block-handle-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      {GRIP_DOTS.map(([cx, cy]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.25" />)}
+    </svg>
+  );
+}
+
+/**
+ * BlockNote's drag handle with Noteral's grip: draggable, opens the block menu
+ * on click, freezes the side menu while that menu is open.
+ */
+function BlockHandleButton() {
+  const Components = useComponentsContext()!;
+  const portalElement = useContext(MenuPortalContext);
+  const sideMenu = useExtension(SideMenuExtension);
+  const block = useExtensionState(SideMenuExtension, { selector: (state) => state?.block }) as AnyBlock | undefined;
+  if (!block) return null;
+  return (
+    <Components.Generic.Menu.Root
+      onOpenChange={(open: boolean) => (open ? sideMenu.freezeMenu() : sideMenu.unfreezeMenu())}
+      position="left"
+      portalElement={portalElement}
+    >
+      <Components.Generic.Menu.Trigger>
+        <Components.SideMenu.Button
+          label="Drag to move · Click for options"
+          draggable
+          onDragStart={(event) => sideMenu.blockDragStart(event, block)}
+          onDragEnd={() => sideMenu.blockDragEnd()}
+          className="bn-button block-handle"
+          icon={<GripIcon />}
+        />
+      </Components.Generic.Menu.Trigger>
+      <BlockHandleMenu />
+    </Components.Generic.Menu.Root>
   );
 }
 
@@ -137,10 +187,35 @@ const keepInView: FloatingMiddleware = {
   },
 };
 
+/**
+ * Tells the insert lines where the block's edges are, relative to the menu's
+ * final position. Runs last, so it sees where the menu actually lands.
+ */
+const insertLineGeometry: FloatingMiddleware = {
+  name: "noteralInsertLines",
+  fn: ({ x, y, rects, elements }) => {
+    writeInsertGeometry(elements.floating, {
+      top: rects.reference.y - y,
+      bottom: rects.reference.y + rects.reference.height - y,
+      blockLeft: rects.reference.x - x,
+      blockWidth: rects.reference.width,
+    });
+    // A tall block scrolled past its top: "add above" would land out of
+    // sight, so that line steps aside (styles.css, `data-top-hidden`).
+    const element = referenceElement(elements.reference);
+    const hidden = !!element && element.getBoundingClientRect().top < visibleTop(element) - 1;
+    if (hidden) elements.floating.dataset.topHidden = "";
+    else delete elements.floating.dataset.topHidden;
+    return {};
+  },
+};
+
 // Passing middleware replaces BlockNote's own (an offset with fixed heading
 // nudges), so the alignment here covers every block type.
-const blockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { middleware: [alignToFirstLine] } };
-const tallBlockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { middleware: [alignToFirstLine, keepInView] } };
+const blockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { middleware: [alignToFirstLine, insertLineGeometry] } };
+/** Blocks often taller than the pane: their handle follows the visible part instead of leaving with the block's top. */
+const TALL_BLOCKS = new Set(["database", "table"]);
+const tallBlockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { middleware: [alignToFirstLine, keepInView, insertLineGeometry] } };
 
 /**
  * The page whose editor the side menu belongs to. With split panes the active
@@ -148,12 +223,36 @@ const tallBlockOptions: Partial<FloatingUIOptions> = { useFloatingOptions: { mid
  */
 const SideMenuPageContext = createContext<string | undefined>(undefined);
 
-/** BlockNote's side menu controller, aligned to each block's first line and kept in view on database blocks. */
+/** Where the block menu opens: the editor's own portal, outside the clipped handle layer. */
+const MenuPortalContext = createContext<HTMLElement | null>(null);
+
+/**
+ * The editor's in-page controls: the block side menu (aligned to each block's
+ * first line, kept in view on database blocks) and the table handles.
+ *
+ * They render into a layer inside the page's scroll pane, which positions
+ * them (it is `position: relative`), so the pane clips them: a handle of a
+ * block scrolled under the pane's edge, or a table's add-row/column button,
+ * never paints over the tab bar, the page header, a sidebar or the next split
+ * pane. The block menu itself still opens in the editor's portal, so a long
+ * menu is not cut off by the pane.
+ */
 export function NoteralSideMenuController({ pageId }: { pageId?: string }) {
   const type = useExtensionState(SideMenuExtension, { selector: (state) => state?.block?.type }) as string | undefined;
+  const menuPortal = usePortalElement();
+  // Inside the editor's container, so BlockNote already counts it as editor UI.
+  const [layer, setLayer] = useState<HTMLElement | null>(null);
   return (
     <SideMenuPageContext.Provider value={pageId}>
-      <SideMenuController sideMenu={NoteralSideMenu} floatingUIOptions={type === "database" ? tallBlockOptions : blockOptions} />
+      <MenuPortalContext.Provider value={menuPortal}>
+        <div className="editor-handle-layer" ref={setLayer} />
+        {layer ? (
+          <>
+            <SideMenuController sideMenu={NoteralSideMenu} floatingUIOptions={type && TALL_BLOCKS.has(type) ? tallBlockOptions : blockOptions} portalElement={layer} />
+            <TableHandlesController portalElement={layer} />
+          </>
+        ) : null}
+      </MenuPortalContext.Provider>
     </SideMenuPageContext.Provider>
   );
 }

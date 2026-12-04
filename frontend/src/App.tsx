@@ -1,4 +1,5 @@
 import { undoFromKeyboard } from "./lib/toastUndo";
+import { EDIT_KEY_EVENT, handleNativeEditKey, watchEditKeys } from "./lib/nativeEditKeys";
 import { useEffect } from "react";
 import { Events } from "@wailsio/runtime";
 import { AlertTriangle, LoaderCircle, RotateCcw } from "lucide-react";
@@ -513,6 +514,40 @@ export function makeCommands(): AppCommand[] {
       },
     },
     {
+      id: "app.undo",
+      title: "Undo",
+      category: "Pages",
+      description: "Undo the last change on the page",
+      keywords: "revert back edit history",
+      shortcut: "Ctrl/⌘ Z",
+      run: () => {
+        const state = store.getState();
+        const handle = state.activePageId ? editorBridge.get(state.activePageId) : undefined;
+        if (!handle?.undo) {
+          state.notify("Open a page to undo its changes.");
+          return;
+        }
+        handle.undo();
+      },
+    },
+    {
+      id: "app.redo",
+      title: "Redo",
+      category: "Pages",
+      description: "Redo the change you undid on the page",
+      keywords: "again forward edit history",
+      shortcut: "Ctrl/⌘ Shift Z",
+      run: () => {
+        const state = store.getState();
+        const handle = state.activePageId ? editorBridge.get(state.activePageId) : undefined;
+        if (!handle?.redo) {
+          state.notify("Open a page to redo its changes.");
+          return;
+        }
+        handle.redo();
+      },
+    },
+    {
       id: "app.view-images",
       title: "View images full size",
       category: "Pages",
@@ -821,6 +856,24 @@ export default function App() {
       console.warn("Could not subscribe to trash events", error);
     }
     return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    // Linux desktop: the window takes Ctrl+Z / Ctrl+Shift+Z before the page
+    // sees them and sends them here instead (edit_keys_linux.go).
+    const stopWatching = watchEditKeys();
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = Events.On(EDIT_KEY_EVENT, (event: { data?: unknown }) => {
+        handleNativeEditKey(Array.isArray(event?.data) ? event.data[0] : event?.data);
+      });
+    } catch (error) {
+      console.warn("Could not subscribe to edit keys", error);
+    }
+    return () => {
+      stopWatching();
+      dispose?.();
+    };
   }, []);
 
   useEffect(() => {

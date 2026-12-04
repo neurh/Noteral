@@ -127,17 +127,47 @@ export const PAGE_MIME = "application/x-noteral-page";
 /** dataTransfer type for a page tree drag; the value is a JSON array of every dragged page id, in tree order. */
 export const PAGES_MIME = "application/x-noteral-pages";
 
-const handles = new Map<string, EditorHandle>();
+/**
+ * Editors showing a page, oldest first: a pane's editor and a row peek can
+ * show the same page, and a remounted editor overlaps the one it replaces.
+ * `loadVersion` is the load of the page each editor was built from.
+ */
+const handles = new Map<string, Array<{ handle: EditorHandle; loadVersion?: number }>>();
+/**
+ * The last text of a page whose last editor went away (split, maximise, a tab
+ * moved or closed) before its edits were saved, per load of the page.
+ */
+const detached = new Map<string, { loadVersion: number; json: string }>();
 const selectionListeners = new Set<(pageId: string) => void>();
 const handleListeners = new Set<(pageId: string) => void>();
 
+function readJSON(handle: EditorHandle): string | undefined {
+  try {
+    return handle.getJSON();
+  } catch {
+    return undefined;
+  }
+}
+
 export const editorBridge = {
-  register(pageId: string, handle: EditorHandle): () => void {
-    handles.set(pageId, handle);
+  register(pageId: string, handle: EditorHandle, options?: { loadVersion?: number }): () => void {
+    const entry = { handle, loadVersion: options?.loadVersion };
+    handles.set(pageId, [...(handles.get(pageId) ?? []), entry]);
+    detached.delete(pageId);
     for (const listener of handleListeners) listener(pageId);
     return () => {
-      if (handles.get(pageId) !== handle) return;
-      handles.delete(pageId);
+      const list = handles.get(pageId) ?? [];
+      if (!list.includes(entry)) return;
+      const rest = list.filter((item) => item !== entry);
+      if (rest.length) {
+        handles.set(pageId, rest);
+      } else {
+        handles.delete(pageId);
+        // Keep what the editor showed, so a save still in the autosave delay
+        // and the editor that replaces this one both see it.
+        const json = entry.loadVersion === undefined ? undefined : readJSON(handle);
+        if (json !== undefined && entry.loadVersion !== undefined) detached.set(pageId, { loadVersion: entry.loadVersion, json });
+      }
       for (const listener of handleListeners) listener(pageId);
     };
   },
@@ -146,8 +176,39 @@ export const editorBridge = {
     handleListeners.add(listener);
     return () => handleListeners.delete(listener);
   },
+  /** The newest editor showing the page. */
   get(pageId: string): EditorHandle | undefined {
-    return handles.get(pageId);
+    const list = handles.get(pageId);
+    return list?.[list.length - 1]?.handle;
+  },
+  /** The load of the page the newest editor was built from (undefined when unknown). */
+  loadVersionOf(pageId: string): number | undefined {
+    const list = handles.get(pageId);
+    return list?.[list.length - 1]?.loadVersion;
+  },
+  /**
+   * The page's newest text for an editor about to be built from load
+   * `loadVersion`: a live editor of that load, else what the last one showed
+   * when it went away. Undefined when only the loaded document knows.
+   */
+  latestJSON(pageId: string, loadVersion: number): string | undefined {
+    const list = handles.get(pageId) ?? [];
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      if (list[index].loadVersion !== loadVersion) continue;
+      const json = readJSON(list[index].handle);
+      if (json !== undefined) return json;
+    }
+    const kept = detached.get(pageId);
+    return kept && kept.loadVersion === loadVersion ? kept.json : undefined;
+  },
+  /** What the page's last editor showed when it went away, if not yet saved. */
+  detachedJSON(pageId: string, loadVersion: number): string | undefined {
+    const kept = detached.get(pageId);
+    return kept && kept.loadVersion === loadVersion ? kept.json : undefined;
+  },
+  /** Drops a detached editor's text: it was saved, or the page was reloaded. */
+  forget(pageId: string, json?: string) {
+    if (json === undefined || detached.get(pageId)?.json === json) detached.delete(pageId);
   },
   has(pageId: string): boolean {
     return handles.has(pageId);

@@ -76,7 +76,7 @@ export async function addRowFromTemplate(
   databaseId: string,
   templateId: string,
   seed: RowValues = {},
-  options: { extra?: RowValues; title?: string } = {},
+  options: { extra?: RowValues; title?: string; fallbackTitle?: string } = {},
 ): Promise<PageMeta | null> {
   const meta = databaseMeta(databaseId);
   const template = pageFromState(useAppStore.getState(), templateId);
@@ -85,7 +85,8 @@ export async function addRowFromTemplate(
   // Two-way links that may only point at one row stay with the template.
   const own = relationValuesForCopy(databaseId, schema, parseRowValues(template.data));
   const values = rowValuesFromTemplate(schema, own, seed, options.extra);
-  const title = options.title ?? rowTitleFromTemplate(template.title, templateValues(new Date()));
+  // `fallbackTitle` (a view's title filter) fills in when the template has no title.
+  const title = options.title ?? (rowTitleFromTemplate(template.title, templateValues(new Date())) || options.fallbackTitle || "");
   const page = await useAppStore.getState().createFromTemplate(templateId, {
     parentId: databaseId,
     title,

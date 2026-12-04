@@ -258,7 +258,12 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     lastX: number;
     lastY: number;
   } | null>(null);
-  const initialContent = useMemo(() => parseDocument(page.docJson), [page.id, page.loadVersion]);
+  // A pane split, maximised or moved remounts its editors: start from the text
+  // the page's editor shows (or showed when it went away), not the saved copy.
+  const initialContent = useMemo(
+    () => parseDocument(editorBridge.latestJSON(page.id, page.loadVersion) ?? page.docJson),
+    [page.id, page.loadVersion],
+  );
   const canRepositionCover = isPositionableCover(page.cover);
   const cover = coverStyle(withCoverPosition(page.cover, coverOffset.x, coverOffset.y));
   const icon = parsePageIcon(page.icon) ? page.icon : "";
@@ -391,7 +396,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       ready.current = true;
     }, 120);
     return () => clearTimeout(timer);
-  }, [page.id, page.loadVersion, page.docJson]);
+    // Not on docJson: a save updates it while the person types.
+  }, [page.id, page.loadVersion]);
 
   const publishStats = useCallback(() => {
     if (statsTimer.current) {
@@ -770,8 +776,8 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       },
       openImageViewer: kind !== "page" ? undefined : (blockId?: string) => openImageViewerRef.current(blockId),
     };
-    return editorBridge.register(page.id, handle);
-  }, [editor, page.id, kind]);
+    return editorBridge.register(page.id, handle, { loadVersion: page.loadVersion });
+  }, [editor, page.id, page.loadVersion, kind]);
 
   // The page's images, full size: double-click one (a click on a locked page),
   // the toolbar's "View full size", or the "View images" command.
@@ -1473,6 +1479,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
               formattingToolbar={false}
               linkToolbar={false}
               sideMenu={false}
+              tableHandles={false}
               editable={!readOnly}
               spellCheck={spellcheck}
               className={`noteral-editor${readOnly ? " is-read-only" : ""}`}

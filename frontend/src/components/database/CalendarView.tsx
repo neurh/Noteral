@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   dateEnd,
+  cellValue,
   dateStart,
   localDateOf,
   parseISODate,
@@ -12,6 +13,9 @@ import {
   type RowValues,
 } from "../../lib/database";
 import { PageIcon } from "../PageIcon";
+import { shownProperties } from "./Cards";
+import { CheckboxToggle } from "./CellMarks";
+import { CellDisplay } from "./CellValue";
 import { monthGrid } from "./DatePicker";
 import type { DatabaseApi } from "./useDatabase";
 
@@ -168,26 +172,20 @@ export function CalendarView({ db, view, rows, onAddRow, onOpenSettings }: Calen
               </div>
               <div className="db-calendar-items">
                 {items.slice(0, 4).map((row) => (
-                  <button
+                  <CalendarItem
                     key={row.id}
-                    type="button"
-                    className={`db-calendar-item ${dragRow === row.id ? "is-dragging" : ""}`}
+                    db={db}
+                    view={view}
+                    row={row}
+                    dateProperty={property.id}
                     draggable={editable}
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("application/x-noteral-row", row.id);
-                      setDragRow(row.id);
-                    }}
+                    dragging={dragRow === row.id}
+                    onDragStart={() => setDragRow(row.id)}
                     onDragEnd={() => {
                       setDragRow(null);
                       setOverDay(null);
                     }}
-                    onClick={() => db.openRow(row.id)}
-                    title={row.meta.title}
-                  >
-                    {row.meta.icon ? <PageIcon value={row.meta.icon} size={12} /> : null}
-                    <span>{row.meta.title || "Untitled"}</span>
-                  </button>
+                  />
                 ))}
                 {items.length > 4 ? <span className="db-calendar-more">+{items.length - 4} more</span> : null}
               </div>
@@ -195,6 +193,58 @@ export function CalendarView({ db, view, rows, onAddRow, onOpenSettings }: Calen
           );
         })}
       </div>
+    </div>
+  );
+}
+
+interface CalendarItemProps {
+  db: DatabaseApi;
+  view: DatabaseView;
+  row: DatabaseRow;
+  dateProperty: string;
+  draggable: boolean;
+  dragging: boolean;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+}
+
+/** One page on a day: its title, then the view's visible properties (the date itself is implied by the day). */
+function CalendarItem({ db, view, row, dateProperty, draggable, dragging, onDragStart, onDragEnd }: CalendarItemProps) {
+  const properties = shownProperties(db, view, row, dateProperty);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className={`db-calendar-item ${properties.length ? "has-props" : ""} ${dragging ? "is-dragging" : ""}`}
+      draggable={draggable}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("application/x-noteral-row", row.id);
+        onDragStart();
+      }}
+      onDragEnd={onDragEnd}
+      onClick={() => db.openRow(row.id)}
+      onKeyDown={(event) => {
+        if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
+          event.preventDefault();
+          db.openRow(row.id);
+        }
+      }}
+      title={row.meta.title}
+    >
+      <span className="db-calendar-item-title">
+        {row.meta.icon ? <PageIcon value={row.meta.icon} size={12} /> : null}
+        <span className="db-calendar-item-name">{row.meta.title || "Untitled"}</span>
+      </span>
+      {properties.map((p) => (
+        <span key={p.id} className={`db-calendar-prop type-${p.type}`} title={p.name}>
+          {p.type === "checkbox" ? (
+            <CheckboxToggle checked={!!cellValue(row, p)} name={p.name} showName onToggle={() => db.setValue(row.id, p.id, !cellValue(row, p))} />
+          ) : (
+            <CellDisplay property={p} row={row} compact db={db} />
+          )}
+        </span>
+      ))}
     </div>
   );
 }

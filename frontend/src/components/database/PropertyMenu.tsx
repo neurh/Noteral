@@ -8,6 +8,8 @@ import {
   Copy,
   EyeOff,
   Gauge,
+  GripVertical,
+  ListChecks,
   ListFilter,
   Plus,
   Puzzle,
@@ -25,6 +27,7 @@ import { customConfig } from "./CustomCell";
 import {
   NUMBER_FORMATS,
   PROPERTY_TYPES,
+  STATUS_GROUPS,
   TITLE_ID,
   defaultFilter,
   hasOptions,
@@ -147,28 +150,54 @@ function CustomConfigSection({ db, property }: { db: DatabaseApi; property: Prop
   );
 }
 
-function OptionsSection({ db, property }: { db: DatabaseApi; property: Property }) {
+/** Moves an option one step up or down, or onto another option's place (drag). */
+function moveOption(db: DatabaseApi, propertyId: string, optionId: string, to: number | string) {
+  db.updateSchema((schema) => {
+    const target = schema.properties.find((p) => p.id === propertyId);
+    if (!target?.options) return;
+    const list = [...target.options];
+    const from = list.findIndex((o) => o.id === optionId);
+    const index = typeof to === "string" ? list.findIndex((o) => o.id === to) : from + to;
+    if (from < 0 || index < 0 || index >= list.length || index === from) return;
+    const [moved] = list.splice(from, 1);
+    list.splice(index, 0, moved);
+    target.options = list;
+  });
+}
+
+/**
+ * The option list of a select / multi-select / status property, as a side menu
+ * of the property menu: add, reorder (drag, or Alt+↑/↓), and open one to
+ * rename, recolour, regroup or delete it.
+ */
+export function OptionsMenu({ db, property, anchor, onClose }: { db: DatabaseApi; property: Property; anchor: HTMLElement; onClose: () => void }) {
   const [editing, setEditing] = useState<{ option: SelectOption; anchor: HTMLElement } | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
-  const options = property.options ?? [];
-  const add = () => {
+  const [dragId, setDragId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const live = db.schema.properties.find((p) => p.id === property.id) ?? property;
+  const options = live.options ?? [];
+  const add = (keepOpen = false) => {
     const name = (draft ?? "").trim();
-    setDraft(null);
+    setDraft(keepOpen ? "" : null);
     if (!name || options.some((o) => o.name.toLowerCase() === name.toLowerCase())) return;
     db.updateSchema((schema) => {
       const target = schema.properties.find((p) => p.id === property.id);
       if (target) target.options = [...(target.options ?? []), { id: uid("opt"), name, color: nextOptionColor(target.options ?? []), ...(property.type === "status" ? { group: "todo" as const } : {}) }];
     });
   };
+  const focusRow = (id: string) => requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-option-id="${id}"]`)?.focus());
   return (
-    <>
-      <div className="db-menu-label db-menu-label-row">
-        Options
-        <button type="button" className="icon-button tiny" aria-label="Add an option" onClick={() => setDraft("")}>
-          <Plus size={13} />
-        </button>
-      </div>
-      <div className="db-menu-scroll is-short">
+    <Popover anchor={anchor} onClose={onClose} placement="right-start" width={240} label={`${live.name || "Property"} options`}>
+      <div className="db-menu db-options-menu">
+        <div className="db-menu-label db-menu-label-row">
+          <span>Options <span className="db-options-count">{options.length}</span></span>
+          {!db.locked ? (
+            <button type="button" className="icon-button tiny" aria-label="Add an option" title="Add an option" onClick={() => setDraft("")}>
+              <Plus size={13} />
+            </button>
+          ) : null}
+        </div>
         {draft !== null ? (
           <div className="db-menu-pad">
             <input
@@ -178,9 +207,10 @@ function OptionsSection({ db, property }: { db: DatabaseApi; property: Property 
               placeholder="Option name"
               aria-label="New option name"
               onChange={(event) => setDraft(event.target.value)}
-              onBlur={add}
+              onBlur={() => add()}
               onKeyDown={(event) => {
-                if (event.key === "Enter") add();
+                // Enter adds and stays ready for the next one.
+                if (event.key === "Enter") add(true);
                 if (event.key === "Escape") {
                   event.stopPropagation();
                   setDraft(null);
@@ -189,29 +219,71 @@ function OptionsSection({ db, property }: { db: DatabaseApi; property: Property 
             />
           </div>
         ) : null}
-        {options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            className="db-menu-item"
-            onClick={(event) => setEditing({ option, anchor: event.currentTarget })}
-          >
-            <OptionChip option={option} status={property.type === "status"} />
-            <ChevronRight size={14} className="db-menu-trail" />
+        <div ref={listRef} className="db-menu-scroll db-options-list" role="list" aria-label="Options">
+          {options.map((option, index) => (
+            <div
+              key={option.id}
+              role="listitem"
+              className={`db-options-row ${dragId === option.id ? "is-dragging" : ""}`}
+              draggable={!db.locked}
+              onDragStart={(event) => {
+                setDragId(option.id);
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", option.id);
+              }}
+              onDragOver={(event) => {
+                if (dragId) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (dragId && dragId !== option.id) moveOption(db, property.id, dragId, option.id);
+                setDragId(null);
+              }}
+              onDragEnd={() => setDragId(null)}
+            >
+              {!db.locked ? <GripVertical size={13} className="db-option-grip" aria-hidden /> : null}
+              <button
+                type="button"
+                className="db-options-edit"
+                data-option-id={option.id}
+                aria-label={`Edit ${option.name}${options.length > 1 ? `, ${index + 1} of ${options.length}. Alt+Up or Alt+Down moves it` : ""}`}
+                disabled={db.locked}
+                onClick={(event) => setEditing({ option, anchor: event.currentTarget })}
+                onKeyDown={(event) => {
+                  if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+                  event.preventDefault();
+                  moveOption(db, property.id, option.id, event.key === "ArrowUp" ? -1 : 1);
+                  focusRow(option.id);
+                }}
+              >
+                <OptionChip option={option} status={property.type === "status"} />
+                {property.type === "status" ? <span className="db-menu-value">{STATUS_GROUPS.find((g) => g.id === (option.group ?? "todo"))?.name}</span> : null}
+                <ChevronRight size={14} className="db-menu-trail" />
+              </button>
+            </div>
+          ))}
+          {!options.length && draft === null ? <div className="db-menu-empty">No options yet</div> : null}
+        </div>
+        {!db.locked && draft === null ? (
+          <button type="button" className="db-menu-item db-options-add" onClick={() => setDraft("")}>
+            <Plus size={14} /> Add an option
           </button>
-        ))}
-        {!options.length && draft === null ? <div className="db-menu-empty">No options</div> : null}
+        ) : null}
       </div>
       {editing ? (
         <OptionEditor
           anchor={editing.anchor}
-          property={property}
+          property={live}
           option={options.find((o) => o.id === editing.option.id) ?? editing.option}
           updateSchema={db.updateSchema}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            const id = editing.option.id;
+            setEditing(null);
+            if (options.some((o) => o.id === id)) focusRow(id);
+          }}
         />
       ) : null}
-    </>
+    </Popover>
   );
 }
 
@@ -227,13 +299,18 @@ interface PropertyMenuProps {
   onFilter?: (ruleId: string) => void;
 }
 
+function optionCount(property: Property): string {
+  const n = property.options?.length ?? 0;
+  return n ? String(n) : "None";
+}
+
 /** Column header / property menu: rename, type, sort, filter, hide, delete. */
 export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, onFilter }: PropertyMenuProps) {
   const liveName = db.schema.properties.find((item) => item.id === property.id)?.name ?? property.name;
   // Until it's typed in, the name field follows the live name (a relation renames itself after its database).
   const [typed, setName] = useState<string | null>(null);
   const name = typed ?? liveName;
-  const [sub, setSub] = useState<{ kind: "type" | "format" | "display"; anchor: HTMLElement } | null>(null);
+  const [sub, setSub] = useState<{ kind: "type" | "format" | "display" | "options"; anchor: HTMLElement } | null>(null);
   // A new, empty formula opens straight into the editor.
   const [editFormula, setEditFormula] = useState(() => property.type === "formula" && !property.formula?.trim());
   const isTitle = property.id === TITLE_ID;
@@ -337,10 +414,23 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
           </button>
         ) : null}
         {hasOptions(property.type) ? (
-          <>
-            <div className="db-menu-sep" />
-            <OptionsSection db={db} property={property} />
-          </>
+          <button
+            type="button"
+            className={`db-menu-item ${sub?.kind === "options" ? "is-open" : ""}`}
+            aria-haspopup="dialog"
+            aria-expanded={sub?.kind === "options"}
+            onClick={(event) => setSub({ kind: "options", anchor: event.currentTarget })}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowRight") {
+                event.preventDefault();
+                setSub({ kind: "options", anchor: event.currentTarget });
+              }
+            }}
+          >
+            <ListChecks size={14} /> Edit options
+            <span className="db-menu-value">{optionCount(liveType)}</span>
+            <ChevronRight size={14} className="db-menu-trail" />
+          </button>
         ) : null}
         {property.type === "custom" ? <CustomConfigSection db={db} property={property} /> : null}
         {view ? (
@@ -442,6 +532,18 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
             }}
           />
         </Suspense>
+      ) : null}
+      {sub?.kind === "options" ? (
+        <OptionsMenu
+          db={db}
+          property={property}
+          anchor={sub.anchor}
+          onClose={() => {
+            const from = sub.anchor;
+            setSub(null);
+            from.focus({ preventScroll: true });
+          }}
+        />
       ) : null}
       {sub?.kind === "type" ? (
         <Popover anchor={sub.anchor} onClose={() => setSub(null)} placement="right-start" width={240} label="Property type">

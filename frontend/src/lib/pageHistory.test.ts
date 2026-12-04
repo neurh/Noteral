@@ -54,3 +54,31 @@ describe("labels", () => {
     expect(wordCountLabel(1200)).toMatch(/^1.?200 words$/);
   });
 });
+
+describe("clean history lines", () => {
+  it("lifts the block kind out of the Markdown and drops inline syntax", async () => {
+    const { cleanDiffLine } = await import("./pageHistory");
+    expect(cleanDiffLine({ kind: "same", text: "## Make **text** stand out" })).toEqual({ look: "h2", depth: 0, segments: [{ kind: "same", text: "Make text stand out" }] });
+    expect(cleanDiffLine({ kind: "added", text: "> 💡 Hover a [block](https://x.dev) and `drag`" }).segments[0].text).toBe("💡 Hover a block and drag");
+    expect(cleanDiffLine({ kind: "same", text: "    - nested" })).toMatchObject({ look: "bullet", depth: 2 });
+    expect(cleanDiffLine({ kind: "same", text: "- [x] Ship it" })).toMatchObject({ look: "done", segments: [{ text: "Ship it" }] });
+    expect(cleanDiffLine({ kind: "same", text: "| a | b |" }).segments[0].text).toBe("a   ·   b");
+    expect(cleanDiffLine({ kind: "same", text: "| --- | :-: |" }).look).toBe("rule");
+    expect(cleanDiffLine({ kind: "same", text: "Select it to make it <u>underlined</u>, ~~struck~~." }).segments[0].text).toBe("Select it to make it underlined, struck.");
+  });
+
+  it("keeps word marks while stripping the prefix", async () => {
+    const { cleanDiffLine } = await import("./pageHistory");
+    const line = cleanDiffLine({ kind: "removed", text: "## Old title", segments: [{ kind: "same", text: "## " }, { kind: "removed", text: "Old" }, { kind: "same", text: " title" }] });
+    expect(line).toEqual({ look: "h2", depth: 0, segments: [{ kind: "removed", text: "Old" }, { kind: "same", text: " title" }] });
+  });
+
+  it("measures how many words each version added", async () => {
+    const { versionWordDeltas, wordDeltaLabel } = await import("./pageHistory");
+    const deltas = versionWordDeltas([{ id: 3, wordCount: 120 }, { id: 2, wordCount: 100 }, { id: 1, wordCount: 101 }]);
+    expect([...deltas]).toEqual([[3, 20], [2, -1], [1, null]]);
+    expect(wordDeltaLabel(20)).toBe("+20 words");
+    expect(wordDeltaLabel(-1)).toBe("−1 word");
+    expect(wordDeltaLabel(0)).toBe("");
+  });
+});

@@ -769,7 +769,11 @@ export function newView(type: ViewType, schema?: DatabaseSchema, name?: string):
   };
   if (schema) {
     if (type === "board") view.groupBy = schema.properties.find((p) => p.type === "status" || p.type === "select")?.id;
-    if (type === "calendar") view.dateProperty = schema.properties.find((p) => p.type === "date")?.id;
+    if (type === "calendar") {
+      view.dateProperty = schema.properties.find((p) => p.type === "date")?.id;
+      // Calendar entries start as titles only; properties are turned on in settings.
+      view.hidden = schema.properties.map((p) => p.id);
+    }
     if (type === "gallery" || type === "list") {
       // Cards and list rows start quiet: only the first couple of properties.
       view.hidden = schema.properties.slice(2).map((p) => p.id);
@@ -1139,7 +1143,7 @@ function dateKey(property: Property, value: unknown): string {
   return dateStart(value);
 }
 
-export function matchesFilter(row: DatabaseRow, input: Property, rule: FilterRule): boolean {
+export function matchesFilter(row: DatabaseRow, input: Property, rule: FilterRule, now = new Date()): boolean {
   if (!filterIsActive(rule)) return true;
   const property = asValueProperty(input);
   const value = cellValue(row, property);
@@ -1189,10 +1193,10 @@ export function matchesFilter(row: DatabaseRow, input: Property, rule: FilterRul
       const key = dateKey(property, value);
       if (!key) return false;
       if (rule.op === "within") {
-        const range = dateRangeOf(rule.value);
+        const range = dateRangeOf(rule.value, now);
         return range ? key >= range[0] && key <= range[1] : true;
       }
-      const target = resolveFilterDate(rule.value);
+      const target = resolveFilterDate(rule.value, now);
       switch (rule.op) {
         case "is": return key === target;
         case "before": return key < target;
@@ -1432,26 +1436,138 @@ export function groupRows(rows: DatabaseRow[], input: Property | undefined): Boa
   return [...groups, none];
 }
 
-/** Values a new row should start with so it lands inside the current view. */
-export function seedValuesForView(schema: DatabaseSchema, view: DatabaseView): RowValues {
-  const values: RowValues = {};
-  for (const rule of view.filters) {
-    const property = propertyById(schema, rule.propertyId);
-    if (!property || property.id === TITLE_ID || isComputed(property.type) || !filterIsActive(rule)) continue;
-    if (values[property.id] !== undefined) continue;
-    if ((property.type === "select" || property.type === "status") && rule.op === "is") values[property.id] = rule.value;
-    else if (property.type === "multiSelect" && rule.op === "contains") values[property.id] = Array.isArray(rule.value) ? rule.value.slice(0, 1) : [rule.value];
-    else if (property.type === "relation" && rule.op === "contains") {
-      // Only page ids (picked in the filter) can be linked; text filters seed nothing.
-      const first = (Array.isArray(rule.value) ? rule.value : [rule.value]).map(String).find((id) => relatedPageLookup(id));
-      if (first) values[property.id] = [first];
+/**
+ * The filter rules a new row must pass to show in a view: the simple filters
+ * (when they are ANDed, or there is only one) and the advanced tree's AND
+ * branches. An OR with more than one live branch has no single answer, so it
+ * seeds nothing.
+ */
+function seedRules(schema: DatabaseSchema, view: DatabaseView): FilterRule[] {
+  const live = (rule: FilterRule) => !!propertyById(schema, rule.propertyId) && filterIsActive(rule);
+  const out: FilterRule[] = [];
+  const simple = view.filters.filter(live);
+  if (simple.length === 1 || view.filterMode !== "or") out.push(...simple);
+  const walk = (group: FilterGroup, depth: number) => {
+    if (depth > 4) return;
+    const items = group.items.filter((node) => (isFilterGroup(node) ? countRules(node) > 0 : live(node)));
+    if (group.mode === "or" && items.length > 1) return;
+    for (const node of items) {
+      if (isFilterGroup(node)) walk(node, depth + 1);
+      else out.push(node);
     }
-    else if (property.type === "checkbox" && rule.op === "is") values[property.id] = !!rule.value;
-    else if (property.type === "number" && (rule.op === "eq" || rule.op === "gte" || rule.op === "lte")) values[property.id] = Number(rule.value);
-    else if (property.type === "date" && (rule.op === "is" || rule.op === "onOrAfter" || rule.op === "onOrBefore")) values[property.id] = { start: String(rule.value) };
-    else if ((property.type === "text" || property.type === "url" || property.type === "email" || property.type === "phone") && (rule.op === "is" || rule.op === "contains" || rule.op === "startsWith")) values[property.id] = String(rule.value);
+  };
+  if (view.advanced) walk(view.advanced, 0);
+  return out;
+}
+
+/** An option id from a filter target: the id itself, or an option's name. */
+function seedOptionId(property: Property, target: unknown): string | undefined {
+  const options = property.options ?? [];
+  if (typeof target !== "string" || !target) return undefined;
+  if (options.some((option) => option.id === target)) return target;
+  const name = target.trim().toLowerCase();
+  return options.find((option) => option.name.trim().toLowerCase() === name)?.id;
+}
+
+function shiftISODay(day: string, days: number): string {
+  const date = parseISODate(day);
+  return date ? toISODate(shiftDays(date, days)) : "";
+}
+
+/** A value that passes one rule, or undefined when the rule doesn't pin one down. */
+function seedForRule(property: Property, rule: FilterRule, now: Date): unknown {
+  const targets = Array.isArray(rule.value) ? rule.value : [rule.value];
+  switch (property.type) {
+    case "select":
+    case "status":
+      if (rule.op !== "is") return undefined;
+      return targets.map((target) => seedOptionId(property, target)).find(Boolean);
+    case "multiSelect": {
+      if (rule.op !== "contains") return undefined;
+      const id = targets.map((target) => seedOptionId(property, target)).find(Boolean);
+      return id ? [id] : undefined;
+    }
+    case "relation": {
+      if (rule.op !== "contains") return undefined;
+      // Only page ids (picked in the filter) can be linked; text filters seed nothing.
+      const id = targets.map((target) => String(target ?? "")).find((target) => !!target && relatedPageLookup(target));
+      return id ? [id] : undefined;
+    }
+    case "checkbox":
+      if (rule.op === "is") return !!rule.value;
+      return rule.op === "isNotEmpty" ? true : undefined;
+    case "number": {
+      const n = Number(rule.value);
+      if (rule.value === "" || !Number.isFinite(n)) return undefined;
+      if (rule.op === "eq" || rule.op === "gte" || rule.op === "lte") return n;
+      if (rule.op === "gt") return n + 1;
+      if (rule.op === "lt") return n - 1;
+      return undefined;
+    }
+    case "date": {
+      if (rule.op === "within") {
+        const range = dateRangeOf(rule.value, now);
+        if (!range) return undefined;
+        const today = toISODate(now);
+        return { start: today >= range[0] && today <= range[1] ? today : range[0] };
+      }
+      const day = resolveFilterDate(rule.value, now);
+      if (!parseISODate(day)) return undefined;
+      const start =
+        rule.op === "is" || rule.op === "onOrAfter" || rule.op === "onOrBefore" ? day
+        : rule.op === "after" ? shiftISODay(day, 1)
+        : rule.op === "before" ? shiftISODay(day, -1)
+        : "";
+      return start ? { start } : undefined;
+    }
+    case "text":
+    case "url":
+    case "email":
+    case "phone":
+      return rule.op === "is" || rule.op === "contains" || rule.op === "startsWith" || rule.op === "endsWith" ? String(rule.value) : undefined;
+    default:
+      // Computed and plugin types: nothing a new row can be given.
+      return undefined;
   }
-  return values;
+}
+
+/**
+ * What a new row should start with so it lands inside a view: values (and a
+ * title) inferred from its filters. Every rule on a property is checked against
+ * the inferred value, so "Estimate > 3 and < 4" or "Status is A and is not A"
+ * seed nothing rather than something the view would hide.
+ */
+export function seedForView(schema: DatabaseSchema, view: DatabaseView, now = new Date()): { values: RowValues; title: string } {
+  const byProperty = new Map<string, FilterRule[]>();
+  for (const rule of seedRules(schema, view)) byProperty.set(rule.propertyId, [...(byProperty.get(rule.propertyId) ?? []), rule]);
+  const values: RowValues = {};
+  let title = "";
+  for (const [id, rules] of byProperty) {
+    const property = propertyById(schema, id);
+    if (!property || (id !== TITLE_ID && isComputed(property.type))) continue;
+    // Option rules are checked by id, also when one was saved with an option's name.
+    const checks = hasOptions(property.type)
+      ? rules.map((rule) => ({ ...rule, value: Array.isArray(rule.value) ? rule.value.map((target) => seedOptionId(property, target) ?? target) : seedOptionId(property, rule.value) ?? rule.value }))
+      : rules;
+    const passes = (value: unknown) => {
+      const row: DatabaseRow = { id: "", meta: { title: id === TITLE_ID ? String(value) : "" } as PageMeta, values: { [id]: value } };
+      return checks.every((rule) => matchesFilter(row, property, rule, now));
+    };
+    const candidates = rules.map((rule) => seedForRule(property, rule, now)).filter((value) => value !== undefined);
+    if (!candidates.length) continue;
+    // Several "contains" rules on one multi-select all hold at once.
+    const merged = property.type === "multiSelect" || property.type === "relation" ? [[...new Set(candidates.flat() as string[])], ...candidates] : candidates;
+    const value = merged.find(passes);
+    if (value === undefined) continue;
+    if (id === TITLE_ID) title = String(value);
+    else values[id] = value;
+  }
+  return { values, title };
+}
+
+/** Values a new row should start with so it lands inside the current view. */
+export function seedValuesForView(schema: DatabaseSchema, view: DatabaseView, now = new Date()): RowValues {
+  return seedForView(schema, view, now).values;
 }
 
 /** Converts a stored value when a property changes type, keeping what it can. */

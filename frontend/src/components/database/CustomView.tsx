@@ -8,6 +8,7 @@ import {
   isComputed,
   optionById,
   propertyById,
+  seedForView,
   visiblePropertyIds,
   type DatabaseRow,
   type DatabaseView,
@@ -148,7 +149,9 @@ export function CustomView({ db, view, rows, inline }: { db: DatabaseApi; view: 
       if (property.id === TITLE_ID) db.renameRow(String(data.id), String(data.value ?? ""));
       else if (!isComputed(property.type)) db.setValue(String(data.id), property.id, storedValue(property, data.value));
     } else if (name === "database:addRow") {
-      void db.addRow(writableValues(db, data.values), typeof data.title === "string" ? data.title : undefined);
+      // Like "New", a row starts with the view's filter values; the view's own values win.
+      const seed = seedForView(db.schema, view);
+      void db.addRow({ ...seed.values, ...writableValues(db, data.values) }, typeof data.title === "string" && data.title ? data.title : seed.title);
     } else if (name === "database:deleteRow" && known(data.id)) {
       void db.deleteRows([String(data.id)]);
     }

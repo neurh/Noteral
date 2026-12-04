@@ -36,4 +36,31 @@ describe("editor bridge", () => {
     expect(editorBridge.get("pg_replace")).toBe(newHandle);
     disposeNew();
   });
+
+  it("hands the page back to the older editor when a second one closes", () => {
+    const pane = handle();
+    const peek = handle();
+    const disposePane = editorBridge.register("pg_two", pane, { loadVersion: 1 });
+    const disposePeek = editorBridge.register("pg_two", peek, { loadVersion: 1 });
+    expect(editorBridge.get("pg_two")).toBe(peek);
+    disposePeek();
+    expect(editorBridge.get("pg_two")).toBe(pane);
+    disposePane();
+    expect(editorBridge.has("pg_two")).toBe(false);
+    editorBridge.forget("pg_two");
+  });
+
+  it("remembers the last text of an editor that went away, for the same load only", () => {
+    let text = '[{"id":"a"}]';
+    const live = { ...handle(), getJSON: () => text };
+    const dispose = editorBridge.register("pg_gone", live, { loadVersion: 2 });
+    text = '[{"id":"b"}]';
+    expect(editorBridge.latestJSON("pg_gone", 2)).toBe(text);
+    dispose();
+    text = "never read again";
+    expect(editorBridge.latestJSON("pg_gone", 2)).toBe('[{"id":"b"}]');
+    expect(editorBridge.latestJSON("pg_gone", 3)).toBeUndefined();
+    editorBridge.forget("pg_gone");
+    expect(editorBridge.latestJSON("pg_gone", 2)).toBeUndefined();
+  });
 });

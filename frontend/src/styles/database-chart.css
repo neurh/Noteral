@@ -16,7 +16,10 @@
   --chart-tone-red: #dd6352;
 }
 
-.db-chart { position: relative; min-width: 0; margin-top: 6px; }
+/* isolation: ECharts gives its tooltip z-index 9999999. Without a stacking context here that
+   node competes with the app's popovers (it can cover a menu), and WebKitGTK lifts the page
+   scroller's scrollbar above it, so the scrollbar is painted over every open menu. */
+.db-chart { position: relative; isolation: isolate; min-width: 0; margin-top: 6px; }
 .db-chart.is-inline { margin-top: 2px; }
 
 /* Quiet strip above the plot: measure + total, and a note when trimmed. */

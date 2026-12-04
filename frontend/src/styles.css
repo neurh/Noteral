@@ -998,44 +998,90 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .noteral-editor .bn-block-content[data-content-type="table"] th { background: var(--bg-sunken); font-weight: 600; }
 [data-editor-font="sans"] .noteral-editor .bn-block-content[data-content-type="table"] :is(td, th) { font-family: var(--font-ui); }
 .noteral-editor .bn-block-content[data-content-type="checkListItem"][data-checked="true"] .bn-inline-content { color: var(--text-muted); text-decoration-color: var(--text-faint); }
-.noteral-editor .bn-side-menu { color: var(--text-faint); }
-.noteral-editor .bn-side-menu button:hover { background: var(--bg-hover); }
-.noteral-editor .bn-side-menu { overflow: visible; }
+/* The positioned layer the block handle and the table handles render into
+   (NoteralSideMenuController): being inside the page's scroller, it makes the
+   scroller clip them to the pane. Zero-size, so it never takes up room. */
+.noteral-editor .editor-handle-layer { position: relative; width: 0; height: 0; }
 
-/* The "+" sits beside the six dots; hovering it draws the line where the new
-   block will land (above or below, by the pointer's half of the block). */
-.noteral-editor .bn-side-menu .block-insert-button {
-  display: grid; place-items: center;
-  width: 22px; height: 24px; padding: 0; margin: 0;
-  border: 0; border-radius: 6px;
-  background: transparent; color: var(--text-faint);
-  cursor: pointer;
+/* The block side menu: one column beside the block's first line, a short
+   line, the six-dot grip, a short line, all centred on one axis. Hovering a
+   line turns it into a "+" and draws a guide across the block's edge where
+   the new block lands. The guide geometry (--insert-*, px from the menu's
+   top) is written by the menu's positioning middleware. */
+.noteral-editor .bn-side-menu { --grip-w: 20px; color: var(--text-faint); overflow: visible; height: 30px; align-items: center; }
+.noteral-editor .bn-side-menu .block-handle.mantine-ActionIcon-root {
+  width: var(--grip-w); min-width: var(--grip-w); height: 20px; min-height: 20px; padding: 0; margin-right: 2px;
+  border-radius: 6px; color: var(--text-faint); background: transparent; cursor: grab;
   transition: color 0.12s ease, background-color 0.12s ease;
 }
-.noteral-editor .bn-side-menu .block-insert-button:hover,
-.noteral-editor .bn-side-menu .block-insert-button:focus-visible {
-  color: var(--accent-deep, var(--accent));
-  background: var(--bg-hover);
-  outline: none;
+.noteral-editor .bn-side-menu .block-handle.mantine-ActionIcon-root:hover,
+.noteral-editor .bn-side-menu .block-handle.mantine-ActionIcon-root[aria-expanded="true"] { color: var(--text-muted); background: var(--bg-hover); }
+.noteral-editor .bn-side-menu .block-handle.mantine-ActionIcon-root:active { cursor: grabbing; }
+.noteral-editor .bn-side-menu .block-handle.mantine-ActionIcon-root:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.noteral-editor .bn-side-menu .block-handle svg.block-handle-icon { display: block; width: 16px; height: 16px; color: inherit; fill: currentColor; }
+
+/* The lines: 8px hit boxes centred 14px above and below the grip's centre
+   (the menu's 15px), so dash – grip – dash read as one evenly spaced column. */
+.noteral-editor .block-insert {
+  --edge: 1px;
+  position: absolute; left: 0; top: calc(var(--edge) - 4px); width: var(--grip-w); height: 8px; z-index: 1;
+  /* One fixed 8px track: the 16px "+" overflows it evenly instead of growing
+     the row and pushing the resting line off its centre. */
+  display: grid; grid-template: 8px / var(--grip-w); place-items: center; padding: 0; margin: 0;
+  border: 0; background: transparent; color: var(--text-faint); cursor: pointer;
+  outline: none; -webkit-tap-highlight-color: transparent;
 }
-.block-insert-line {
-  position: fixed; z-index: 39; height: 2px; margin-top: -1px;
-  border-radius: 2px; pointer-events: none;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
-  animation: block-insert-line-in 0.14s ease-out;
-  transform-origin: left center;
+.noteral-editor .block-insert[data-side="after"] { --edge: 29px; }
+/* The resting mark: a short line as wide as the dot grid, a quiet echo of the guide. */
+.noteral-editor .block-insert::before {
+  content: ""; grid-area: 1 / 1; width: 8px; height: 2px; border-radius: 1px;
+  background: currentColor; opacity: 0.6;
+  transition: opacity 0.12s ease, width 0.14s ease;
 }
-.block-insert-line::before {
-  content: ""; position: absolute; left: -3px; top: -2px;
-  width: 6px; height: 6px; border-radius: 999px; background: var(--accent);
+.noteral-editor .bn-side-menu:has(.block-handle:hover) .block-insert::before { opacity: 0.85; }
+.noteral-editor .block-insert-mark {
+  grid-area: 1 / 1; z-index: 1; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 999px;
+  background: var(--accent); color: var(--bg-raised); box-shadow: 0 0 0 2px var(--bg);
+  opacity: 0; transform: scale(0.5);
+  transition: opacity 0.12s ease, transform 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
-@keyframes block-insert-line-in { from { opacity: 0; transform: scaleX(0.6); } to { opacity: 1; transform: none; } }
+.noteral-editor .block-insert-mark svg { display: block; }
+/* The guide sits on the block's real edge, across the block: where the new block lands. */
+.noteral-editor .block-insert-guide {
+  position: absolute; left: var(--insert-block-left, 24px); width: var(--insert-block-width, 0px); height: 2px;
+  border-radius: 1px; background: var(--accent); pointer-events: none;
+  opacity: 0; transform: scaleX(0.4); transform-origin: left center;
+  transition: opacity 0.12s ease, transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.noteral-editor .block-insert[data-side="before"] .block-insert-guide { top: calc(var(--insert-top, -2px) - var(--edge) + 3px); }
+.noteral-editor .block-insert[data-side="after"] .block-insert-guide { top: calc(var(--insert-bottom, 31px) - var(--edge) + 3px); }
+.noteral-editor .block-insert:is(:hover, :focus-visible)::before { opacity: 0; width: 4px; }
+.noteral-editor .block-insert:is(:hover, :focus-visible) .block-insert-mark { opacity: 1; transform: none; }
+.noteral-editor .block-insert:is(:hover, :focus-visible) .block-insert-guide { opacity: 1; transform: none; }
+.noteral-editor .block-insert:active .block-insert-mark { transform: scale(0.9); }
+/* A tall block whose top is scrolled away keeps only "add below". */
+[data-top-hidden] > .bn-side-menu .block-insert[data-side="before"] { display: none; }
+/* While the block menu is open only the grip shows. */
+.noteral-editor .bn-side-menu:has(.block-handle[aria-expanded="true"]) .block-insert { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
-  .block-insert-line { animation: none; }
-  .noteral-editor .block-insert-button { transition: none; }
+  .noteral-editor .block-insert::before, .noteral-editor .block-insert-mark, .noteral-editor .block-insert-guide,
+  .noteral-editor .bn-side-menu .block-handle.mantine-ActionIcon-root { transition: none; }
 }
-@media (hover: none) { .noteral-editor .block-insert-button { display: none; } }
+/* Touch has no hover to reveal the "+": tapping the grip's menu or "/" adds blocks there. */
+@media (hover: none) { .noteral-editor .block-insert { display: none; } }
+
+/* Table handles (row/column grips, the cell menu grip, add row/column bars):
+   paper chips in the app's tokens instead of BlockNote's white boxes. They
+   render in the same clipped layer as the block handle. */
+.noteral-editor :is(.bn-table-handle, .bn-extend-button, .bn-table-cell-handle) {
+  background: var(--bg-raised); color: var(--text-faint);
+  border: 1px solid var(--border); border-radius: 5px; box-shadow: var(--shadow-sm);
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+.noteral-editor :is(.bn-table-handle, .bn-extend-button, .bn-table-cell-handle):is(:hover, .bn-table-handle-dragging, .bn-extend-button-editing) {
+  background: var(--bg-hover); color: var(--text-muted);
+}
+.noteral-editor .bn-extend-button:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 
 /* Blocks sidebar tab: a searchable palette of block tiles to click or drag into the page. */
 .block-palette { display: flex; flex-direction: column; padding: 10px 10px 16px; }
@@ -2452,11 +2498,24 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .md-code-bar button:hover { background: var(--bg-hover); color: var(--text); }
 .md-code pre { margin: 0; padding: 9px 11px; overflow-x: auto; }
 .md-code pre code { background: none; padding: 0; font-size: 11.5px; line-height: 1.5; white-space: pre; }
-.md-table { overflow-x: auto; margin: 0 0 9px; border: 1px solid var(--border); border-radius: var(--radius-md); }
-.md-table table { border-collapse: collapse; width: 100%; font-size: 12px; }
-.md-table th, .md-table td { padding: 5px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-.md-table th { background: var(--bg-sunken); font-weight: 600; color: var(--text-soft); }
+.md-table {
+  max-width: 100%; margin: 0 0 9px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg);
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-muted) 32%, transparent) transparent;
+}
+.md-table::-webkit-scrollbar { height: 8px; }
+.md-table::-webkit-scrollbar-thumb { border-width: 2px; }
+.md-table table { display: table; border-collapse: collapse; width: max-content; min-width: 100%; max-width: none; font-size: 12px; line-height: 1.45; }
+.md-table th, .md-table td {
+  min-width: 72px; max-width: 320px; padding: 6px 10px; border-bottom: 1px solid var(--border);
+  text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; white-space: normal;
+}
+.md-table th + th, .md-table td + td { border-left: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.md-table th { position: sticky; top: 0; background: var(--bg-sunken); font-weight: 600; color: var(--text-soft); white-space: nowrap; }
+.md-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--bg-sunken) 45%, transparent); }
+.md-table tbody tr:hover td { background: var(--bg-hover); }
 .md-table tr:last-child td { border-bottom: 0; }
+.md-table code { overflow-wrap: normal; white-space: nowrap; }
 .md-task { list-style: none; margin-left: -18px; display: flex; gap: 6px; align-items: flex-start; }
 .md-task.done > span:last-child { color: var(--text-faint); text-decoration: line-through; }
 .md-check { flex: 0 0 auto; width: 13px; height: 13px; margin-top: 3px; border: 1.5px solid var(--border-strong); border-radius: 3px; display: inline-grid; place-items: center; font-size: 9px; color: #fff; }
@@ -2586,7 +2645,7 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .assistant-md p { margin: 0 0 0.65em; }
 .assistant-md { min-width: 0; overflow-wrap: anywhere; }
 .assistant-md pre { max-width: 100%; overflow-x: auto; white-space: pre; }
-.assistant-md table { display: block; max-width: 100%; overflow-x: auto; }
+.assistant-md .md-table { overflow-wrap: normal; }
 .assistant-md img { max-width: 100%; height: auto; }
 .assistant-md code { overflow-wrap: anywhere; }
 .assistant-thinking { font-size: 12px; color: var(--text-muted); }

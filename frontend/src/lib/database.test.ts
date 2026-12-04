@@ -17,12 +17,16 @@ import {
   parseRowValues,
   parseSchema,
   rowsOf,
+  seedForView,
   seedValuesForView,
   serializeRowValues,
   serializeSchema,
   visiblePropertyIds,
   type DatabaseRow,
   type DatabaseSchema,
+  type DatabaseView,
+  type FilterGroup,
+  type FilterRule,
   type Property,
 } from "./database";
 import { withFormulas } from "./databaseFormulas";
@@ -172,6 +176,103 @@ describe("board groups", () => {
     const view = newView("table", schema);
     view.filters = [{ id: "f", propertyId: status.id, op: "is", value: doing.id }];
     expect(seedValuesForView(schema, view)).toEqual({ [status.id]: doing.id });
+  });
+});
+
+describe("new rows inherit the view's filters", () => {
+  let n = 0;
+  const rule = (propertyId: string, op: FilterRule["op"], value?: unknown): FilterRule => ({ id: `f${++n}`, propertyId, op, value });
+  const group = (mode: "and" | "or", items: FilterGroup["items"]): FilterGroup => ({ id: `g${++n}`, mode, items });
+  function setup(filters: FilterRule[], extra: Partial<DatabaseView> = {}) {
+    const f = fixture();
+    const view = { ...newView("table", f.schema), filters, ...extra };
+    return { ...f, view };
+  }
+  /** Whether a row made from the seed shows in the view. */
+  function landsIn(schema: DatabaseSchema, view: DatabaseView) {
+    const seed = seedForView(schema, view);
+    return applyView(rowsOf([meta("new", seed.title, "db", 9, seed.values)], "db"), schema, view).length === 1;
+  }
+
+  it("seeds select/status by id, by name, and from 'is any of'", () => {
+    const { schema, status, doing, done } = fixture();
+    const view = newView("table", schema);
+    view.filters = [rule(status.id, "is", [done.id, doing.id])];
+    expect(seedValuesForView(schema, view)).toEqual({ [status.id]: done.id });
+    view.filters = [rule(status.id, "is", doing.name.toUpperCase())];
+    expect(seedValuesForView(schema, view)).toEqual({ [status.id]: doing.id });
+    view.filters = [rule(status.id, "is", "no such option")];
+    expect(seedValuesForView(schema, view)).toEqual({});
+  });
+
+  it("merges multi-select contains rules and keeps every rule on a property true", () => {
+    const { schema, view, tags, estimate } = setup([]);
+    view.filters = [rule(tags.id, "contains", ["t_bug", "t_ui"]), rule(tags.id, "contains", "UI")];
+    expect(seedValuesForView(schema, view)).toEqual({ [tags.id]: ["t_bug", "t_ui"] });
+    view.filters = [rule(tags.id, "contains", "t_bug"), rule(tags.id, "notContains", "t_bug")];
+    expect(seedValuesForView(schema, view)).toEqual({});
+    view.filters = [rule(estimate.id, "gt", 3), rule(estimate.id, "lte", 10)];
+    expect(seedValuesForView(schema, view)).toEqual({ [estimate.id]: 4 });
+    view.filters = [rule(estimate.id, "gt", 3), rule(estimate.id, "lt", 4)];
+    expect(seedValuesForView(schema, view)).toEqual({});
+    view.filters = [rule(estimate.id, "lt", 0)];
+    expect(seedValuesForView(schema, view)).toEqual({ [estimate.id]: -1 });
+  });
+
+  it("resolves relative and ranged dates", () => {
+    const { schema, view, date } = setup([]);
+    const now = new Date(2026, 4, 15);
+    view.filters = [rule(date.id, "is", "@tomorrow")];
+    expect(seedValuesForView(schema, view, now)).toEqual({ [date.id]: { start: "2026-05-16" } });
+    view.filters = [rule(date.id, "before", "2026-03-01")];
+    expect(seedValuesForView(schema, view, now)).toEqual({ [date.id]: { start: "2026-02-28" } });
+    view.filters = [rule(date.id, "after", "@today")];
+    expect(seedValuesForView(schema, view, now)).toEqual({ [date.id]: { start: "2026-05-16" } });
+    view.filters = [rule(date.id, "within", "nextWeek")];
+    expect(seedValuesForView(schema, view, now)).toEqual({ [date.id]: { start: "2026-05-15" } });
+    for (const filters of [[rule(date.id, "is", "@weekAgo")], [rule(date.id, "within", "pastMonth")], [rule(date.id, "onOrBefore", "@yesterday")]]) {
+      expect(landsIn(schema, { ...view, filters })).toBe(true);
+    }
+  });
+
+  it("seeds checkbox, text and the title", () => {
+    const f = fixture();
+    const done: Property = { id: "chk", name: "Done", type: "checkbox" };
+    const site: Property = { id: "url", name: "Site", type: "url" };
+    f.schema.properties.push(done, site);
+    const view = { ...newView("table", f.schema), filters: [rule("chk", "is", true), rule("url", "startsWith", "https://"), rule(TITLE_ID, "contains", "Standup")] };
+    expect(seedForView(f.schema, view)).toEqual({ values: { chk: true, url: "https://" }, title: "Standup" });
+    expect(landsIn(f.schema, view)).toBe(true);
+  });
+
+  it("seeds AND filters only: simple OR and advanced OR branches are skipped", () => {
+    const { schema, status, doing, tags, estimate } = fixture();
+    const view = newView("table", schema);
+    view.filters = [rule(status.id, "is", doing.id), rule(estimate.id, "eq", 5)];
+    view.filterMode = "or";
+    expect(seedValuesForView(schema, view)).toEqual({});
+    // A lone OR rule is the same as AND.
+    view.filters = [rule(status.id, "is", doing.id)];
+    expect(seedValuesForView(schema, view)).toEqual({ [status.id]: doing.id });
+    view.filterMode = "and";
+    view.filters = [];
+    view.advanced = group("and", [
+      rule(estimate.id, "gte", 2),
+      group("and", [rule(tags.id, "contains", "t_bug")]),
+      group("or", [rule(status.id, "is", doing.id), rule(status.id, "isEmpty")]),
+      group("or", [rule(status.id, "isNot", doing.id), rule(estimate.id, "neq", 99), rule(estimate.id, "eq", undefined)]),
+    ]);
+    expect(seedValuesForView(schema, view)).toEqual({ [estimate.id]: 2, [tags.id]: ["t_bug"] });
+    expect(landsIn(schema, view)).toBe(true);
+    view.advanced = group("or", [rule(estimate.id, "eq", 1), rule(estimate.id, "eq", 2)]);
+    expect(seedValuesForView(schema, view)).toEqual({});
+  });
+
+  it("ignores computed properties and half-written rules", () => {
+    const { schema, status, view } = setup([]);
+    schema.properties.push({ id: "fx", name: "Fx", type: "formula", formula: "1" } as Property);
+    view.filters = [rule("fx", "eq", 1), rule(status.id, "is", undefined), rule("gone", "is", "x")];
+    expect(seedForView(schema, view)).toEqual({ values: {}, title: "" });
   });
 });
 

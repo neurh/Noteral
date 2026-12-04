@@ -1060,6 +1060,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const loaded = parseDocument(doc, workspaceId);
         editVersions.set(pageId, 0);
         savedVersions.set(pageId, 0);
+        savedJson.delete(pageId);
         set((state) => ({ documents: { ...state.documents, [pageId]: loaded } }));
         return loaded;
       } catch (error) {
@@ -1081,6 +1082,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().workspace?.id !== workspaceId) return;
     const loaded = parseDocument(doc, workspaceId);
     loaded.loadVersion = (get().documents[pageId]?.loadVersion ?? 0) + 1;
+    // An editor that went away before the reload never comes back with its text.
+    editorBridge.forget(pageId);
+    savedJson.delete(pageId);
     editVersions.set(pageId, 0);
     savedVersions.set(pageId, 0);
     set((state) => ({ documents: { ...state.documents, [pageId]: loaded }, outline: [] }));
@@ -2265,13 +2269,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!workspaceId || doc.workspaceId !== workspaceId) return true;
     // A conflict is settled by resolveConflict, never by saving over it.
     if (doc.conflict) return false;
+    // The page's editor, or the text its last editor showed when it went away
+    // (split, maximise, a moved or closed tab) with edits not yet saved.
+    // An editor built from an older load never saves over a reload.
     const handle = editorBridge.get(pageId);
-    if (!handle) return true;
+    const liveEditor = handle && (editorBridge.loadVersionOf(pageId) ?? doc.loadVersion) === doc.loadVersion ? handle : undefined;
+    const detachedJson = liveEditor ? undefined : editorBridge.detachedJSON(pageId, doc.loadVersion);
+    if (!liveEditor && detachedJson === undefined) return true;
     const version = editVersions.get(pageId) ?? 0;
     if (version <= (savedVersions.get(pageId) ?? -1) && doc.saveState !== "dirty" && doc.saveState !== "error") return true;
     let json: string;
     try {
-      json = handle.getJSON();
+      json = liveEditor ? liveEditor.getJSON() : (detachedJson as string);
     } catch (error) {
       get().notify(errorMessage(error), "error");
       return false;
@@ -2281,6 +2290,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (json === baseline) {
       // Undo back to the saved text, or an edit that changed nothing: no write.
       savedVersions.set(pageId, version);
+      editorBridge.forget(pageId, json);
       if ((doc.saveState === "dirty" || doc.saveState === "error") && (editVersions.get(pageId) ?? 0) === version) {
         clearRetry(pageId);
         set((current) => {
@@ -2301,6 +2311,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (get().workspace?.id !== workspaceId) return true;
       savedVersions.set(pageId, version);
       savedJson.set(pageId, { loadVersion: doc.loadVersion, json });
+      editorBridge.forget(pageId, json);
       const recovered = retryAttempts.has(pageId);
       clearRetry(pageId);
       if (recovered) get().notify(`“${doc.title || "Untitled"}” is saved again.`, "success");
@@ -2313,6 +2324,8 @@ export const useAppStore = create<AppState>((set, get) => ({
             ...current.documents,
             [pageId]: {
               ...live,
+              // What a reopened tab or a split pane's new editor is built from.
+              docJson: live.loadVersion === doc.loadVersion ? json : live.docJson,
               revision: result.revision,
               updatedAt: result.updatedAt,
               // A fast typist may have edited while the request was in flight.
@@ -2398,6 +2411,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       savedVersions.set(pageId, version);
       savedJson.set(pageId, { loadVersion: doc.loadVersion, json });
+      editorBridge.forget(pageId, json);
       clearRetry(pageId);
       const hasNewerEdits = (editVersions.get(pageId) ?? 0) > version;
       set((current) => {

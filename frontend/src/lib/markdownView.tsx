@@ -20,7 +20,7 @@ interface Options {
 
 // ── inline ────────────────────────────────────────────────────────────────
 
-const INLINE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+const INLINE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*([^*]+?)\*\*|__([^_]+?)__|~~([^~]+?)~~|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|!?\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|<u>([\s\S]+?)<\/u>/g;
 
 function safeHref(href: string): string | null {
   const trimmed = href.trim();
@@ -68,6 +68,7 @@ export function renderInline(text: string, options: Options): ReactNode[] {
       out.push(<img key={key} src={match[9]} alt={match[8] ?? ""} loading="lazy" decoding="async" referrerPolicy="no-referrer" />);
     } else if (match[9] !== undefined) out.push(renderLink(match[8] ? renderInline(match[8], nested) : match[9], match[9], key, options));
     else if (match[10] !== undefined) out.push(renderLink(match[10], match[10], key, options));
+    else if (match[11] !== undefined) out.push(<u key={key}>{renderInline(match[11], nested)}</u>);
     last = pattern.lastIndex;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -205,10 +206,18 @@ export function parseBlocks(source: string): Block[] {
         }
         if (!next.trim()) {
           // A blank line ends the list unless an indented continuation follows.
-          const after = lines[i + 1];
+          let ahead = i + 1;
+          while (ahead < lines.length && !lines[ahead].trim()) ahead++;
+          const after = lines[ahead];
           if (after !== undefined && (/^\s{2,}\S/.test(after) || (LIST_ITEM.exec(after)?.[1].length ?? -1) > baseIndent)) {
             current?.push("");
-            i++;
+            i = ahead;
+            continue;
+          }
+          // A loose list: the next item of the same kind keeps the list going.
+          const sibling = after === undefined ? null : LIST_ITEM.exec(after);
+          if (sibling && sibling[1].length === baseIndent && /\d/.test(sibling[2]) === ordered) {
+            i = ahead;
             continue;
           }
           break;

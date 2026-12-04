@@ -125,6 +125,7 @@ func main() {
 	})
 
 	setupCloseFlush(app, window, svc, st)
+	bindEditKeys(app, window)
 	app.Event.On(zoomEvent, func(event *application.CustomEvent) {
 		if zoom, ok := event.Data.(float64); ok {
 			setWindowZoom(window, zoom)

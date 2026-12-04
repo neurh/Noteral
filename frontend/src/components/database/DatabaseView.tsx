@@ -15,7 +15,7 @@ import {
   parseSchema,
   propertyById,
   rowsOf,
-  seedValuesForView,
+  seedForView,
   serializeSchema,
   uid,
   valueType,
@@ -486,8 +486,11 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   // "New" (and a board column's or calendar day's +) starts from the view's default template.
   const defaultTemplate = defaultTemplateId(schema, current, base.templates);
   async function addRow(extra?: RowValues, templateId = defaultTemplate) {
-    const seed = seedValuesForView(schema, current);
-    const meta = templateId ? await addRowFromTemplate(source, templateId, seed, { extra }) : await db.addRow({ ...seed, ...(extra ?? {}) });
+    // The view's filters seed the row (values and title), so it lands inside the view.
+    const seed = seedForView(schema, current);
+    const meta = templateId
+      ? await addRowFromTemplate(source, templateId, seed.values, { extra, fallbackTitle: seed.title })
+      : await db.addRow({ ...seed.values, ...(extra ?? {}) }, seed.title);
     if (!meta) return;
     // A row from a template opens, so its copied content is in view.
     if (templateId || current.type === "calendar" || current.type === "chart" || current.type === "graph" || current.type === "custom") db.openRow(meta.id);

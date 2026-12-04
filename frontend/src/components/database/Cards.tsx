@@ -18,7 +18,8 @@ import { CellDisplay } from "./CellValue";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
 
-function shownProperties(db: DatabaseApi, view: DatabaseView, row: DatabaseRow, hide?: string): Property[] {
+/** The view's visible properties that have a value on this row (checkboxes always count). */
+export function shownProperties(db: DatabaseApi, view: DatabaseView, row: DatabaseRow, hide?: string): Property[] {
   return visiblePropertyIds(db.schema, view)
     .filter((id) => id !== TITLE_ID && id !== hide)
     .map((id) => propertyById(db.schema, id))
