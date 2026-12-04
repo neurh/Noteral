@@ -589,6 +589,31 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .tree-row.selected .tree-icon { color: var(--accent); }
 .tree-rename { flex: 1; min-width: 0; height: 23px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg-raised); padding: 0 5px; font-size: 12.5px; outline: none; }
 .tree-children { position: relative; }
+/* A guide down the open folder's pages; it lights up with the folder. */
+.tree-children::before {
+  content: ""; position: absolute; top: 0; bottom: 4px; left: var(--tree-guide, 17px); width: 1px;
+  background: color-mix(in srgb, var(--border) 70%, transparent); pointer-events: none; z-index: 1;
+}
+.tree-branch:has(> .tree-row:hover) > .tree-children::before { background: var(--border); }
+.tree-children.scoped::before { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.tree-row.current { background: var(--accent-soft); color: var(--text); }
+.tree-row.current .tree-icon { color: var(--accent); }
+.tree-row.current .tree-title { font-weight: 600; }
+.tree-row.in-scope { background: color-mix(in srgb, var(--accent-soft) 45%, transparent); color: var(--text); }
+.tree-row.in-scope:hover { background: var(--bg-hover); }
+.tree-row.in-scope.active { background: var(--accent-soft); }
+.tree-row.selected.in-scope { background: var(--selection); }
+.tree-count {
+  flex: none; margin-left: auto; padding: 0 5px; min-width: 18px; height: 16px; border-radius: 8px;
+  display: inline-grid; place-items: center;
+  font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
+  color: var(--text-faint); background: color-mix(in srgb, var(--text) 6%, transparent);
+  transition: opacity 120ms ease;
+}
+.tree-row.current .tree-count, .tree-row.selected .tree-count { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* The row's + and … take the count's place on hover. */
+.tree-row:hover .tree-count, .tree-row:focus-within .tree-count, .tree-row.menu-open .tree-count { opacity: 0; }
+.tree-menu-sub { font-weight: 500; color: var(--text-faint); }
 /* The row menu lives in a portalled .db-popover, which already draws the frame. */
 .tree-menu-popover .tree-menu { border: 0; box-shadow: none; background: transparent; border-radius: 0; }
 .tree-menu-label { padding: 5px 8px 4px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); }
@@ -704,6 +729,31 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .trash-retention { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text-muted); }
 .trash-retention-select { height: 25px; font-size: 11.5px; }
 .trash-removal { white-space: nowrap; }
+.trash-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; margin: -4px 12px 4px 14px; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.trash-summary .text-button { height: 22px; padding: 0 6px; font-size: 11px; }
+.trash-search { display: flex; align-items: center; gap: 6px; height: 28px; margin: 0 10px 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-raised); color: var(--text-faint); }
+.trash-search:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text-muted); }
+.trash-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
+.trash-search input:focus-visible { box-shadow: none; }
+.trash-search input::-webkit-search-cancel-button { display: none; }
+.trash-search-count { font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.trash-row { gap: 4px; padding-left: 2px; }
+.trash-row .tree-caret { flex: none; }
+.trash-row .tree-caret:disabled { cursor: default; }
+.trash-row.nested { min-height: 30px; }
+.trash-row.nested .page-list-title { font-size: 12px; }
+.trash-row.open { color: var(--text); }
+.trash-icon { color: var(--text-muted); }
+.trash-row.open .trash-icon.kind-folder { color: var(--accent); }
+.trash-count { color: var(--text-muted); }
+.trash-children { position: relative; }
+.trash-children::before {
+  content: ""; position: absolute; top: 2px; bottom: 6px; left: var(--trash-guide, 14px); width: 1px;
+  background: var(--border); pointer-events: none;
+}
+.trash-branch:has(> .trash-row:hover) > .trash-children::before { background: var(--border-strong); }
+.trash-more { height: 24px; margin: 2px 0 4px; font-size: 11px; }
+.trash-no-match { padding: 18px 12px; font-size: 11.5px; color: var(--text-faint); text-align: center; }
 .trash-empty { flex: 1; }
 .trash-empty span { max-width: 180px; font-size: 11px; line-height: 1.45; color: var(--text-faint); }
 

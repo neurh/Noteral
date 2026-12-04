@@ -1,0 +1,112 @@
+/* Database graph view (components/database/DbGraphView.tsx). The canvas, zoom
+   group, legend and swatches come from styles/graph.css so this graph looks
+   like the workspace graph; this file only frames it inside a database. */
+
+.db-graph { position: relative; min-width: 0; margin-top: 6px; container-type: inline-size; container-name: dbgraph; }
+.db-graph.is-inline { margin-top: 2px; }
+
+/* Quiet strip above the stage: counts on the left, find + options on the right. */
+.db-graph-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; padding: 0 2px 6px;
+}
+.db-graph-counts {
+  display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; margin-right: auto;
+  font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+.db-graph-counts > span { white-space: nowrap; }
+.db-graph-counts > span + span::before { content: "·"; margin: 0 6px; color: var(--text-faint); }
+.db-graph-counts > .is-faint { color: var(--text-faint); }
+
+.db-graph-tools { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.db-graph-find {
+  display: flex; align-items: center; gap: 6px; width: 200px; max-width: 100%; height: 26px; padding: 0 4px 0 8px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--bg-raised); color: var(--text-muted);
+  transition: border-color 120ms ease-out, width 160ms ease-out;
+}
+.db-graph-find:focus-within { border-color: var(--accent); box-shadow: var(--focus); width: 240px; }
+.db-graph-find svg { flex: 0 0 auto; }
+.db-graph-find input {
+  flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent;
+  color: var(--text); font: inherit; font-size: 12.5px;
+}
+.db-graph-find input::placeholder { color: var(--text-faint); }
+.db-graph-find input::-webkit-search-cancel-button { display: none; }
+.db-graph-find-status { flex: 0 0 auto; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.db-graph-find .icon-button.tiny { flex: 0 0 auto; width: 20px; height: 20px; }
+
+.db-graph-tool {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.db-graph-tool:hover { background: var(--bg-hover); color: var(--text); }
+.db-graph-tool:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* The stage: a calm sunken well the canvas fills. */
+.db-graph-stage {
+  position: relative; overflow: hidden; min-height: 240px;
+  border: 1px solid var(--border); border-radius: var(--radius-md, 10px); background: var(--bg);
+}
+.db-graph-stage:focus-visible { outline: none; box-shadow: var(--focus); }
+.db-graph-stage .graph-legend { border-bottom-left-radius: inherit; }
+
+/* Notice: everything hidden. Centred, since it is the only content. */
+.db-graph-notice {
+  position: absolute; top: 10px; left: 12px; z-index: 2; display: flex; align-items: center; gap: 10px;
+  max-width: min(460px, calc(100% - 24px)); padding: 7px 8px 7px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent); box-shadow: var(--shadow-sm); backdrop-filter: blur(6px);
+  font-size: 12.5px; line-height: 1.45; color: var(--text-soft);
+}
+.db-graph-notice p { margin: 0; min-width: 0; }
+.db-graph-notice .db-ghost { flex: 0 0 auto; color: var(--accent); }
+.db-graph-notice .db-ghost:hover { color: var(--accent-deep, var(--accent)); }
+.db-graph-notice.is-centered {
+  inset: 0; top: 0; left: 0; max-width: none; flex-direction: column; justify-content: center; gap: 6px;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; text-align: center; color: var(--text-muted);
+}
+.db-graph-notice.is-centered p { max-width: 340px; }
+
+.db-graph-empty { margin-top: 0; }
+.db-graph-empty svg { color: var(--text-faint); }
+.db-graph-empty .db-ghost { color: var(--accent); }
+
+/* "Hold Ctrl to zoom" for inline graphs, which let the page scroll. */
+.db-graph-hint {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; max-width: calc(100% - 24px);
+  padding: 4px 10px; border-radius: 999px; background: var(--bg-inverse, var(--text)); color: var(--bg);
+  font-size: 11.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  animation: db-graph-hint-in 140ms ease-out;
+}
+@keyframes db-graph-hint-in { from { opacity: 0; transform: translate(-50%, -3px); } }
+
+/* "Show 3 hidden" in the counts strip: a quiet inline button. */
+.db-graph-unhide {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; margin: -2px 0; padding: 0 6px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer;
+}
+.db-graph-unhide:hover { background: var(--bg-hover); }
+.db-graph-unhide:focus-visible { outline: none; box-shadow: var(--focus); }
+
+/* The local-graph bar ("Around X · 1 2 3 · ×") reuses the page graph's focus bar. */
+.db-graph-focusbar { top: 10px; left: 10px; }
+
+/* Narrow panes (phones): find takes the whole strip, the legend gives the zoom room. */
+@container dbgraph (max-width: 520px) {
+  .db-graph-find, .db-graph-find:focus-within { width: 100%; }
+  .db-graph-tools { flex: 1 1 100%; }
+  .db-graph-stage .graph-legend { max-width: calc(100% - 64px); padding: 8px 10px 9px; }
+  .db-graph-stage .graph-legend-hint { display: none; }
+  .db-graph-focusbar { right: 10px; }
+  .db-graph-focusbar .graph-focus-label { flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-graph-hint { animation: none; }
+  .db-graph-find { transition: none; }
+}
+
+/* Settings page (GraphSettings.tsx); the rows reuse the chart settings' classes. */
+.db-graph-toggle-label { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.db-graph-toggle-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-graph-toggle-label .db-prop-icon { flex: 0 0 auto; color: var(--text-muted); }
+.db-graph-settings .db-settings-row > .db-graph-toggle-label { flex: 1 1 auto; }

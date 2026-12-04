@@ -30,6 +30,8 @@ export interface GraphNode {
   degree: number;
   /** Hops from the focused page; 0 for the focus itself, -1 without a focus. */
   hops: number;
+  /** World-space radius set by the caller (e.g. sized by a number property); overrides the link-count size. */
+  radius?: number;
 }
 
 export interface GraphLink {
@@ -254,7 +256,8 @@ export function matchNodes(nodes: GraphNode[], query: string): string[] {
 }
 
 /** World-space radius of a node: grows with its links, gently, and is capped. */
-export function nodeRadius(node: Pick<GraphNode, "kind" | "links" | "degree">): number {
+export function nodeRadius(node: Pick<GraphNode, "kind" | "links" | "degree" | "radius">): number {
+  if (typeof node.radius === "number" && Number.isFinite(node.radius) && node.radius > 0) return node.radius;
   const count = node.kind === "page" ? node.links : node.degree;
   return Math.min(15, 3.6 + Math.sqrt(count) * 1.7);
 }
@@ -333,9 +336,15 @@ export const GRAPH_TONE_NAMES = ["blue", "green", "purple", "yellow", "pink", "b
 /** Number of distinct tones a colouring can use; the rest of the groups share the neutral colour. */
 export const GRAPH_TONES = GRAPH_TONE_NAMES.length;
 
+/**
+ * Every tone the canvas can draw, by index. The first GRAPH_TONES are the colour-group tones; red follows so callers
+ * that colour by an option's own colour (database select options) can use every option colour.
+ */
+export const CANVAS_TONE_NAMES = [...GRAPH_TONE_NAMES, "red"] as const;
+
 /** The CSS colour of a tone index, for swatches drawn in the DOM. */
 export function toneColor(tone: number): string {
-  return tone >= 0 ? `var(--tone-${GRAPH_TONE_NAMES[tone % GRAPH_TONES]}-fg)` : "var(--text-muted)";
+  return tone >= 0 ? `var(--tone-${CANVAS_TONE_NAMES[tone % CANVAS_TONE_NAMES.length]}-fg)` : "var(--text-muted)";
 }
 
 export interface GraphColorGroup {

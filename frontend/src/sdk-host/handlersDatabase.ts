@@ -19,6 +19,8 @@ import {
   uniquePropertyName,
   DEFAULT_CUSTOM_VIEW,
   defaultChart,
+  defaultGraph,
+  cleanGraphConfig,
   isFilterGroup,
   OPTION_COLORS,
   convertValue as convertStoredValue,
@@ -29,18 +31,21 @@ import {
   orderedPropertyIds,
   parseRowValues,
   propertyById,
+  propertyIconValue,
   rowsOf,
   serializeRowValues,
   serializeSchema,
   uid,
 } from "../lib/database";
-import type { CalcKind, ChartConfig, DatabaseRow, DatabaseSchema, DatabaseView, FilterGroup, FilterNode, FilterOp, FilterRule, OptionColor, Property, PropertyType, SelectOption, SortRule, StatusGroup, ViewType } from "../lib/database";
+import type { CalcKind, ChartConfig, GraphViewConfig, DatabaseRow, DatabaseSchema, DatabaseView, FilterGroup, FilterNode, FilterOp, FilterRule, OptionColor, Property, PropertyType, RowValues, SelectOption, SortRule, StatusGroup, ViewType } from "../lib/database";
 import { FORMULA_FUNCTIONS, checkFormula as checkFormulaSource, formulaPosition, renameRefs } from "../lib/formula";
 import { withFormulas } from "../lib/databaseFormulas";
-import { activePageId, applyPropertyExtras, assertUnlocked, buildProperty, displayTitle, findMeta, formulaRows, insertStoredBlock, isTitleKey, propertyByName, requireDatabase, requireMeta, rowInfos, schemaInfo, store } from "./handlers";
+import { activePageId, applyPropertyExtras, applyValues, assertUnlocked, buildProperty, displayTitle, findMeta, formulaRows, insertStoredBlock, isTitleKey, propertyByName, requireDatabase, requireMeta, rowInfo, rowInfos, schemaInfo, store, writeDocument } from "./handlers";
+import { createDatabaseTemplate } from "../components/database/templateActions";
+import { defaultTemplateId, findTemplate, setDefaultTemplate, templatesOf } from "../lib/databaseTemplates";
 import { editorBridge } from "../lib/editorBridge";
 import { databaseMarker } from "../lib/markdownEmbeds";
-import type { DatabaseChartInfo, DatabaseFilterNode, DatabaseRowInfo, DatabaseViewInfo } from "./types";
+import type { DatabaseChartInfo, DatabaseGraphInfo, DatabaseFilterNode, DatabaseRowInfo, DatabaseTemplateInfo, DatabaseViewInfo } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Params = Record<string, any>;
@@ -192,6 +197,52 @@ function chartInfo(schema: DatabaseSchema, chart: ChartConfig): DatabaseChartInf
   return info;
 }
 
+export function graphInfo(schema: DatabaseSchema, graph: GraphViewConfig): DatabaseGraphInfo {
+  const info: DatabaseGraphInfo = { ...graph };
+  if (graph.relations) info.relations = graph.relations.map((id) => propertyNameOf(schema, id));
+  for (const key of ["colorBy", "groupBy", "label"] as const) {
+    if (graph[key]) info[key] = propertyNameOf(schema, graph[key]);
+  }
+  if (graph.sizeBy && graph.sizeBy !== "connections" && graph.sizeBy !== "uniform") info.sizeBy = propertyNameOf(schema, graph.sizeBy);
+  return info;
+}
+
+/** Merges a friendly graph patch (property names) into a view's graph settings. */
+export function patchGraph(schema: DatabaseSchema, current: GraphViewConfig, patch: Params): GraphViewConfig {
+  const next: GraphViewConfig = { ...current };
+  const optionProperty = (field: string, ref: unknown) => {
+    if (ref === "" || ref === null) return "";
+    const property = propertyById(schema, resolveProperty(schema, String(ref)));
+    if (!property || !hasOptions(asValueProperty(property).type)) throw new Error(`graph.${field} needs a select, multi-select or status property; "${property?.name ?? ref}" is ${property ? asValueProperty(property).type : "unknown"}.`);
+    return property.id;
+  };
+  if (Array.isArray(patch.relations)) {
+    next.relations = patch.relations.map((ref: unknown) => {
+      const property = propertyById(schema, resolveProperty(schema, String(ref)));
+      if (!property || property.type !== "relation") throw new Error(`graph.relations lists relation properties; "${property?.name ?? ref}" is ${property ? property.type : "unknown"}.`);
+      return property.id;
+    });
+  }
+  if ("colorBy" in patch) next.colorBy = optionProperty("colorBy", patch.colorBy);
+  if ("groupBy" in patch) next.groupBy = optionProperty("groupBy", patch.groupBy);
+  if (typeof patch.sizeBy === "string") {
+    if (patch.sizeBy === "connections" || patch.sizeBy === "uniform" || !patch.sizeBy) next.sizeBy = patch.sizeBy || undefined;
+    else {
+      const property = propertyById(schema, resolveProperty(schema, patch.sizeBy));
+      if (!property || asValueProperty(property).type !== "number") throw new Error(`graph.sizeBy is "connections", "uniform" or a number property; "${property?.name ?? patch.sizeBy}" is ${property ? asValueProperty(property).type : "unknown"}.`);
+      next.sizeBy = property.id;
+    }
+  }
+  if (typeof patch.label === "string") next.label = patch.label ? resolveProperty(schema, patch.label) : undefined;
+  for (const key of ["pageLinks", "outside", "orphans", "arrows"] as const) {
+    if (typeof patch[key] === "boolean") next[key] = patch[key];
+  }
+  if (typeof patch.labels === "string") next.labels = patch.labels as GraphViewConfig["labels"];
+  if (typeof patch.spacing === "number") next.spacing = patch.spacing;
+  if (typeof patch.height === "number") next.height = patch.height;
+  return cleanGraphConfig(next) ?? {};
+}
+
 function buildSorts(schema: DatabaseSchema, rules: { property: string; direction?: string }[]): SortRule[] {
   return rules.map((rule) => ({ propertyId: resolveProperty(schema, rule.property), direction: rule.direction === "desc" ? "desc" : "asc" }));
 }
@@ -236,6 +287,7 @@ export function viewInfo(databaseId: string, schema: DatabaseSchema, view: Datab
   if (view.openIn) info.openIn = view.openIn;
   if (view.rowNumbers) info.rowNumbers = true;
   if (view.chart) info.chart = chartInfo(schema, view.chart);
+  if (view.graph) info.graph = graphInfo(schema, view.graph);
   if (view.custom) info.custom = { ...view.custom };
   return info;
 }
@@ -304,6 +356,7 @@ function patchView(schema: DatabaseSchema, view: DatabaseView, p: Params) {
   if (p.type && p.type !== view.type) {
     view.type = p.type as ViewType;
     if (view.type === "chart" && !view.chart) view.chart = defaultChart(schema);
+    if (view.type === "graph" && !view.graph) view.graph = defaultGraph(schema);
     if (view.type === "custom" && !view.custom) view.custom = { html: DEFAULT_CUSTOM_VIEW };
     // A board groups only by options or checkboxes; drop a grouping it cannot show.
     if (view.groupBy && !canGroup(view.type, propertyById(schema, view.groupBy))) {
@@ -368,6 +421,10 @@ function patchView(schema: DatabaseSchema, view: DatabaseView, p: Params) {
   if (p.chart && typeof p.chart === "object") {
     if (view.type !== "chart") throw new Error(`chart settings apply to chart views; "${view.name}" is a ${view.type} view (set type: "chart").`);
     view.chart = patchChart(schema, view.chart ?? defaultChart(schema), p.chart);
+  }
+  if (p.graph && typeof p.graph === "object") {
+    if (view.type !== "graph") throw new Error(`graph settings apply to graph views; "${view.name}" is a ${view.type} view (set type: "graph").`);
+    view.graph = patchGraph(schema, view.graph ?? defaultGraph(schema), p.graph);
   }
   if (p.custom && typeof p.custom === "object") {
     if (view.type !== "custom") throw new Error(`custom settings apply to custom views; "${view.name}" is a ${view.type} view (set type: "custom").`);
@@ -642,7 +699,7 @@ export const DATABASE_HANDLERS: Record<string, (p: Params) => unknown> = {
     const { meta, schema } = requireDatabase(p.databaseId);
     const id = resolveProperty(schema, p.property);
     if (id === TITLE_ID) {
-      if (p.type || p.options || p.format || p.customType || p.config || p.formula !== undefined || p.dateFormat !== undefined || p.display !== undefined) throw new Error("The title column is always text; only its name can change (use name or databases.rename).");
+      if (p.type || p.options || p.format || p.customType || p.config || p.formula !== undefined || p.dateFormat !== undefined || p.display !== undefined || p.icon !== undefined) throw new Error("The title column is always text; only its name can change (use name or databases.rename).");
       if (typeof p.name === "string" && p.name.trim()) renameTitle(schema, p.name.trim().slice(0, 100));
       await saveSchema(meta.id, schema);
       return schemaInfo(meta, schema);
@@ -682,6 +739,11 @@ export const DATABASE_HANDLERS: Record<string, (p: Params) => unknown> = {
       delete next.config;
     }
     applyPropertyExtras(schema, next, { formula: p.formula, format: p.format, dateFormat: p.dateFormat, display: p.display, customType: p.customType, config: p.config });
+    if (typeof p.icon === "string") {
+      const icon = propertyIconValue(p.icon);
+      if (icon) next.icon = icon;
+      else delete next.icon;
+    }
     let removedOptions: Set<string> | undefined;
     if (Array.isArray(p.options)) {
       if (!hasOptions(next.type)) throw new Error(`"${next.name}" is ${next.type}; only select, multi-select and status have options.`);
@@ -813,6 +875,44 @@ export const DATABASE_HANDLERS: Record<string, (p: Params) => unknown> = {
       deleted += 1;
     }
     return { deleted };
+  },
+  "databases.listTemplates": (p): DatabaseTemplateInfo[] => {
+    const { meta, schema } = requireDatabase(p.databaseId);
+    const live = templatesOf(store().pages, meta.id, schema);
+    const isDefault = defaultTemplateId(schema, undefined, live);
+    return live.map((page) => ({
+      id: page.id,
+      title: page.title.trim() || "Untitled",
+      icon: page.icon ?? "",
+      isDefault: page.id === isDefault,
+      values: rowInfo({ id: page.id, meta: page, values: parseRowValues(page.data) }, schema).values,
+    }));
+  },
+  "databases.createTemplate": async (p) => {
+    const { meta, schema } = requireDatabase(p.databaseId);
+    const values: RowValues = {};
+    const applied = applyValues(schema, values, p.values);
+    if (applied.schemaChanged) await saveSchema(meta.id, schema);
+    const page = await createDatabaseTemplate(meta.id, { title: (p.title ?? "").trim(), values });
+    if (!page) throw new Error("The template could not be created.");
+    if (p.markdown) await writeDocument(page.id, p.markdown, "replace");
+    if (p.default) {
+      const latest = requireDatabase(meta.id).schema;
+      await saveSchema(meta.id, setDefaultTemplate(latest, page.id));
+    }
+    return { templateId: page.id };
+  },
+  "databases.setDefaultTemplate": async (p) => {
+    const { meta, schema } = requireDatabase(p.databaseId);
+    const ref = (p.templateId ?? "").trim();
+    let id = "";
+    if (ref) {
+      const template = findTemplate(store().pages, meta.id, schema, ref);
+      if (!template) throw new Error(`No template "${ref}" in "${displayTitle(meta.id)}". Use databases.listTemplates.`);
+      id = template.id;
+    }
+    const view = p.viewId ? requireView(schema, p.viewId) : undefined;
+    await saveSchema(meta.id, setDefaultTemplate(schema, id, view?.id));
   },
   "databases.setLocked": async (p) => {
     const { meta, schema } = requireDatabase(p.databaseId);

@@ -122,15 +122,20 @@ export function GraphView({ paneId, active }: GraphViewProps) {
     if (selectedId && !byId.has(selectedId)) setSelectedId("");
   }, [focusId, focusPage, scopeId, scopePage, selectedId, byId]);
 
-  const { model, loaded, error } = useGraphModel({
-    showOrphans,
-    showFolders,
-    showCollections,
-    focusId: focusPage ? focusId : undefined,
-    depth,
-    scopeId: scopePage ? scopeId : undefined,
-  });
-  const { edges } = useLinkGraph();
+  // A background graph tab keeps its layout but stops refetching links on every
+  // save; showing it again fetches once if anything changed meanwhile.
+  const { model, loaded, error } = useGraphModel(
+    {
+      showOrphans,
+      showFolders,
+      showCollections,
+      focusId: focusPage ? focusId : undefined,
+      depth,
+      scopeId: scopePage ? scopeId : undefined,
+    },
+    active,
+  );
+  const { edges } = useLinkGraph(active);
   const links = useMemo(() => pageLinks(graphPages, edges), [graphPages, edges]);
   const coloring = useMemo(() => colorGroups(graphPages, model.nodes, colorBy), [graphPages, model.nodes, colorBy]);
   const shownIds = useMemo(() => new Set(model.nodes.map((node) => node.id)), [model.nodes]);

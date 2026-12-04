@@ -18,6 +18,7 @@ import {
   Plus,
   Rows3,
   Trash2,
+  Waypoints,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -42,6 +43,7 @@ import {
 } from "../../lib/database";
 import { ChartSettings } from "./ChartSettings";
 import { CustomViewEditor } from "./CustomView";
+import { GraphSettings, graphSummary } from "./GraphSettings";
 import { FilterRuleEditor, PropertyPicker, SortList, filterSummary, starterGroup } from "./FilterSort";
 import { PropertyIcon, ViewGlyph, ViewIcon } from "./parts";
 import { SourcePicker } from "./SourcePicker";
@@ -63,6 +65,7 @@ export function switchLayout(db: DatabaseApi, viewId: string, type: ViewType) {
     if (type === "calendar" && !view.dateProperty) view.dateProperty = fresh.dateProperty;
     if (type === "gallery" && !view.cardPreview) view.cardPreview = "cover";
     if (type === "chart" && !view.chart) view.chart = fresh.chart;
+    if (type === "graph" && !view.graph) view.graph = fresh.graph;
     if (type === "custom" && !view.custom) view.custom = fresh.custom;
     if (VIEW_TYPES.some((item) => item.name === view.name)) view.name = VIEW_TYPES.find((item) => item.type === type)?.name ?? view.name;
   });
@@ -151,7 +154,7 @@ function PageHead({ title, onBack }: { title: string; onBack: () => void }) {
   );
 }
 
-export type SettingsPage = "root" | "layout" | "properties" | "filter" | "sort" | "group" | "chart" | "open" | "source";
+export type SettingsPage = "root" | "layout" | "properties" | "filter" | "sort" | "group" | "chart" | "graph" | "open" | "source";
 
 interface ViewSettingsProps {
   db: DatabaseApi;
@@ -172,7 +175,7 @@ interface ViewSettingsProps {
   initialPage?: SettingsPage;
 }
 
-const PAGE_WIDTH: Partial<Record<SettingsPage, number>> = { sort: 340, chart: 320, source: 280 };
+const PAGE_WIDTH: Partial<Record<SettingsPage, number>> = { sort: 340, chart: 320, graph: 320, source: 280 };
 
 export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete, onPickIcon, source, onOpenAdvanced, initialPage = "root" }: ViewSettingsProps) {
   const { schema } = db;
@@ -306,6 +309,12 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
       <ChartSettings db={db} view={view} />
     </>
   );
+  else if (page === "graph") body = (
+    <>
+      <PageHead title="Graph" onBack={back} />
+      <GraphSettings db={db} view={view} />
+    </>
+  );
   else if (page === "open") body = <OpenPage view={view} onBack={() => setPage("layout")} onPick={(mode) => set((target) => { target.openIn = mode; })} />;
   else if (page === "source" && source?.onChange) body = (
     <>
@@ -362,10 +371,11 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
         {view.type !== "custom" ? <NavRow icon={Eye} label="Properties" value={`${shownCount} shown`} onClick={() => setPage("properties")} /> : null}
         <NavRow icon={Filter} label="Filter" value={filterCount ? `${filterCount} ${filterCount === 1 ? "rule" : "rules"}` : "None"} onClick={() => setPage("filter")} />
         <NavRow icon={ArrowUpDown} label="Sort" value={view.sorts.length ? `${view.sorts.length} ${view.sorts.length === 1 ? "sort" : "sorts"}` : "None"} onClick={() => setPage("sort")} />
-        {groupable.length || view.type === "board" ? (
+        {(groupable.length || view.type === "board") && view.type !== "graph" ? (
           <NavRow icon={Rows3} label={view.type === "board" ? "Group by" : "Group"} value={groupProperty?.name ?? "None"} onClick={() => setPage("group")} />
         ) : null}
         {view.type === "chart" ? <NavRow icon={BarChart3} label="Chart options" value={chartKindName(view)} onClick={() => setPage("chart")} /> : null}
+        {view.type === "graph" ? <NavRow icon={Waypoints} label="Graph options" value={graphSummary(view, schema)} onClick={() => setPage("graph")} /> : null}
         {view.type === "custom" ? (
           <button type="button" className="db-menu-item db-settings-nav" onClick={() => { commitName(); setEditingCode(true); }}>
             <Code2 size={14} />

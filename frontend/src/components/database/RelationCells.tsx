@@ -19,6 +19,7 @@ import {
   relationTitles,
   rowsOf,
   serializeRowValues,
+  templateIdsOf,
   type DatabaseRow,
   type RowValues,
   type Property,
@@ -314,7 +315,8 @@ export function ButtonCell({ property, row, db, compact }: { property: Property;
 /** Pages of a database the picker can link, live. */
 function useTargetRows(databaseId: string | undefined): DatabaseRow[] {
   const children = useAppStore(useShallow((state) => (databaseId ? state.pages.filter((page) => page.parentId === databaseId && !page.deletedAt) : [])));
-  return useMemo(() => (databaseId ? rowsOf(children, databaseId) : []), [children, databaseId]);
+  const templates = useAppStore((state) => templateIdsOf(databaseId ? pageFromState(state, databaseId) : undefined));
+  return useMemo(() => (databaseId ? rowsOf(children, databaseId, templates) : []), [children, databaseId, templates]);
 }
 
 const LIST_LIMIT = 60;

@@ -147,7 +147,7 @@ const customFields = {
   customType: s.str("For type custom: a registered property type id (databases.listPropertyTypes), e.g. \"rating\".", { maxLength: 64 }),
   config: s.json("For type custom: per-property options the type defines (its config fields), merged into the current ones; null for a key removes it."),
 };
-const VIEW_TYPES = ["table", "board", "gallery", "list", "calendar", "chart", "custom"];
+const VIEW_TYPES = ["table", "board", "gallery", "list", "calendar", "chart", "graph", "custom"];
 const FILTER_OPS = ["contains", "notContains", "is", "isNot", "startsWith", "endsWith", "isEmpty", "isNotEmpty", "eq", "neq", "gt", "lt", "gte", "lte", "before", "after", "onOrBefore", "onOrAfter", "within"];
 const NUMBER_FORMATS = ["number", "commas", "percent", "dollar", "euro", "pound", "yen"];
 /** Formula settings shared by create / addProperty / updateProperty. */
@@ -233,6 +233,24 @@ const chartPatch = s.obj(
   [],
   "Chart settings (chart views); merged into the current ones.",
 );
+const graphPatch = s.obj(
+  {
+    relations: s.arr("Relation properties (names) whose links draw edges. Default every relation property; [] for none.", propertyRef, 50),
+    pageLinks: s.bool("Draw edges for page links and @-mentions between row pages (default true)."),
+    outside: s.bool("Show related pages outside this database as extra nodes (default true)."),
+    colorBy: s.str("Select, multi-select or status property (name) that colours nodes. Default the first status/select; \"\" for none.", { maxLength: 100 }),
+    sizeBy: s.str("Node size: \"connections\" (default), \"uniform\", or a number property (name).", { maxLength: 100 }),
+    groupBy: s.str("Select, multi-select or status property (name) whose options become hub nodes. \"\" for none.", { maxLength: 100 }),
+    label: s.str("Property (name) shown as the node label. Default the title.", { maxLength: 100 }),
+    labels: s.str("Which labels show: auto (as zoom allows, default), all, none.", { enum: ["auto", "all", "none"] }),
+    orphans: s.bool("Show rows with no connections (default true)."),
+    arrows: s.bool("Draw arrows on one-way relations (default false)."),
+    spacing: s.num("Layout spacing, 0.5–2 (default 1).", { minimum: 0.5, maximum: 2 }),
+    height: s.int("Height of the graph in an inline database, px (default 420).", { minimum: 240, maximum: 900 }),
+  },
+  [],
+  "Graph settings (graph views); merged into the current ones. Each row is a node.",
+);
 const viewPatch = {
   name: s.str("View name.", { maxLength: 80 }),
   icon: s.str("Tab icon: an emoji, or \"\" to use the layout icon.", { maxLength: 64 }),
@@ -261,6 +279,7 @@ const viewPatch = {
   limit: s.int("Rows shown before \"Load more\" (0 = default).", { minimum: 0, maximum: 1000 }),
   openIn: s.str("Where row pages open: modal (center peek, default), side (side peek), tab, current.", { enum: ["modal", "side", "tab", "current"] }),
   chart: chartPatch,
+  graph: graphPatch,
   custom: s.obj(
     {
       html: s.str("HTML/CSS/JS for a custom view, rendered in a sandboxed frame. The script gets window.noteral.database = { schema, view, rows } plus onChange(fn), openRow(id), setValue(rowId, propertyName, value), addRow(values?). Theme tokens are CSS variables; kit classes n-btn, n-card, n-list, n-item, n-chip, n-muted are predefined.", { maxLength: 400_000 }),
@@ -898,11 +917,64 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   {
     name: "databases.addRow",
     summary: "Add a row; values are keyed by property name.",
-    details: "Dates: ISO \"2026-03-01\". Selects: option name (created if missing). Multi-select: array of names. Checkbox: boolean.",
+    details: "Dates: ISO \"2026-03-01\". Selects: option name (created if missing). Multi-select: array of names. Checkbox: boolean. `template` starts the row from one of the database's templates (id or name, or \"default\" for the database's default template): its values, page content, icon and cover are copied, then `values` and `title` apply on top. Without it the row starts empty.",
     permission: "databases.write",
     tier: "content",
-    params: s.obj({ databaseId: s.str("Database id."), title: s.str("Row title.", { maxLength: 300 }), values: s.map("Property name → value.") }, ["databaseId"]),
+    params: s.obj(
+      {
+        databaseId: s.str("Database id."),
+        title: s.str("Row title.", { maxLength: 300 }),
+        values: s.map("Property name → value."),
+        template: s.str("Template id or name, or \"default\" (see databases.listTemplates).", { maxLength: 300 }),
+      },
+      ["databaseId"],
+    ),
     returns: "{ rowId: string }",
+    example: `await app.databases.addRow({ databaseId, template: "Bug report", values: { Priority: "High" } });`,
+  },
+  {
+    name: "databases.listTemplates",
+    summary: "List a database's templates (the choices under its New button).",
+    details: "Templates are pages under the database that are not rows: queryRows, row counts and relations leave them out. Each has the database's properties; read or edit its content with pages.read / pages.write and its values with databases.updateRow.",
+    permission: "databases.read",
+    tier: "read",
+    params: s.obj({ databaseId: s.str("Database id.") }, ["databaseId"]),
+    returns: "DatabaseTemplateInfo[]",
+  },
+  {
+    name: "databases.createTemplate",
+    summary: "Add a template to a database.",
+    details: "Values are keyed by property name, as in addRow. A title with placeholders ({{date}}, {{weekday}}, …) names the rows made from it; a plain title only names the template. Pass default: true to make new rows in every view start from it.",
+    permission: "databases.write",
+    tier: "content",
+    params: s.obj(
+      {
+        databaseId: s.str("Database id."),
+        title: s.str("Template name.", { maxLength: 300 }),
+        values: s.map("Property name → value."),
+        markdown: s.str("The template's page content, as Markdown.", { maxLength: 200_000 }),
+        default: s.bool("Make it the database's default template.", { default: false }),
+      },
+      ["databaseId", "title"],
+    ),
+    returns: "{ templateId: string }",
+    example: `await app.databases.createTemplate({ databaseId, title: "Bug report", values: { Status: "Triage" }, markdown: "## Steps to reproduce\n\n## Expected\n", default: true });`,
+  },
+  {
+    name: "databases.setDefaultTemplate",
+    summary: "Choose the template new rows start from.",
+    details: "templateId \"\" means an empty page. With viewId the choice applies to that view only; without, it applies to every view (clearing per-view choices). Delete a template with pages.moveToTrash.",
+    permission: "databases.write",
+    tier: "content",
+    params: s.obj(
+      {
+        databaseId: s.str("Database id."),
+        templateId: s.str("Template id or name; \"\" for an empty page.", { maxLength: 300 }),
+        viewId: s.str("A view id or name, to set only that view's default."),
+      },
+      ["databaseId", "templateId"],
+    ),
+    returns: "void",
   },
   {
     name: "databases.addRows",
@@ -973,7 +1045,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   {
     name: "databases.addView",
-    summary: "Add a view (table, board, gallery, list, calendar, chart or custom) with optional filters, sorts, grouping and settings.",
+    summary: "Add a view (table, board, gallery, list, calendar, chart, graph or custom) with optional filters, sorts, grouping and settings.",
     permission: "databases.write",
     tier: "content",
     params: s.obj({ databaseId: s.str("Database id."), ...viewPatch, type: s.str("Layout.", { enum: VIEW_TYPES, default: "table" }) }, ["databaseId"]),
@@ -982,8 +1054,8 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   {
     name: "databases.updateView",
-    summary: "Change a view: layout, filters (simple and advanced), sorts, grouping, visible properties, calculations, chart or custom settings, where rows open.",
-    details: "Only the fields you pass change. `filters`, `sorts` and `advanced` replace the existing ones; pass [] / { items: [] } to clear. `chart` merges into the current chart settings.",
+    summary: "Change a view: layout, filters (simple and advanced), sorts, grouping, visible properties, calculations, chart, graph or custom settings, where rows open.",
+    details: "Only the fields you pass change. `filters`, `sorts` and `advanced` replace the existing ones; pass [] / { items: [] } to clear. `chart` and `graph` merge into the current settings.",
     permission: "databases.write",
     tier: "content",
     params: s.obj({ databaseId: s.str("Database id."), viewId: s.str("View id."), ...viewPatch }, ["databaseId", "viewId"]),
@@ -1015,7 +1087,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   {
     name: "databases.updateProperty",
-    summary: "Rename a property, change its type, formula, number/date format or select options.",
+    summary: "Rename a property, change its type, icon, formula, number/date format or select options.",
     details: "`options` replaces the option list for select / multi-select / status; existing options keep their ids when the name matches. Changing the type converts existing values where possible (a formula turned into another type keeps its current results). Renaming updates references in other formulas.",
     permission: "databases.write",
     tier: "content",
@@ -1025,6 +1097,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
         property: propertyRef,
         name: s.str("New name.", { maxLength: 100 }),
         type: s.str("New type.", { enum: PROPERTY_TYPES }),
+        icon: s.str("Icon shown before the name in place of the type icon: an emoji, \"lucide:<name>\" or an image URL. \"\" restores the type icon.", { maxLength: 2048 }),
         ...formulaFields,
         ...customFields,
         options: s.arr(
@@ -1138,7 +1211,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
       railOpen: s.bool("Show the rail."),
       leftWidth: s.int("Left sidebar width (220–420).", { minimum: 220, maximum: 420 }),
       rightWidth: s.int("Right sidebar width (240–440).", { minimum: 240, maximum: 440 }),
-      leftTab: s.str("Left sidebar tab.", { enum: ["tree", "favorites", "recent", "trash"] }),
+      leftTab: s.str("Left sidebar tab.", { enum: ["tree", "collections", "favorites", "recent", "trash"] }),
       rightTab: s.str("Right sidebar tab.", { enum: ["outline", "blocks", "backlinks", "graph", "info", "assistant"] }),
     }),
     returns: "void",

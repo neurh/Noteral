@@ -190,6 +190,35 @@ func (s *Store) notifyTrashPurged(workspaceID string) {
 	}
 }
 
+// ListTrashContents returns the trashed pages that sit inside another
+// trashed page (the contents of each trashed folder, database or page), so
+// the trash can show a deleted folder's pages and restore them one by one.
+// ListTrash has the top pages; together they are the whole trash.
+func (s *Store) ListTrashContents(workspaceID string) ([]PageMeta, error) {
+	ws, err := s.workspace(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := ws.DB.Query(`SELECT ` + metaColumnsP + `,p.deleted_at
+		FROM pages p
+		WHERE p.deleted_at IS NOT NULL
+		  AND EXISTS (SELECT 1 FROM pages parent WHERE parent.id=p.parent_id AND parent.deleted_at IS NOT NULL)
+		ORDER BY p.parent_id, p.position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PageMeta{}
+	for rows.Next() {
+		var p PageMeta
+		if err := rows.Scan(append(metaDest(&p), &p.DeletedAt)...); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // ListTrash returns the workspace's trash as the sidebar shows it: each
 // deleted subtree once, by its top page, most recently deleted first.
 func (s *Store) ListTrash(workspaceID string) ([]PageMeta, error) {

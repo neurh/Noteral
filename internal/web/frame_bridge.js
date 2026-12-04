@@ -635,27 +635,30 @@
     if (event.button === 1) onClick(event);
   });
 
-  document.addEventListener("submit", function (event) {
-    var form = event.target;
-    if (!form || event.defaultPrevented) return;
-    var method = (form.getAttribute("method") || "get").toLowerCase();
-    // Pages load through a GET-only proxy. Search boxes that POST (DuckDuckGo's
-    // HTML page does) work just as well as GET; sign-in and upload forms don't,
-    // so those go to the site itself in a new window.
-    if (method !== "get") {
-      if (form.querySelector("input[type=password], input[type=file]")) {
-        event.preventDefault();
-        send({ type: "navigate", url: absolute(form.getAttribute("action") || base), external: true });
-        return;
-      }
+  // Form submissions. Pages load through a GET-only proxy, so the browser's
+  // own submission would leave it (and hit the site's frame block, a blank
+  // page). The page's handlers run first: sites that search with script
+  // (they cancel the event and load results themselves) keep doing so, and
+  // only a submission the page left alone becomes an app navigation.
+  function formNavigation(form, submitter) {
+    var attr = function (name, formName) {
+      if (submitter && submitter.hasAttribute && submitter.hasAttribute(formName)) return submitter.getAttribute(formName) || "";
+      return form.getAttribute(name) || "";
+    };
+    var method = attr("method", "formmethod").toLowerCase() || "get";
+    if (method === "dialog") return null;
+    var actionAttr = attr("action", "formaction");
+    var action = absolute(actionAttr || base);
+    if (!/^https?:/i.test(action)) return null;
+    // Search boxes that POST (DuckDuckGo's HTML page does) work just as well
+    // as GET; sign-in and upload forms don't, so those go to the site itself.
+    if (method !== "get" && form.querySelector("input[type=password], input[type=file]")) {
+      return { url: action, external: true };
     }
-    var action = absolute(form.getAttribute("action") || base);
-    if (!/^https?:/i.test(action)) return;
-    event.preventDefault();
     var url = new URL(action);
     var data;
     try {
-      data = new FormData(form, event.submitter || undefined);
+      data = new FormData(form, submitter || undefined);
     } catch (error) {
       data = new FormData(form);
     }
@@ -664,8 +667,64 @@
       if (typeof value === "string") params.append(key, value);
     });
     url.search = params.toString();
-    send({ type: "navigate", url: url.href, newTab: form.target === "_blank" });
+    var target = attr("target", "formtarget");
+    return { url: url.href, newTab: !!target && target !== "_self" && target !== "_top" && target !== "_parent" };
+  }
+  function sendForm(form, submitter) {
+    var next = formNavigation(form, submitter);
+    if (!next) return false;
+    if (next.external) send({ type: "navigate", url: next.url, external: true });
+    else send({ type: "navigate", url: next.url, newTab: next.newTab });
+    return true;
+  }
+  function onSubmit(event) {
+    if (event.defaultPrevented || event.__noteralDone) return;
+    var form = event.target;
+    if (!form || form.tagName !== "FORM") return;
+    event.__noteralDone = true;
+    if (!formNavigation(form, event.submitter)) return;
+    event.preventDefault();
+    sendForm(form, event.submitter);
+  }
+  // A page that stops the submit on its way up still gets the browser's
+  // submission: decide right after that handler has run.
+  window.addEventListener("submit", function (event) {
+    ["stopPropagation", "stopImmediatePropagation"].forEach(function (name) {
+      var original = event[name];
+      event[name] = function () {
+        if (!event.__noteralWatched) {
+          event.__noteralWatched = true;
+          Promise.resolve().then(function () { onSubmit(event); });
+        }
+        return original.apply(event, arguments);
+      };
+    });
   }, true);
+  window.addEventListener("submit", onSubmit);
+  // form.submit() fires no submit event, and requestSubmit() from a script
+  // submits before a microtask could look: route both here. (Without the
+  // Navigation API, WebKit included, nothing else would catch them.)
+  try {
+    var nativeSubmit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function () {
+      if (sendForm(this, null)) return;
+      return nativeSubmit.apply(this, arguments);
+    };
+    if (typeof HTMLFormElement.prototype.requestSubmit === "function") {
+      // A submit event sent from here has no default action, so the page's
+      // handlers decide and onSubmit (above) navigates when they don't.
+      HTMLFormElement.prototype.requestSubmit = function (submitter) {
+        if (!this.noValidate && !(submitter && submitter.formNoValidate) && typeof this.reportValidity === "function" && !this.reportValidity()) return;
+        var event;
+        try {
+          event = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
+        } catch (error) {
+          event = new Event("submit", { bubbles: true, cancelable: true });
+        }
+        this.dispatchEvent(event);
+      };
+    }
+  } catch (error) {}
 
   // Scripts that move the page on their own (location.href = …, meta refresh)
   // would leave the proxy and hit the site's frame block. Where the browser
@@ -673,9 +732,30 @@
   if (window.navigation && typeof window.navigation.addEventListener === "function") {
     window.navigation.addEventListener("navigate", function (event) {
       if (!event.cancelable || event.hashChange || event.downloadRequest || event.navigationType === "traverse") return;
-      if (event.formData) return;
       var target = event.destination && event.destination.url;
       if (!target || !/^https?:/i.test(target)) return;
+      if (event.formData) {
+        // A POST the submit handlers never saw: the proxy only GETs, so
+        // send the fields as a query, or, with a file, open the site itself.
+        var hasFile = false;
+        var fields = new URLSearchParams();
+        event.formData.forEach(function (value, key) {
+          if (typeof value === "string") fields.append(key, value);
+          else hasFile = true;
+        });
+        try {
+          var posted = new URL(absolute(target));
+          if (hasFile) {
+            event.preventDefault();
+            send({ type: "navigate", url: posted.href, external: true });
+            return;
+          }
+          posted.search = fields.toString();
+          target = posted.href;
+        } catch (error) {
+          return;
+        }
+      }
       try {
         var dest = new URL(target);
         // Reloads and moves within the proxy load fine on their own.

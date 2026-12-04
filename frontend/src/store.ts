@@ -10,6 +10,7 @@ import { captureBlocks } from "./lib/quickCapture";
 import { setTaskDuesInDoc } from "./lib/taskDue";
 import { completeRecurringInDoc, nextDueMessage, taskOptionsFor } from "./lib/taskRecurrence";
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
+import { isCollectionTab, collectionTabId, type Collection } from "./lib/collectionTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
 import { TEMPLATES_FOLDER_TITLE, dailyNoteTemplate, fillTemplateDoc, findTemplatesFolder, isBlankDocument, isTemplate, templatePageTitle, templateValues } from "./lib/templates";
@@ -44,7 +45,7 @@ import { dialogs } from "./lib/dialogs";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | "backup-pages" | "replace" | "capture" | null;
-/** A left sidebar tab key: the page tabs ("tree", "favorites", "recent", "trash") or any tab moved there. */
+/** A left sidebar tab key: the page tabs ("tree", "collections", "favorites", "recent", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
 export type RightTab = string;
@@ -201,6 +202,8 @@ interface AppState {
   openWebTab: (paneId?: string) => string;
   /** Focus the graph tab, opening it in the focused pane (or `paneId`) when it is not open anywhere. */
   openGraphTab: (paneId?: string) => void;
+  /** Opens (or focuses) the tab for one collection. */
+  openCollectionTab: (collection: Collection, paneId?: string) => void;
   updateHomeTab: (tabId: string, patch: Partial<HomeTabSettings>) => void;
   /** Adds a custom view (a copy of `layout`, or the default) and returns its id. */
   createHomeView: (layout?: HomeCustomLayout, name?: string) => string;
@@ -244,11 +247,12 @@ interface AppState {
   stepDailyNote: (direction: -1 | 1) => Promise<void>;
   /**
    * New page with a copy of a template's blocks (placeholders filled in). `day` is the date
-   * {{date}} names (defaults to today). Opens it unless `open` is false.
+   * {{date}} names (defaults to today). Opens it unless `open` is false. `data` is the new
+   * page's structured data (a database row's values, when making a row from a database template).
    */
   createFromTemplate: (
     templateId: string,
-    options?: { parentId?: string; title?: string; day?: Date; open?: boolean },
+    options?: { parentId?: string; title?: string; day?: Date; open?: boolean; data?: string },
   ) => Promise<PageMeta | null>;
   /**
    * Fill an open, empty page with a template's blocks (placeholders filled in, {{title}} is the
@@ -431,11 +435,11 @@ export function isWebTab(tabId: string): boolean {
   return tabId.startsWith(WEB_TAB_PREFIX);
 }
 
-export { GRAPH_TAB_ID, isGraphTab };
+export { GRAPH_TAB_ID, isGraphTab, isCollectionTab };
 
-/** A tab that shows something other than a page: Home, the browser or the graph. */
+/** A tab that shows something other than a page: Home, the browser, the graph or a collection. */
 export function isVirtualTab(tabId: string): boolean {
-  return isHomeTab(tabId) || isWebTab(tabId) || isGraphTab(tabId);
+  return isHomeTab(tabId) || isWebTab(tabId) || isGraphTab(tabId) || isCollectionTab(tabId);
 }
 
 export function createWebTabId(): string {
@@ -1182,6 +1186,32 @@ export const useAppStore = create<AppState>((set, get) => ({
     scheduleTabs(get);
   },
 
+  openCollectionTab: (collection, paneId) => {
+    const tabId = collectionTabId(collection);
+    if (paneOfTab(get().layout, tabId)) {
+      get().selectTab(tabId);
+      return;
+    }
+    set((state) => {
+      // A Library tab in front is reused: picking another kind swaps what it
+      // shows instead of piling up tabs.
+      const target = findPane(state.layout, paneId ?? state.focusedPaneId) ?? firstPane(state.layout);
+      const reuse = target && isCollectionTab(target.activeTabId) && target.tabs.includes(target.activeTabId) ? target.activeTabId : "";
+      const layout = target && reuse
+        ? updatePane(state.layout, target.id, (pane) => ({ ...pane, tabs: pane.tabs.map((id) => (id === reuse ? tabId : id)), activeTabId: tabId }))
+        : addTabToPane(state.layout, paneId ?? state.focusedPaneId, tabId);
+      const pane = paneOfTab(layout, tabId);
+      return {
+        ...layoutPatch(state, layout, pane?.id),
+        outline: [],
+        backlinks: [],
+        liveWordCount: 0,
+        liveBlockCount: 0,
+      };
+    });
+    scheduleTabs(get);
+  },
+
   updateHomeTab: (tabId, patch) => {
     if (!isHomeTab(tabId) || !paneOfTab(get().layout, tabId)) return;
     set((state) => {
@@ -1360,7 +1390,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const values = templateValues(new Date(), options.day);
       const title = options.title ?? templatePageTitle(template, values);
       const docJson = fillTemplateDoc(source.docJson, { ...values, title });
-      const created = await get().createItem("page", options.parentId ?? "", { title, open: false });
+      const created = await get().createItem("page", options.parentId ?? "", { title, open: false, data: options.data });
       if (!created) return null;
       if (docJson && docJson !== "[]") {
         const revision = get().documents[created.id]?.revision ?? 1;

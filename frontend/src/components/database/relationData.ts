@@ -14,6 +14,7 @@ import {
   serializeRowValues,
   serializeSchema,
   setRelatedPageLookup,
+  templateIdsOf,
   type DatabaseRow,
   type DatabaseSchema,
   type Property,
@@ -39,7 +40,7 @@ setRelatedPageLookup((id) => livePage(id));
 
 /** A link counts while the page exists and is still a row of the related database. */
 function linkable(pageId: string, databaseId: string): boolean {
-  return livePage(pageId)?.parentId === databaseId;
+  return livePage(pageId)?.parentId === databaseId && !templateIdsOf(livePage(databaseId)).has(pageId);
 }
 
 const schemaCache = new WeakMap<PageMeta, DatabaseSchema>();

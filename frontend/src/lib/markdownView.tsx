@@ -261,58 +261,72 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 }
 
 function renderBlocks(blocks: Block[], options: Options): ReactNode[] {
-  return blocks.map((block, index) => {
-    const key = `${options.keyPrefix}b${index}`;
-    const inner = { ...options, keyPrefix: `${key}.` };
-    switch (block.kind) {
-      case "heading": {
-        const Tag = `h${Math.min(6, block.level + 1)}` as "h2";
-        return <Tag key={key}>{renderInline(block.text, inner)}</Tag>;
-      }
-      case "paragraph":
-        return <p key={key}>{inlineWithBreaks(block.text, inner)}</p>;
-      case "code":
-        return <CodeBlock key={key} lang={block.lang} code={block.code} />;
-      case "quote":
-        return <blockquote key={key}>{renderBlocks(parseBlocks(block.body), inner)}</blockquote>;
-      case "rule":
-        return <hr key={key} />;
-      case "table":
-        return (
-          <div className="md-table" key={key}>
-            <table>
-              <thead>
-                <tr>{block.header.map((cell, c) => <th key={c} style={{ textAlign: block.align[c] ?? undefined }}>{renderInline(cell, { ...inner, keyPrefix: `${key}h${c}` })}</th>)}</tr>
-              </thead>
-              <tbody>
-                {block.rows.map((row, r) => (
-                  <tr key={r}>{block.header.map((_, c) => <td key={c} style={{ textAlign: block.align[c] ?? undefined }}>{renderInline(row[c] ?? "", { ...inner, keyPrefix: `${key}r${r}c${c}` })}</td>)}</tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        );
-      case "list": {
-        const items = block.items.map((item, n) => {
-          const children = parseBlocks(item.body);
-          const itemOptions = { ...inner, keyPrefix: `${key}li${n}.` };
-          // Tight items render their single paragraph inline.
-          const content = children.length === 1 && children[0].kind === "paragraph"
-            ? inlineWithBreaks(children[0].text, itemOptions)
-            : renderBlocks(children, itemOptions);
-          if (item.checked === null) return <li key={n}>{content}</li>;
-          return (
-            <li key={n} className={`md-task${item.checked ? " done" : ""}`}>
-              <span className="md-check" aria-hidden="true">{item.checked ? <Check size={10} strokeWidth={3} /> : null}</span>
-              <span>{content}</span>
-            </li>
-          );
-        });
-        return block.ordered ? <ol key={key} start={block.start}>{items}</ol> : <ul key={key}>{items}</ul>;
-      }
-    }
-  });
+  return blocks.map((block, index) => renderBlock(block, index, options));
 }
+
+function renderBlock(block: Block, index: number, options: Options): ReactNode {
+  const key = `${options.keyPrefix}b${index}`;
+  const inner = { ...options, keyPrefix: `${key}.` };
+  switch (block.kind) {
+    case "heading": {
+      const Tag = `h${Math.min(6, block.level + 1)}` as "h2";
+      return <Tag key={key}>{renderInline(block.text, inner)}</Tag>;
+    }
+    case "paragraph":
+      return <p key={key}>{inlineWithBreaks(block.text, inner)}</p>;
+    case "code":
+      return <CodeBlock key={key} lang={block.lang} code={block.code} />;
+    case "quote":
+      return <blockquote key={key}>{renderBlocks(parseBlocks(block.body), inner)}</blockquote>;
+    case "rule":
+      return <hr key={key} />;
+    case "table":
+      return (
+        <div className="md-table" key={key}>
+          <table>
+            <thead>
+              <tr>{block.header.map((cell, c) => <th key={c} style={{ textAlign: block.align[c] ?? undefined }}>{renderInline(cell, { ...inner, keyPrefix: `${key}h${c}` })}</th>)}</tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, r) => (
+                <tr key={r}>{block.header.map((_, c) => <td key={c} style={{ textAlign: block.align[c] ?? undefined }}>{renderInline(row[c] ?? "", { ...inner, keyPrefix: `${key}r${r}c${c}` })}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "list": {
+      const items = block.items.map((item, n) => {
+        const children = parseBlocks(item.body);
+        const itemOptions = { ...inner, keyPrefix: `${key}li${n}.` };
+        // Tight items render their single paragraph inline.
+        const content = children.length === 1 && children[0].kind === "paragraph"
+          ? inlineWithBreaks(children[0].text, itemOptions)
+          : renderBlocks(children, itemOptions);
+        if (item.checked === null) return <li key={n}>{content}</li>;
+        return (
+          <li key={n} className={`md-task${item.checked ? " done" : ""}`}>
+            <span className="md-check" aria-hidden="true">{item.checked ? <Check size={10} strokeWidth={3} /> : null}</span>
+            <span>{content}</span>
+          </li>
+        );
+      });
+      return block.ordered ? <ol key={key} start={block.start}>{items}</ol> : <ul key={key}>{items}</ul>;
+    }
+  }
+}
+
+/**
+ * One top-level block, rendered again only when its own content changes. A
+ * streamed reply grows at its end: earlier paragraphs, lists and code keep their
+ * elements, and React only rebuilds the block being written.
+ */
+const TopBlock = memo(
+  function TopBlock({ block, index, options }: { block: Block; index: number; signature: string; options: Options }) {
+    return <>{renderBlock(block, index, options)}</>;
+  },
+  (prev, next) => prev.signature === next.signature && prev.index === next.index && prev.options.onLink === next.options.onLink && prev.options.images === next.options.images,
+);
 
 export interface MarkdownProps {
   source: string;
@@ -322,5 +336,12 @@ export interface MarkdownProps {
 }
 
 export const Markdown = memo(function Markdown({ source, className, onLink, images }: MarkdownProps) {
-  return <div className={`md${className ? ` ${className}` : ""}`}>{renderBlocks(parseBlocks(source), { onLink, keyPrefix: "", images })}</div>;
+  const options: Options = { onLink, keyPrefix: "", images };
+  return (
+    <div className={`md${className ? ` ${className}` : ""}`}>
+      {parseBlocks(source).map((block, index) => (
+        <TopBlock key={`b${index}`} block={block} index={index} signature={JSON.stringify(block)} options={options} />
+      ))}
+    </div>
+  );
 });

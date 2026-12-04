@@ -25,6 +25,7 @@ import { PageIcon } from "./PageIcon";
 import "../styles/page-preview.css";
 import { pageFromState, selectPageIndex } from "../lib/pageSelectors";
 import { pageTrail } from "../lib/pagePath";
+import { templateIdsOf } from "../lib/database";
 
 /** Open after resting on a link this long; leave this long to close. */
 export const HOVER_OPEN_MS = 450;
@@ -72,7 +73,7 @@ function PageHoverBody({ pageId, onOpenPage }: { pageId: string; onOpenPage: () 
   );
   const kind = kindOf(page);
   const children = useAppStore(
-    useShallow((state) => (kind === "folder" || kind === "database" ? state.pages.filter((entry) => entry.parentId === pageId && !entry.deletedAt).map((entry) => entry.title.trim() || "Untitled") : [])),
+    useShallow((state) => (kind === "folder" || kind === "database" ? state.pages.filter((entry) => entry.parentId === pageId && !entry.deletedAt && !(kind === "database" && templateIdsOf(pageFromState(state, pageId)).has(entry.id))).map((entry) => entry.title.trim() || "Untitled") : [])),
   );
   const [body, setBody] = useState<Body>({ kind: "loading" });
   const gone = !page || !!page.deletedAt;

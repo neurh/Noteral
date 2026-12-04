@@ -36,6 +36,7 @@ import {
   rowsOf,
   serializeRowValues,
   serializeSchema,
+  templateIdsOf,
   uid,
   uniquePropertyName,
 } from "../lib/database";
@@ -48,6 +49,8 @@ import { databaseMarkerIds } from "../lib/markdownEmbeds";
 import { withFormulas } from "../lib/databaseFormulas";
 import { hasRelations, rollupItems } from "../lib/databaseRelations";
 import { relatedRowsNow, syncRelations } from "../components/database/relationData";
+import { addRowFromTemplate } from "../components/database/templateActions";
+import { findTemplate, templatesOf } from "../lib/databaseTemplates";
 import type { FormulaResult } from "../lib/databaseFormulas";
 import { compileFormula } from "../lib/formula";
 import { normalizeNumberDisplay } from "../lib/numberDisplay";
@@ -55,7 +58,8 @@ import { paneList } from "../lib/panes";
 import { applyEdits } from "./textEdits";
 import type { TextEdit } from "./textEdits";
 import type { LayoutNode } from "../lib/panes";
-import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isVirtualTab, isWebTab, useAppStore } from "../store";
+import { collectionTitle } from "../lib/collectionTab";
 import { useBrowserStore } from "../browser/store";
 import type { Caller } from "./spec";
 import type {
@@ -217,7 +221,7 @@ function need<T>(value: T | undefined, method: string): T {
 }
 
 /** Rewrites a page's document whether or not it is open in an editor. */
-async function writeDocument(pageId: string, markdown: string, mode: "replace" | "append", previous = ""): Promise<void> {
+export async function writeDocument(pageId: string, markdown: string, mode: "replace" | "append", previous = ""): Promise<void> {
   const meta = requireMeta(pageId);
   checkEmbeds(markdown, previous);
   if (meta.deletedAt) throw new Error(`"${displayTitle(pageId)}" is in the trash. Restore it first.`);
@@ -461,6 +465,7 @@ export function schemaInfo(meta: PageMeta, schema: DatabaseSchema): DatabaseSche
         ...relationInfo(property, schema),
         ...(property.dateFormat ? { dateFormat: property.dateFormat } : {}),
         ...(property.display && (property.type === "number" || property.type === "formula") ? { display: { ...property.display } } : {}),
+        ...(property.icon ? { icon: property.icon } : {}),
       };
     }),
     views: schema.views.map((view) => ({ id: view.id, name: view.name, type: view.type })),
@@ -687,7 +692,8 @@ function checkDate(value: string, property: Property): string {
 function relationValue(property: Property, value: unknown): string[] | undefined {
   const databaseId = property.relation?.databaseId;
   if (!databaseId) throw new Error(`"${property.name}" is not related to a database yet; choose one in the app first.`);
-  const rows = store().pages.filter((page) => page.parentId === databaseId && !page.deletedAt);
+  const templates = templateIdsOf(store().pages.find((page) => page.id === databaseId));
+  const rows = store().pages.filter((page) => page.parentId === databaseId && !page.deletedAt && !templates.has(page.id));
   const items = (Array.isArray(value) ? value : [value]).map((item) => (item && typeof item === "object" && "id" in item ? String((item as { id: unknown }).id) : String(item)).trim()).filter(Boolean);
   const ids: string[] = [];
   for (const item of items) {
@@ -1195,6 +1201,19 @@ export const HANDLERS: Record<string, Handler> = {
     const values: RowValues = {};
     const applied = applyValues(schema, values, p.values);
     if (applied.schemaChanged) await store().setPageData(meta.id, serializeSchema(schema));
+    if (typeof p.template === "string" && p.template.trim()) {
+      const template = findTemplate(store().pages, meta.id, schema, p.template);
+      if (!template) {
+        const names = templatesOf(store().pages, meta.id, schema).map((page) => `"${page.title.trim() || "Untitled"}"`);
+        throw new Error(p.template.trim().toLowerCase() === "default"
+          ? `"${displayTitle(meta.id)}" has no default template; new rows start empty.`
+          : `No template "${p.template}" in "${displayTitle(meta.id)}". ${names.length ? `Templates: ${names.join(", ")}.` : "It has no templates yet (databases.createTemplate)."}`);
+      }
+      const title = p.title ?? applied.title;
+      const row = await addRowFromTemplate(meta.id, template.id, values, title === undefined ? {} : { title });
+      if (!row) throw new Error("The row could not be created.");
+      return { rowId: row.id };
+    }
     const title = p.title ?? applied.title ?? "";
     const row = await store().createItem("page", meta.id, { open: false, title, data: serializeRowValues(values) });
     if (!row) throw new Error("The row could not be created.");
@@ -1322,9 +1341,9 @@ export const HANDLERS: Record<string, Handler> = {
     paneList(store().layout).flatMap((pane) =>
       pane.tabs.map((tabId) => ({
         id: tabId,
-        title: isHomeTab(tabId) ? "Home" : isGraphTab(tabId) ? "Graph" : isWebTab(tabId) ? useBrowserStore.getState().tab(tabId).title : displayTitle(tabId),
+        title: isHomeTab(tabId) ? "Home" : isGraphTab(tabId) ? "Graph" : isCollectionTab(tabId) ? collectionTitle(tabId) : isWebTab(tabId) ? useBrowserStore.getState().tab(tabId).title : displayTitle(tabId),
         // The graph tab is a built-in view like Home; TabInfo.kind has no "graph" yet.
-        kind: isHomeTab(tabId) ? ("home" as const) : isGraphTab(tabId) ? ("graph" as const) : isWebTab(tabId) ? ("web" as const) : ("page" as const),
+        kind: isHomeTab(tabId) ? ("home" as const) : isGraphTab(tabId) ? ("graph" as const) : isCollectionTab(tabId) ? ("collection" as const) : isWebTab(tabId) ? ("web" as const) : ("page" as const),
         paneId: pane.id,
         active: pane.activeTabId === tabId,
       })),

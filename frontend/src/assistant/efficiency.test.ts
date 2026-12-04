@@ -110,3 +110,17 @@ describe("compaction", () => {
     expect(out.length).toBeLessThan(600);
   });
 });
+
+describe("context counts are cached per message", () => {
+  it("gives the same numbers for a cached message and changes with a new one", async () => {
+    const { contextBreakdown, partTokens } = await import("./context");
+    const message = { id: "m", role: "assistant", createdAt: 0, parts: [{ type: "text", text: "x".repeat(400) }] } as never as Parameters<typeof partTokens>[0];
+    expect(partTokens(message)).toBe(100);
+    expect(partTokens(message)).toBe(100);
+    const grown = { ...message, parts: [{ type: "text", text: "x".repeat(800) }] } as typeof message;
+    expect(partTokens(grown)).toBe(200);
+    const first = contextBreakdown([message], 0, 6100);
+    expect(contextBreakdown([message], 0, 6100)).toEqual(first);
+    expect(contextBreakdown([grown], 0, 6200)).not.toEqual(first);
+  });
+});

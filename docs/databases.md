@@ -72,6 +72,33 @@ from any row write; `databases.setLocked({ databaseId, locked })` changes it
 Both peeks have previous / next row buttons, *open as full page*, and switch
 between center and side. `Esc` closes them.
 
+### Templates
+
+**New** in the toolbar is a split button. The left part adds a row from the
+default template (an empty page when there is none). The arrow on the right
+(or `Alt+↓` on **New**) lists the database's templates, *Empty page* and
+**New template**.
+
+Each entry has a `⋯` menu on the right:
+
+- **Use as default** *for all views*, *for “View” only*, or *follow the
+  collection default*. *Empty page* can be the default too.
+- **Edit** opens the template like a row, with a banner saying you're
+  editing a template. Set its properties, icon, cover and page body.
+- **Rename**, **Duplicate**, **Delete** (to the trash, with Undo).
+
+A row made from a template copies the template's property values, icon,
+cover and body. The view's filters and group still apply on top, as with an
+empty row. `{{date}}`-style placeholders in the template's title and body
+are filled in.
+
+Templates are pages under the database whose ids are listed in the schema
+(`"templates": [...]`, `"defaultTemplate": "…"`, and a view's own
+`defaultTemplate`). They never count as rows: views, counts, charts, graph,
+relations, CSV export and the library skip them. Plugins use
+`databases.listTemplates`, `databases.createTemplate`,
+`databases.setDefaultTemplate` and `databases.addRow({ template })`.
+
 ## Filters and sorts
 
 Simple filters are chips in the filter bar: one rule per chip, joined by

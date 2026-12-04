@@ -11,11 +11,13 @@ import {
   ListFilter,
   Plus,
   Puzzle,
+  RotateCcw,
   Sigma,
+  Smile,
   Trash2,
   WrapText,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useContributions } from "../../lib/contributions";
 import { PageIcon } from "../PageIcon";
 import { OptionField } from "../PluginOptions";
@@ -49,6 +51,19 @@ import {
 } from "./ops";
 import { ButtonSection, RelationSection, RollupSection } from "./RelationConfig";
 import type { DatabaseApi } from "./useDatabase";
+import { useAppStore } from "../../store";
+
+const IconPickerDialog = lazy(() => import("../IconPickerDialog").then((module) => ({ default: module.IconPickerDialog })));
+
+/** Sets (or, with an empty value, clears) a property's icon. */
+function setPropertyIcon(db: DatabaseApi, propertyId: string, icon: string) {
+  db.updateSchema((schema) => {
+    const target = schema.properties.find((p) => p.id === propertyId);
+    if (!target) return;
+    if (icon) target.icon = icon;
+    else delete target.icon;
+  });
+}
 
 /** The list of property types (built-in, then plugin and layer types), used when adding or changing a property. */
 export function TypeList({ current, currentCustom, onPick, title = "Type" }: { current?: PropertyType; currentCustom?: string; onPick: (type: PropertyType, customType?: string) => void; title?: string }) {
@@ -224,6 +239,8 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
   const isTitle = property.id === TITLE_ID;
   const liveType = db.schema.properties.find((item) => item.id === property.id) ?? property;
   const numberRollup = liveType.type === "rollup" && liveType.resultType === "number";
+  const [pickIcon, setPickIcon] = useState(false);
+  const workspaceId = useAppStore((state) => state.workspace?.id ?? "");
   const commitName = () => {
     if (typed !== null && typed.trim() && typed.trim() !== liveName) renameProperty(db, property.id, typed);
   };
@@ -258,7 +275,13 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
     <Popover anchor={anchor} onClose={close} width={250} label={`${property.name} property`}>
       <div className="db-menu">
         <div className="db-menu-pad db-prop-name">
-          <span className="db-prop-name-icon"><PropertyIcon property={property} /></span>
+          {isTitle ? (
+            <span className="db-prop-name-icon"><PropertyIcon property={liveType} /></span>
+          ) : (
+            <button type="button" className="db-prop-name-icon" title={liveType.icon ? "Change icon" : "Choose an icon"} aria-label="Property icon" onClick={() => setPickIcon(true)}>
+              <PropertyIcon property={liveType} />
+            </button>
+          )}
           <input
             className="db-input"
             value={name}
@@ -272,9 +295,21 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
         </div>
         {!isTitle ? (
           <button type="button" className="db-menu-item" onClick={(event) => setSub({ kind: "type", anchor: event.currentTarget })}>
-            <PropertyIcon property={property} /> Type
+            <PropertyIcon property={property} typeOnly /> Type
             <span className="db-menu-value">{typeName(property.type)}</span>
             <ChevronRight size={14} className="db-menu-trail" />
+          </button>
+        ) : null}
+        {!isTitle ? (
+          <button type="button" className="db-menu-item" onClick={() => setPickIcon(true)}>
+            <Smile size={14} /> Icon
+            <span className="db-menu-value">{liveType.icon ? <PropertyIcon property={liveType} /> : "Type icon"}</span>
+            <ChevronRight size={14} className="db-menu-trail" />
+          </button>
+        ) : null}
+        {!isTitle && liveType.icon ? (
+          <button type="button" className="db-menu-item" onClick={() => setPropertyIcon(db, property.id, "")}>
+            <RotateCcw size={14} /> Reset icon
           </button>
         ) : null}
         {property.type === "formula" ? (
@@ -392,6 +427,22 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
           </>
         ) : null}
       </div>
+      {pickIcon ? (
+        <Suspense fallback={null}>
+          <IconPickerDialog
+            open
+            workspaceId={workspaceId}
+            pageId={db.meta?.id ?? ""}
+            current={liveType.icon ?? ""}
+            subtitle="Shown beside the property's name in place of its type icon. Remove it to show the type icon again."
+            onClose={() => setPickIcon(false)}
+            onPick={(value) => {
+              setPickIcon(false);
+              setPropertyIcon(db, property.id, value);
+            }}
+          />
+        </Suspense>
+      ) : null}
       {sub?.kind === "type" ? (
         <Popover anchor={sub.anchor} onClose={() => setSub(null)} placement="right-start" width={240} label="Property type">
           <TypeList

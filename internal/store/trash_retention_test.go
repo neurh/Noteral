@@ -230,3 +230,71 @@ func TestPurgeExpiredTrashNotifies(t *testing.T) {
 		t.Fatalf("trash = %v, want empty", trash)
 	}
 }
+
+func TestListTrashContentsAndRestoreOne(t *testing.T) {
+	st, _ := openTestStore(t)
+	folder, err := st.CreateItem("ws_default", "", "folder", "Projects", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateItem("ws_default", folder.ID, "page", "Alpha", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := st.CreateItem("ws_default", folder.ID, "page", "Beta", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nested, err := st.CreateItem("ws_default", b.ID, "page", "Beta notes", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.TrashPage("ws_default", folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	trash, err := st.ListTrash("ws_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(trash) != 1 || trash[0].ID != folder.ID {
+		t.Fatalf("trash roots = %v, want only the folder", trash)
+	}
+	contents, err := st.ListTrashContents("ws_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range contents {
+		got[p.ID] = p.ParentID
+		if p.DeletedAt == "" {
+			t.Fatalf("%s has no deletedAt", p.ID)
+		}
+	}
+	if len(got) != 3 || got[a.ID] != folder.ID || got[b.ID] != folder.ID || got[nested.ID] != b.ID {
+		t.Fatalf("contents = %v", got)
+	}
+
+	// One page out of the trashed folder: it and its own pages come back at
+	// the top level; the folder and the rest stay in the trash.
+	if err := st.RestorePage("ws_default", b.ID); err != nil {
+		t.Fatal(err)
+	}
+	contents, _ = st.ListTrashContents("ws_default")
+	if len(contents) != 1 || contents[0].ID != a.ID {
+		t.Fatalf("contents after restoring Beta = %v, want only Alpha", contents)
+	}
+	snap, err := st.Snapshot("ws_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]string{}
+	for _, p := range snap.Pages {
+		live[p.ID] = p.ParentID
+	}
+	if parent, ok := live[b.ID]; !ok || parent != "" {
+		t.Fatalf("Beta restored under %q (present %v), want top level", parent, ok)
+	}
+	if parent, ok := live[nested.ID]; !ok || parent != b.ID {
+		t.Fatalf("Beta notes restored under %q (present %v), want Beta", parent, ok)
+	}
+}

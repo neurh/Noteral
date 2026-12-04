@@ -12,7 +12,7 @@ export const MAX_SIDEBAR_GROUPS = 6;
 export type SidebarSide = "right" | "left";
 
 /** Tabs of the left sidebar, in default order. */
-export const LEFT_SIDEBAR_TABS = ["tree", "favorites", "recent", "trash"] as const;
+export const LEFT_SIDEBAR_TABS = ["tree", "collections", "favorites", "recent", "trash"] as const;
 
 let groupSequence = 0;
 export function newGroupId(): string {

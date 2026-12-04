@@ -238,6 +238,52 @@ export interface HomeTabSettings {
 /**
  * LinkEdge is one page-to-page link in the workspace link graph.
  */
+/**
+ * LibraryIndex is everything the Library collects from the pages' text.
+ */
+export interface LibraryIndex {
+    "items": LibraryItem[] | null;
+
+    /**
+     * Truncated is set when the workspace has more than the Library shows.
+     */
+    "truncated": boolean;
+}
+
+/**
+ * LibraryItem is one thing written on a page that the Library collects:
+ * an image, a file, a link, a code block, an equation or a plugin block.
+ */
+export interface LibraryItem {
+    /**
+     * Kind is image, video, audio, file, pdf, link, bookmark, code, math or custom.
+     */
+    "kind": string;
+    "pageId": string;
+    "blockId": string;
+
+    /**
+     * URL is the image or file address (ready for the webview) or the link target.
+     */
+    "url"?: string;
+
+    /**
+     * Title is the caption, file name, link text, bookmark title or block name.
+     */
+    "title"?: string;
+
+    /**
+     * Text is the code, the equation's TeX, the bookmark description or a
+     * plugin block's data, cut to a preview.
+     */
+    "text"?: string;
+
+    /**
+     * Detail is the code language, the custom block kind or the file type.
+     */
+    "detail"?: string;
+}
+
 export interface LinkEdge {
     "source": string;
     "target": string;

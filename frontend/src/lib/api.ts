@@ -66,6 +66,7 @@ export type {
   WebRequest,
   WebResponse,
 };
+export type { LibraryIndex, LibraryItem } from "../../bindings/noteral/internal/store/models";
 export type { AppSettings, Asset, BackupInfo, DeleteAssetsResult, UnusedAsset, UnusedAssetsReport, BackupPage, BackupPageDocument, BackupPageRestore, RestoredBackupPage, BackupWorkspace, Bootstrap, DeletedWorkspace, CatalogEntry, ExternalBackup, DuplicateResult, ExportResult, Info, MarkdownExport, Manifest, MentionSnippet, PageDocument, PageMention, PageMentions, PageMeta, PageTasks, TagInfo, TagPage, TaskItem, PageVersion, PageVersionDocument, ReplacePreview, ReplaceResult, Runtime, SaveResult, SearchHit, Workspace, WorkspaceSnapshot };
 
 export const api = {
@@ -138,6 +139,9 @@ export const api = {
     AppService.LinkMention(workspaceId, sourcePageId, blockId, targetPageId),
   listTasks: (workspaceId: string) => AppService.ListTasks(workspaceId),
   listTrash: (workspaceId: string) => AppService.ListTrash(workspaceId),
+  listLibrary: (workspaceId: string) => AppService.ListLibrary(workspaceId),
+  /** The trashed pages inside trashed pages (a deleted folder's contents). */
+  listTrashContents: (workspaceId: string) => AppService.ListTrashContents(workspaceId),
   listTags: (workspaceId: string) => AppService.ListTags(workspaceId),
   renameTag: (workspaceId: string, from: string, to: string) => AppService.RenameTag(workspaceId, from, to),
   previewReplace: (workspaceId: string, find: string, matchCase: boolean) => AppService.PreviewReplace(workspaceId, find, matchCase),

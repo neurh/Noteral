@@ -1,6 +1,7 @@
-import { Clock, ListTree, Star, Trash2 } from "lucide-react";
+import { Clock, LayoutGrid, ListTree, Star, Trash2 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "../store";
+import { CollectionsPanel } from "./collections/CollectionsPanel";
 import { PageList } from "./PageList";
 import { PageTree } from "./PageTree";
 import type { SidebarTabMeta } from "./SidebarStack";
@@ -8,6 +9,7 @@ import { TrashView } from "./TrashView";
 
 const LEFT_TABS: Record<string, { title: string; icon: typeof ListTree }> = {
   tree: { title: "Page tree", icon: ListTree },
+  collections: { title: "Library", icon: LayoutGrid },
   favorites: { title: "Favorites", icon: Star },
   recent: { title: "Recent", icon: Clock },
   trash: { title: "Trash", icon: Trash2 },
@@ -24,9 +26,10 @@ export function leftTabMeta(key: string): SidebarTabMeta {
   return { key, title: info.title, icon: <Icon size={15} /> };
 }
 
-/** The body of a page tab (tree, favorites, recent, trash), in whichever sidebar shows it. */
+/** The body of a page tab (tree, collections, favorites, recent, trash), in whichever sidebar shows it. */
 export function LeftTabBody({ tabKey }: { tabKey: string }) {
   if (tabKey === "tree") return <PageTree />;
+  if (tabKey === "collections") return <CollectionsPanel />;
   if (tabKey === "favorites") return <FavoritesList />;
   if (tabKey === "recent") return <RecentList />;
   if (tabKey === "trash") return <TrashView />;

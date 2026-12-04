@@ -36,6 +36,7 @@ import { CloseBlockedDialog } from "./components/CloseBlockedDialog";
 import { HostDialogs } from "./components/HostDialogs";
 import { OverlayLayer } from "./components/OverlayLayer";
 import { HostPopups } from "./components/HostPopups";
+import { TooltipLayer } from "./components/TooltipLayer";
 import { PluginConfigureDialog } from "./components/PluginConfigureDialog";
 import { RowPeekHost } from "./components/database/RowPeek";
 import { SettingsDialog, openSettings } from "./components/SettingsDialog";
@@ -904,6 +905,7 @@ export default function App() {
       <PluginConfigureDialog />
       <RowPeekHost />
       <SettingsDialog />
+      <TooltipLayer />
     </div>
   );
 }

@@ -30,6 +30,19 @@ function parse(result?: string): Record<string, unknown> | null {
 
 /** Search results of a web.search call. */
 export function searchResults(result?: string): { title: string; url: string; snippet?: string }[] {
+  if (!result) return [];
+  // The activity timeline asks again on every render of a streaming reply.
+  const cached = searchCache.get(result);
+  if (cached) return cached;
+  const found = parseSearchResults(result);
+  if (searchCache.size >= 64) searchCache.delete(searchCache.keys().next().value!);
+  searchCache.set(result, found);
+  return found;
+}
+
+const searchCache = new Map<string, { title: string; url: string; snippet?: string }[]>();
+
+function parseSearchResults(result: string): { title: string; url: string; snippet?: string }[] {
   const parsed = parse(result);
   const results = Array.isArray(parsed?.results) ? (parsed.results as { title?: string; url?: string; snippet?: string }[]) : [];
   return results
@@ -52,8 +65,20 @@ export function sourcesOfCall(name: string, args: Record<string, unknown>, resul
   return [];
 }
 
+// Tool parts are immutable, so each finished call is parsed once; the reply's
+// source list is rebuilt on every streamed chunk while the reply runs.
+const partCache = new WeakMap<ToolPart, Source[]>();
+
 function toolSources(part: ToolPart): Source[] {
   if (part.status !== "done") return [];
+  const cached = partCache.get(part);
+  if (cached) return cached;
+  const sources = parseToolSources(part);
+  partCache.set(part, sources);
+  return sources;
+}
+
+function parseToolSources(part: ToolPart): Source[] {
   const own = sourcesOfCall(part.name, part.args, part.result);
   if (!part.agent) return own;
   const nested = part.agent.steps.flatMap((step) => (step.sources ?? []).map((item) => ({ ...item, host: hostOf(item.url), read: step.name === "web.fetch" })));

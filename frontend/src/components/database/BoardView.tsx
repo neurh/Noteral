@@ -7,6 +7,7 @@ import {
   type BoardGroup,
   type DatabaseRow,
   type DatabaseView,
+  type OptionColor,
   type Property,
   type RowValues,
 } from "../../lib/database";
@@ -36,6 +37,13 @@ function valueForGroup(property: Property, group: BoardGroup, current: unknown, 
     return list.includes(group.id) ? list : [...list, group.id];
   }
   return group.id;
+}
+
+/** Classes that tint a board column (and, for coloured options, its cards) when "Colour columns" is on.
+ *  The default / no-value group keeps neutral cards. */
+export function boardColumnTint(colorColumns: boolean | undefined, color: OptionColor): string {
+  if (!colorColumns) return "";
+  return color === "default" ? "is-tinted tone-default" : `is-tinted tone-${color} has-card-tint`;
 }
 
 export function BoardView({ db, view, rows, onAddRow, editTitleFor, clearEditTitle, onOpenSettings }: BoardViewProps) {
@@ -89,7 +97,7 @@ export function BoardView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
       {visibleGroups.map((group) => (
         <section
           key={group.id}
-          className={`db-board-col ${over?.group === group.id ? "is-over" : ""} ${view.colorColumns ? `is-tinted tone-${group.color}` : ""}`}
+          className={`db-board-col ${over?.group === group.id ? "is-over" : ""} ${boardColumnTint(view.colorColumns, group.color)}`}
           aria-label={group.name}
           onDragOver={(event) => {
             if (!drag) return;

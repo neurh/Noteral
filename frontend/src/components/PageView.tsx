@@ -36,6 +36,7 @@ import { customBlockSpec, parseBlockData, serializeBlockData } from "./CustomBlo
 import { useContributions } from "../lib/contributions";
 import { DatabaseView } from "./database/DatabaseView";
 import { RowProperties } from "./database/RowProperties";
+import { DatabaseTemplateBanner } from "./database/TemplateBanner";
 import { FolderView } from "./FolderView";
 import { pageLinkSpec } from "./PageLink";
 import { PageIcon, parsePageIcon } from "./PageIcon";
@@ -1405,6 +1406,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
             </div>
           ) : null}
           <div className={`page-editor kind-${kind} ${cover ? "has-cover" : ""} ${icon ? "has-icon" : ""}`}>
+            {parentIsDatabase && kind === "page" ? <DatabaseTemplateBanner pageId={page.id} databaseId={parentId} /> : null}
             <div className="page-head">
               {cover && icon ? (
                 <button

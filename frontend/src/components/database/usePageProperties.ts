@@ -53,6 +53,7 @@ export function usePageProperties(pageId: string): DatabaseApi {
     meta,
     schema: computed.schema,
     rows: computed.rows,
+    templates: [],
     formulaIssues: computed.issues,
     rowErrors: computed.rowErrors,
     locked: !!computed.schema.locked,

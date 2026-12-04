@@ -14,6 +14,8 @@ export type {
     HomeASCII,
     HomeGradient,
     HomeTabSettings,
+    LibraryIndex,
+    LibraryItem,
     LinkEdge,
     LinkGraph,
     MarkdownExport,

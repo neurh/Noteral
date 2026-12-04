@@ -148,6 +148,14 @@ export const useLinkGraphStore = create<LinkGraphState>(() => ({ workspaceId: ""
 
 let inflight: { key: string; promise: Promise<void> } | null = null;
 
+/** The same links in the same order. */
+export function sameEdges(a: readonly GraphEdgeInput[], b: readonly GraphEdgeInput[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i].source !== b[i].source || a[i].target !== b[i].target) return false;
+  return true;
+}
+
 async function fetchEdges(workspaceId: string, signature: string) {
   const key = `${workspaceId}|${signature}`;
   if (inflight?.key === key) return inflight.promise;
@@ -155,7 +163,10 @@ async function fetchEdges(workspaceId: string, signature: string) {
     try {
       const graph = await api.getLinkGraph(workspaceId);
       if (useAppStore.getState().workspace?.id !== workspaceId) return;
-      const edges = (graph?.edges ?? []).map((edge) => ({ source: edge.source, target: edge.target }));
+      const fresh = (graph?.edges ?? []).map((edge) => ({ source: edge.source, target: edge.target }));
+      // Most saves don't change any link: keep the same array so the graph isn't rebuilt (and its layout re-run).
+      const current = useLinkGraphStore.getState();
+      const edges = current.workspaceId === workspaceId && sameEdges(current.edges, fresh) ? current.edges : fresh;
       useLinkGraphStore.setState({ workspaceId, edges, loaded: true, error: "", signature });
     } catch (error) {
       useLinkGraphStore.setState({ workspaceId, loaded: true, error: error instanceof Error ? error.message : String(error), signature });

@@ -1,5 +1,5 @@
 import { KindIcon } from "./KindIcon";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Copy, CornerLeftUp, FileText, Folder, FolderInput, FolderOpen, LayoutTemplate, MoreHorizontal, Plus, Star, Table2, Trash2, Pencil, Download, ArrowUpRight, ArrowDownUp, ChevronLeft } from "lucide-react";
 import { isTemplate } from "../lib/templates";
 import { findJournalFolder } from "../lib/dailyNotes";
@@ -85,10 +85,49 @@ export function PageTree() {
   // Rows picked with Ctrl/Cmd+click or Shift+click. Empty means "just the clicked row".
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selectionAnchor = useRef<string | null>(null);
+  // The folder last clicked: it stays highlighted, with the pages inside it,
+  // until another page opens or another row is clicked.
+  const [currentFolder, setCurrentFolder] = useState<string | null>(null);
+  const [folderFor, setFolderFor] = useState(activePageId);
+  if (folderFor !== activePageId) {
+    setFolderFor(activePageId);
+    if (currentFolder) setCurrentFolder(null);
+  }
   const [moveIds, setMoveIds] = useState<string[] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const byId = useMemo(() => new Map(pages.map((page) => [page.id, page])), [pages]);
   const visible = useMemo(() => visibleOrder(children, expanded), [children, expanded]);
+  // How many pages each folder holds, all levels down.
+  const insideCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    const count = (id: string, seen: Set<string>): number => {
+      const cached = counts.get(id);
+      if (cached !== undefined) return cached;
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      let total = 0;
+      for (const child of children.get(id) ?? []) total += 1 + count(child.id, seen);
+      counts.set(id, total);
+      return total;
+    };
+    for (const page of pages) if (kindOf(page) === "folder") count(page.id, new Set());
+    return counts;
+  }, [children, pages]);
+  const focusedFolder = currentFolder && byId.has(currentFolder) ? currentFolder : null;
+  // Rows under the clicked folder or under a selected row share its highlight.
+  const scoped = useMemo(() => {
+    const roots = selected.size ? [...selected] : focusedFolder ? [focusedFolder] : [];
+    const result = new Set<string>();
+    const walk = (parent: string) => {
+      for (const child of children.get(parent) ?? []) {
+        if (result.has(child.id)) continue;
+        result.add(child.id);
+        walk(child.id);
+      }
+    };
+    for (const id of roots) walk(id);
+    return result;
+  }, [selected, focusedFolder, children]);
   const tabbableId = focusId && visible.includes(focusId) ? focusId : activePageId && visible.includes(activePageId) ? activePageId : visible[0] ?? "";
   const closeMenu = () => {
     setMenu(null);
@@ -154,6 +193,15 @@ export function PageTree() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selected]);
+
+  useEffect(() => {
+    if (!focusedFolder || selected.size) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) setCurrentFolder(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focusedFolder, selected]);
 
   function clearSelection() {
     setSelected((current) => (current.size ? new Set() : current));
@@ -279,7 +327,10 @@ export function PageTree() {
       case "open":
         clearSelection();
         selectionAnchor.current = page.id;
-        if (kindOf(page) === "folder") toggle(page.id);
+        if (kindOf(page) === "folder") {
+          setCurrentFolder(page.id);
+          toggle(page.id);
+        }
         else void selectPage(page.id);
         break;
       case "rename":
@@ -384,12 +435,15 @@ export function PageTree() {
     const favorite = favorites.includes(page.id);
     const drop = dropTarget?.id === page.id ? dropTarget.zone : null;
     const isSelected = selected.has(page.id);
+    const isCurrent = !selected.size && focusedFolder === page.id;
+    const inScope = scoped.has(page.id);
+    const inside = kind === "folder" ? insideCount.get(page.id) ?? 0 : 0;
     const tabbable = page.id === tabbableId;
     return (
       <div key={page.id} className="tree-branch" role="none">
         <div
           data-tree-id={page.id}
-          className={`tree-row kind-${kind} ${active ? "active" : ""} ${isSelected ? "selected" : ""} ${menuFor === page.id ? "menu-open" : ""} ${drop ? `drop-${drop}` : ""} ${dragging?.includes(page.id) ? "dragging" : ""}`}
+          className={`tree-row kind-${kind} ${active ? "active" : ""} ${isSelected ? "selected" : ""} ${isCurrent ? "current" : ""} ${inScope ? "in-scope" : ""} ${menuFor === page.id ? "menu-open" : ""} ${drop ? `drop-${drop}` : ""} ${dragging?.includes(page.id) ? "dragging" : ""}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           draggable={editing !== page.id}
           role="none"
@@ -494,16 +548,23 @@ export function PageTree() {
                 }
                 clearSelection();
                 selectionAnchor.current = page.id;
-                // Folders are containers: a click opens or closes them in place.
-                if (kind === "folder") toggle(page.id);
-                else void selectPage(page.id);
+                // Folders are containers: a click opens or closes them in place
+                // and highlights them with everything inside.
+                if (kind === "folder") {
+                  setCurrentFolder(page.id);
+                  toggle(page.id);
+                } else {
+                  setCurrentFolder(null);
+                  void selectPage(page.id);
+                }
               }}
               onDoubleClick={() => beginRename(page)}
-              title={page.title}
+              title={inside ? `${page.title}\n${kind === "database" ? (inside === 1 ? "1 row" : `${inside} rows`) : plural(inside)} inside` : page.title}
             >
               <span className="tree-icon" aria-hidden="true"><PageIcon value={page.icon} size={14} fallback={icon} /></span>
               <span className="tree-title">{page.title}</span>
               {favorite ? <Star size={11} className="tree-star" aria-label="Favorite" /> : null}
+              {inside ? <span className="tree-count" aria-label={plural(inside)}>{inside > 999 ? "999+" : inside}</span> : null}
             </button>
           )}
           <div className="tree-actions">
@@ -539,7 +600,7 @@ export function PageTree() {
             </button>
           </div>
         </div>
-        {isOpen && kids.length ? <div className="tree-children" role="group">{kids.map((child) => renderRow(child, depth + 1))}</div> : null}
+        {isOpen && kids.length ? <div className={`tree-children ${isSelected || isCurrent ? "scoped" : ""}`} role="group" style={{ "--tree-guide": `${8 + depth * 14 + 9}px` } as CSSProperties}>{kids.map((child) => renderRow(child, depth + 1))}</div> : null}
       </div>
     );
   }
@@ -551,7 +612,13 @@ export function PageTree() {
       const allFavorite = ids.every((id) => favorites.includes(id));
       return (
         <div className="menu tree-menu" role="menu" aria-label={`${plural(ids.length)} selected`}>
-          <div className="tree-menu-label">{plural(ids.length)} selected</div>
+          <div className="tree-menu-label">
+            {plural(ids.length)} selected
+            {(() => {
+              const within = ids.reduce((sum, id) => sum + (kindOf(byId.get(id)) === "database" ? 0 : insideCount.get(id) ?? 0), 0);
+              return within ? <span className="tree-menu-sub"> · {plural(within)} inside</span> : null;
+            })()}
+          </div>
           <button type="button" role="menuitem" onClick={() => void favoriteMany(ids)}>
             <Star size={14} /> {allFavorite ? "Remove from favorites" : "Add to favorites"}
           </button>

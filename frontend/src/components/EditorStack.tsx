@@ -1,10 +1,17 @@
 import { LoaderCircle } from "lucide-react";
+import { memo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { type PaneNode } from "../lib/panes";
-import { isGraphTab, isHomeTab, isWebTab, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isWebTab, useAppStore } from "../store";
+import { CollectionView } from "./collections/CollectionView";
 import { BrowserView } from "../browser/BrowserView";
 import { GraphView } from "./graph/GraphView";
 import { HomeView } from "./HomeView";
 import { PageView } from "./PageView";
+
+// Kept mounted while hidden, so they must not re-render when something else changes.
+const StackedBrowser = memo(BrowserView);
+const StackedGraph = memo(GraphView);
 
 interface EditorStackProps {
   pane: PaneNode;
@@ -16,23 +23,28 @@ interface EditorStackProps {
  * preserved while switching.
  */
 export function EditorStack({ pane }: EditorStackProps) {
-  const documents = useAppStore((state) => state.documents);
+  // Only this pane's documents: saving a page in another pane (dirty → saving →
+  // saved, every autosave) must not re-render this stack.
+  const documents = useAppStore(useShallow((state) => pane.tabs.map((tabId) => state.documents[tabId])));
 
   return (
     <div className="editor-stack">
-      {pane.tabs.map((tabId) => {
+      {pane.tabs.map((tabId, index) => {
         if (isHomeTab(tabId)) {
           return pane.activeTabId === tabId ? <HomeView key={tabId} tabId={tabId} /> : null;
         }
         if (isGraphTab(tabId)) {
           // Stays mounted, like the browser, so the layout, camera and search survive a tab switch.
-          return <GraphView key={tabId} paneId={pane.id} active={pane.activeTabId === tabId} />;
+          return <StackedGraph key={tabId} paneId={pane.id} active={pane.activeTabId === tabId} />;
+        }
+        if (isCollectionTab(tabId)) {
+          return pane.activeTabId === tabId ? <CollectionView key={tabId} tabId={tabId} /> : null;
         }
         if (isWebTab(tabId)) {
           // Browser tabs stay mounted so a live page keeps its state between switches.
-          return <BrowserView key={tabId} tabId={tabId} active={pane.activeTabId === tabId} />;
+          return <StackedBrowser key={tabId} tabId={tabId} active={pane.activeTabId === tabId} />;
         }
-        const page = documents[tabId];
+        const page = documents[index];
         if (!page) {
           const active = pane.activeTabId === tabId;
           return (

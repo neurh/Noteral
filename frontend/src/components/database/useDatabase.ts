@@ -6,6 +6,7 @@ import {
   parseRowValues,
   parseSchema,
   rowsOf,
+  templateIdsOf,
   serializeRowValues,
   serializeSchema,
   type DatabaseRow,
@@ -20,6 +21,8 @@ export interface DatabaseApi {
   meta: PageMeta | undefined;
   schema: DatabaseSchema;
   rows: DatabaseRow[];
+  /** The database's templates as rows (values computed like rows), in menu order. Never part of `rows`. */
+  templates: DatabaseRow[];
   /** Formula compile errors and cycles, per property. */
   formulaIssues: FormulaIssue[];
   /** Formula runtime errors: row id → property id → message. */
@@ -85,12 +88,32 @@ export function useDatabase(databaseId: string): DatabaseApi {
   const selectPage = useAppStore((state) => state.selectPage);
 
   const stored = useMemo(() => parseSchema(meta?.data), [meta?.data]);
-  const storedRows = useMemo(() => rowsOf(children, databaseId), [children, databaseId]);
+  const templateIds = templateIdsOf(meta);
+  const storedRows = useMemo(() => rowsOf(children, databaseId, templateIds), [children, databaseId, templateIds]);
+  const storedTemplates = useMemo(() => {
+    const ids = stored.templates ?? [];
+    if (!ids.length) return [];
+    // rowsOf with no exclusions gives every child; keep the templates, in menu order.
+    const all = new Map(rowsOf(children, databaseId, new Set()).map((row) => [row.id, row]));
+    return ids.map((id) => all.get(id)).filter((row): row is DatabaseRow => !!row && !row.meta.deletedAt);
+  }, [children, databaseId, stored.templates]);
+  const allStored = useMemo(() => (storedTemplates.length ? [...storedRows, ...storedTemplates] : storedRows), [storedRows, storedTemplates]);
   // Formula results are computed here, so every view sees them as values.
-  // Relations and rollups first, so formulas can read them.
-  const related = useRelationRows(storedRows, stored);
+  // Relations and rollups first, so formulas can read them. Templates are computed
+  // alongside (so their property panel shows values) and split off afterwards.
+  const related = useRelationRows(allStored, stored);
   const computed = useMemo(() => withFormulas(related.rows, related.schema), [related]);
-  const { schema, rows } = computed;
+  const { schema } = computed;
+  const { rows, templates } = useMemo(() => {
+    if (!storedTemplates.length) return { rows: computed.rows, templates: [] as DatabaseRow[] };
+    const out: DatabaseRow[] = [];
+    const byId = new Map<string, DatabaseRow>();
+    for (const row of computed.rows) {
+      if (templateIds.has(row.id)) byId.set(row.id, row);
+      else out.push(row);
+    }
+    return { rows: out, templates: storedTemplates.map((row) => byId.get(row.id) ?? row) };
+  }, [computed.rows, storedTemplates, templateIds]);
 
   const updateSchema = useCallback(
     (change: (schema: DatabaseSchema) => DatabaseSchema | void) => {
@@ -108,6 +131,9 @@ export function useDatabase(databaseId: string): DatabaseApi {
       const before = parseRowValues(row.data);
       const next = change({ ...before });
       void setPageData(rowId, serializeRowValues(next));
+      // A template's relations are copied to the rows made from it; the pages it
+      // points to don't link back to the template itself.
+      if (templateIdsOf(pageFromState(useAppStore.getState(), databaseId)).has(rowId)) return;
       syncRelations(databaseId, latestSchema(databaseId), rowId, before, next);
     },
     [databaseId, setPageData],
@@ -122,6 +148,7 @@ export function useDatabase(databaseId: string): DatabaseApi {
     meta,
     schema,
     rows,
+    templates,
     formulaIssues: computed.issues,
     rowErrors: computed.rowErrors,
     locked: !!stored.locked,

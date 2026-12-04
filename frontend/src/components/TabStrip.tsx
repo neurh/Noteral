@@ -27,7 +27,9 @@ import {
 import { paneList, type PaneNode } from "../lib/panes";
 import { hasReopenable } from "../lib/closedTabs";
 import { pageHref } from "../lib/pageHref";
-import { isGraphTab, isHomeTab, isVirtualTab, isWebTab, kindOf, useAppStore, type SaveState } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isVirtualTab, isWebTab, kindOf, useAppStore, type SaveState } from "../store";
+import { collectionTitle } from "../lib/collectionTab";
+import { CollectionTabIcon } from "./collections/CollectionIcon";
 import { useShallow } from "zustand/react/shallow";
 import { useBrowserStore } from "../browser/store";
 import { WebTabIcon } from "../browser/WebTabIcon";
@@ -240,6 +242,7 @@ export function TabStrip({ pane }: TabStripProps) {
       }
       if (isWebTab(tabId)) return webTabs[tabId]?.title || "New tab";
       if (isGraphTab(tabId)) return "Graph";
+      if (isCollectionTab(tabId)) return collectionTitle(tabId);
       return pageById.get(tabId)?.title || "Untitled";
     },
     [homeTabs, pageById, webTabs],
@@ -416,6 +419,8 @@ export function TabStrip({ pane }: TabStripProps) {
                   <House size={13} className="tab-home-icon" />
                 ) : isGraphTab(tabId) ? (
                   <Waypoints size={13} className="tab-home-icon" />
+                ) : isCollectionTab(tabId) ? (
+                  <CollectionTabIcon tabId={tabId} className="tab-home-icon" />
                 ) : isWebTab(tabId) ? (
                   <WebTabIcon tabId={tabId} />
                 ) : (
@@ -458,7 +463,7 @@ export function TabStrip({ pane }: TabStripProps) {
           <button
             type="button"
             className="icon-button"
-            title="Split right (Ctrl+\\)"
+            title={"Split right (Ctrl+\\)"}
             aria-label="Split right"
             onClick={() => splitPane(pane.id, "right")}
           >
@@ -467,7 +472,7 @@ export function TabStrip({ pane }: TabStripProps) {
           <button
             type="button"
             className="icon-button"
-            title="Split down (Ctrl+Shift+\\)"
+            title={"Split down (Ctrl+Shift+\\)"}
             aria-label="Split down"
             onClick={() => splitPane(pane.id, "bottom")}
           >
@@ -510,7 +515,7 @@ export function TabStrip({ pane }: TabStripProps) {
                         type="button"
                         role="menuitem"
                         className="icon-button"
-                        title="Split right (Ctrl+\\)"
+                        title={"Split right (Ctrl+\\)"}
                         aria-label="Split right"
                         onClick={() => {
                           setMenuOpen(false);
@@ -523,7 +528,7 @@ export function TabStrip({ pane }: TabStripProps) {
                         type="button"
                         role="menuitem"
                         className="icon-button"
-                        title="Split down (Ctrl+Shift+\\)"
+                        title={"Split down (Ctrl+Shift+\\)"}
                         aria-label="Split down"
                         onClick={() => {
                           setMenuOpen(false);
@@ -582,6 +587,8 @@ export function TabStrip({ pane }: TabStripProps) {
                               <House size={13} className="tab-home-icon" />
                             ) : isGraphTab(tabId) ? (
                               <Waypoints size={13} className="tab-home-icon" />
+                            ) : isCollectionTab(tabId) ? (
+                              <CollectionTabIcon tabId={tabId} className="tab-home-icon" />
                             ) : isWebTab(tabId) ? (
                               <WebTabIcon tabId={tabId} />
                             ) : (
@@ -615,7 +622,7 @@ export function TabStrip({ pane }: TabStripProps) {
                         menu: "tab",
                         tabKey: pane.activeTabId,
                         pageId: pane.activeTabId && !isVirtualTab(pane.activeTabId) ? pane.activeTabId : undefined,
-                        kind: pane.activeTabId && !isVirtualTab(pane.activeTabId) ? kindOf(pageById.get(pane.activeTabId)) : isWebTab(pane.activeTabId) ? "web" : isGraphTab(pane.activeTabId) ? "graph" : "home",
+                        kind: pane.activeTabId && !isVirtualTab(pane.activeTabId) ? kindOf(pageById.get(pane.activeTabId)) : isWebTab(pane.activeTabId) ? "web" : isGraphTab(pane.activeTabId) ? "graph" : isCollectionTab(pane.activeTabId) ? "collection" : "home",
                       }}
                       onDone={() => setMenuOpen(false)}
                     />

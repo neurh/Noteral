@@ -12,14 +12,19 @@ export interface GraphLegendProps {
   activeGroup?: string | null;
   onToggleGroup?: (key: string) => void;
   hint?: string;
+  /** Names of the shapes; default "Page" and "Folder" (e.g. "Row" and "Group" in a database graph). */
+  pageLabel?: string;
+  folderLabel?: string;
+  /** Title of the colour list, read by screen readers. */
+  groupsLabel?: string;
 }
 
-export function GraphLegend({ folders, collections, groups = [], activeGroup = null, onToggleGroup, hint }: GraphLegendProps) {
+export function GraphLegend({ folders, collections, groups = [], activeGroup = null, onToggleGroup, hint, pageLabel = "Page", folderLabel = "Folder", groupsLabel = "Colours" }: GraphLegendProps) {
   const shapes = folders || collections;
   return (
     <div className="graph-legend">
       {groups.length > 0 ? (
-        <ul className="graph-legend-groups" aria-label="Colours">
+        <ul className="graph-legend-groups" aria-label={groupsLabel}>
           {groups.map((group) => {
             const active = activeGroup === group.key;
             return (
@@ -28,7 +33,7 @@ export function GraphLegend({ folders, collections, groups = [], activeGroup = n
                   type="button"
                   className={`graph-legend-group${active ? " is-active" : ""}${activeGroup !== null && !active ? " is-muted" : ""}`}
                   aria-pressed={active}
-                  title={active ? "Show every page again" : `Call out ${group.label}`}
+                  title={active ? `Show every ${pageLabel.toLowerCase()} again` : `Call out ${group.label}`}
                   onClick={() => onToggleGroup?.(group.key)}
                 >
                   <span className="graph-swatch is-tone" style={{ background: toneColor(group.tone) }} aria-hidden="true" />
@@ -44,12 +49,12 @@ export function GraphLegend({ folders, collections, groups = [], activeGroup = n
         <div className="graph-legend-shapes">
           <span className="graph-legend-item">
             <span className="graph-swatch is-page" aria-hidden="true" />
-            Page
+            {pageLabel}
           </span>
           {folders ? (
             <span className="graph-legend-item">
               <span className="graph-swatch is-folder" aria-hidden="true" />
-              Folder
+              {folderLabel}
             </span>
           ) : null}
           {collections ? (

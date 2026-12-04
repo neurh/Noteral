@@ -295,6 +295,17 @@ func (s *AppService) ListTasks(workspaceID string) ([]store.PageTasks, error) {
 	return s.store.ListTasks(workspaceID)
 }
 
+// ListLibrary returns the images, files, links, code, equations and plugin
+// blocks written on the workspace's pages.
+func (s *AppService) ListLibrary(workspaceID string) (store.LibraryIndex, error) {
+	return s.store.ListLibrary(workspaceID)
+}
+
+// ListTrashContents returns the trashed pages inside trashed pages.
+func (s *AppService) ListTrashContents(workspaceID string) ([]store.PageMeta, error) {
+	return s.store.ListTrashContents(workspaceID)
+}
+
 // ListTrash returns the workspace's trash (each deleted subtree once).
 func (s *AppService) ListTrash(workspaceID string) ([]store.PageMeta, error) {
 	return s.store.ListTrash(workspaceID)

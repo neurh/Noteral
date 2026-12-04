@@ -31,12 +31,16 @@ import { csvFileName, toCSV } from "../../lib/databaseCsv";
 import { withFormulas } from "../../lib/databaseFormulas";
 import { adaptViewTo, moveItem, refsOf, reorderViews, resolveEntries, type ViewRef } from "../../lib/databaseRefs";
 import { openRowIn } from "../../lib/rowPeek";
+import { defaultTemplateId } from "../../lib/databaseTemplates";
+import { NewRowButton } from "./NewRowButton";
+import { addRowFromTemplate, createDatabaseTemplate, deleteDatabaseTemplate, duplicateDatabaseTemplate } from "./templateActions";
 import { PageIcon } from "../PageIcon";
 import { AdvancedFilter } from "./AdvancedFilter";
 import { BoardView } from "./BoardView";
 import { CalendarView } from "./CalendarView";
 import { GalleryView, ListView } from "./Cards";
 import { ChartView } from "./ChartView";
+import { DbGraphView } from "./DbGraphView";
 import { CustomView } from "./CustomView";
 import { FilterBar, FilterIcon, PropertyPicker, SortEditor, SortIcon, starterGroup } from "./FilterSort";
 import { consumeDragClick, startReorder } from "./dragReorder";
@@ -479,12 +483,20 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   // Blocks can mix sources; the database's own page cannot.
   const canLink = !!onRefsChange;
 
-  async function addRow(extra?: RowValues) {
-    const values = { ...seedValuesForView(schema, current), ...(extra ?? {}) };
-    const meta = await db.addRow(values);
+  // "New" (and a board column's or calendar day's +) starts from the view's default template.
+  const defaultTemplate = defaultTemplateId(schema, current, base.templates);
+  async function addRow(extra?: RowValues, templateId = defaultTemplate) {
+    const seed = seedValuesForView(schema, current);
+    const meta = templateId ? await addRowFromTemplate(source, templateId, seed, { extra }) : await db.addRow({ ...seed, ...(extra ?? {}) });
     if (!meta) return;
-    if (current.type === "calendar" || current.type === "chart" || current.type === "custom") db.openRow(meta.id);
+    // A row from a template opens, so its copied content is in view.
+    if (templateId || current.type === "calendar" || current.type === "chart" || current.type === "graph" || current.type === "custom") db.openRow(meta.id);
     else setEditTitleFor(meta.id);
+  }
+
+  async function newTemplate() {
+    const page = await createDatabaseTemplate(source);
+    if (page) void openRowIn(openIn, page.id, [page.id]);
   }
 
   /** Adds a view of `type` reading `from`, at the end of the tabs. */
@@ -710,9 +722,17 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
               <Lock size={13} />
             </button>
           ) : null}
-          <button type="button" className="db-new" onClick={() => void addRow()}>
-            <Plus size={14} /> <span className="db-new-label">New</span>
-          </button>
+          <NewRowButton
+            db={db}
+            view={current}
+            defaultId={defaultTemplate}
+            ownView={schema.views.some((item) => item.id === current.id)}
+            onNew={(templateId) => void addRow(undefined, templateId)}
+            onNewTemplate={() => void newTemplate()}
+            onEditTemplate={(templateId) => void openRowIn(openIn, templateId, [templateId])}
+            onDuplicateTemplate={(templateId) => void duplicateDatabaseTemplate(source, templateId)}
+            onDeleteTemplate={(templateId) => void deleteDatabaseTemplate(source, templateId)}
+          />
         </div>
       </div>
       <FilterBar db={db} view={current} editRuleId={editRuleId} setEditRuleId={setEditRuleId} onOpenAdvanced={openAdvanced} />
@@ -739,13 +759,16 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
         ) : null}
         {current.type === "calendar" ? <CalendarView db={db} view={current} rows={rows} onAddRow={(values) => void addRow(values)} onOpenSettings={openSettings} /> : null}
         {current.type === "chart" ? <ChartView db={db} view={current} rows={rows} inline={inline} onOpenSettings={(anchor) => openSettings(anchor, "chart")} /> : null}
+        {current.type === "graph" ? (
+          <DbGraphView db={db} view={current} rows={rows} inline={inline} onOpenSettings={(anchor) => openSettings(anchor, "graph")} onAddRow={() => void addRow()} />
+        ) : null}
         {current.type === "custom" ? <CustomView db={db} view={current} rows={rows} inline={inline} /> : null}
         {filtered && current.type !== "calendar" && current.type !== "custom" ? (
           <div className="db-count" aria-live="polite">
             {rows.length} of {total} {total === 1 ? "page" : "pages"}
           </div>
         ) : null}
-        {!filtered && !total && current.type !== "table" && current.type !== "calendar" && current.type !== "custom" ? <div className="db-count">No pages yet</div> : null}
+        {!filtered && !total && current.type !== "table" && current.type !== "calendar" && current.type !== "graph" && current.type !== "custom" ? <div className="db-count">No pages yet</div> : null}
       </div>
 
       {addView ? (

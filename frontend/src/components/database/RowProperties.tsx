@@ -22,7 +22,7 @@ export function RowProperties({ databaseId, rowId }: RowPropertiesProps) {
   const [editing, setEditing] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [menu, setMenu] = useState<{ property: Property; anchor: HTMLElement } | null>(null);
   const [adding, setAdding] = useState<HTMLElement | null>(null);
-  const row: DatabaseRow | undefined = db.rows.find((item) => item.id === rowId);
+  const row: DatabaseRow | undefined = db.rows.find((item) => item.id === rowId) ?? db.templates.find((item) => item.id === rowId);
   if (!db.meta || !row) return null;
 
   const editingProperty = editing ? db.schema.properties.find((p) => p.id === editing.id) : undefined;

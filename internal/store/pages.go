@@ -1072,6 +1072,8 @@ const (
 	webTabPrefix = "web:"
 	// graphTabPrefix marks the workspace graph view tab ("graph:main").
 	graphTabPrefix = "graph:"
+	// collectionTabPrefix marks a collection tab ("col:images").
+	collectionTabPrefix = "col:"
 )
 
 func isHomeTabID(id string) bool { return isReservedTabID(id, homeTabPrefix) }
@@ -1080,9 +1082,13 @@ func isWebTabID(id string) bool { return isReservedTabID(id, webTabPrefix) }
 
 func isGraphTabID(id string) bool { return isReservedTabID(id, graphTabPrefix) }
 
-// isVirtualTabID reports whether a tab is a Home, browser or graph tab rather
-// than a page.
-func isVirtualTabID(id string) bool { return isHomeTabID(id) || isWebTabID(id) || isGraphTabID(id) }
+func isCollectionTabID(id string) bool { return isReservedTabID(id, collectionTabPrefix) }
+
+// isVirtualTabID reports whether a tab is a Home, browser, graph or collection
+// tab rather than a page.
+func isVirtualTabID(id string) bool {
+	return isHomeTabID(id) || isWebTabID(id) || isGraphTabID(id) || isCollectionTabID(id)
+}
 
 func isReservedTabID(id, prefix string) bool {
 	if !strings.HasPrefix(id, prefix) || len(id) > 80 {

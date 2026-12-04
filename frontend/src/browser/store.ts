@@ -48,6 +48,8 @@ export interface BrowserView {
   error?: string;
   icon?: string;
   reader?: ReaderState;
+  /** A background tab put to sleep (see tabSleep.ts): its page frame is unloaded until shown. */
+  asleep?: boolean;
 }
 
 /** A message from the bridge script inside a page frame (internal/web/frame_bridge.js). */
@@ -86,6 +88,10 @@ interface BrowserStore {
   setPrefs: (patch: Partial<BrowserPrefs>) => void;
   /** Show the tab's current entry, unless it is already on screen. */
   ensureLoaded: (tabId: string) => void;
+  /** Unload a background tab's page frame, keeping its address, history and Reader copy. */
+  sleep: (tabId: string) => void;
+  /** Load a sleeping tab's page again, at the address it had reached. */
+  wake: (tabId: string) => void;
 }
 
 const CACHE_TTL = 5 * 60_000;
@@ -324,6 +330,23 @@ export const useBrowserStore = create<BrowserStore>((set, get) => {
       const location = currentLocation(get().tab(tabId));
       if (view && view.location === location) return;
       show(tabId);
+    },
+
+    sleep: (tabId) => {
+      const view = get().views[tabId];
+      if (!view || view.asleep || !isWebLocation(view.frameSrc)) return;
+      patchView(tabId, { asleep: true, loading: false });
+    },
+
+    wake: (tabId) => {
+      const view = get().views[tabId];
+      if (!view?.asleep) return;
+      const location = currentLocation(get().tab(tabId));
+      // Keep the Reader copy, icon and status, so Reader shows at once instead of loading again.
+      set((state) => ({
+        views: { ...state.views, [tabId]: { ...view, asleep: undefined, location, frameSrc: location, loading: isWebLocation(location), ...(view.location === location ? {} : { icon: undefined, status: undefined, error: undefined }) } },
+      }));
+      if (get().tab(tabId).mode === "reader" && view.reader?.location !== location) void loadReader(tabId);
     },
   };
 });

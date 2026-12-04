@@ -37,9 +37,9 @@ describe("sidebar layout", () => {
 
   it("splits a tab into a new panel above or below", () => {
     splitSidebarTab("recent", 1, LEFT_SIDEBAR_TABS, "left");
-    expect(left().map((group) => group.tabs)).toEqual([["tree", "favorites", "trash"], ["recent"]]);
+    expect(left().map((group) => group.tabs)).toEqual([["tree", "collections", "favorites", "trash"], ["recent"]]);
     splitSidebarTab("trash", 0, LEFT_SIDEBAR_TABS, "left");
-    expect(left().map((group) => group.tabs)).toEqual([["trash"], ["tree", "favorites"], ["recent"]]);
+    expect(left().map((group) => group.tabs)).toEqual([["trash"], ["tree", "collections", "favorites"], ["recent"]]);
     expect(left()[0].active).toBe("trash");
   });
 
@@ -49,7 +49,7 @@ describe("sidebar layout", () => {
     expect(hiddenSidebarTabs(storedSidebar(customizations.get()), RIGHT)).toEqual(["graph"]);
     showSidebarTab("graph", RIGHT);
     expect(right()[0].tabs).toContain("graph");
-    for (const key of ["tree", "favorites", "recent"]) hideSidebarTab(key, LEFT_SIDEBAR_TABS, "left");
+    for (const key of ["tree", "collections", "favorites", "recent"]) hideSidebarTab(key, LEFT_SIDEBAR_TABS, "left");
     expect(() => hideSidebarTab("trash", LEFT_SIDEBAR_TABS, "left")).toThrow(/at least one/);
   });
 
@@ -82,7 +82,7 @@ describe("sidebar layout", () => {
 
     it("moves a tab to the other sidebar", () => {
       transferSidebarTab("graph", "right", { group: 0, index: 1 }, ALL);
-      expect(on("left")).toEqual(["tree", "graph", "favorites", "recent", "trash"]);
+      expect(on("left")).toEqual(["tree", "graph", "collections", "favorites", "recent", "trash"]);
       expect(on("right")).not.toContain("graph");
       transferSidebarTab("trash", "left", { split: 1 }, ALL);
       const rightGroups = resolveSidebar(storedSidebar(customizations.get(), "right"), ALL, "right");
@@ -105,7 +105,7 @@ describe("sidebar layout", () => {
     });
 
     it("leaves the last tab of a side behind as a copy", () => {
-      for (const key of ["favorites", "recent", "trash"]) hideSidebarTab(key, ALL, "left");
+      for (const key of ["collections", "favorites", "recent", "trash"]) hideSidebarTab(key, ALL, "left");
       transferSidebarTab("tree", "left", { group: 0 }, ALL);
       expect(on("left")).toEqual(["tree"]);
       expect(on("right")).toContain("tree");

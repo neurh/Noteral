@@ -89,6 +89,8 @@ export interface Property {
   rollup?: RollupConfig;
   /** For "button" properties: its look and the actions it runs. */
   button?: ButtonConfig;
+  /** Icon shown in place of the type icon (emoji, `lucide:` icon or image URL). Absent = the type's icon. */
+  icon?: string;
 }
 
 export interface RelationConfig {
@@ -227,7 +229,7 @@ export interface NumberDisplay {
   showNumber?: boolean;
 }
 
-export type ViewType = "table" | "board" | "gallery" | "list" | "calendar" | "chart" | "custom";
+export type ViewType = "table" | "board" | "gallery" | "list" | "calendar" | "chart" | "graph" | "custom";
 
 /** Where a row page opens when clicked. */
 export type OpenMode = "modal" | "side" | "tab" | "current";
@@ -247,6 +249,39 @@ export interface FilterGroup {
 export type FilterNode = FilterRule | FilterGroup;
 export function isFilterGroup(node: FilterNode): node is FilterGroup {
   return Array.isArray((node as FilterGroup).items);
+}
+
+/** Label modes of a graph view: fade in with zoom, every node that fits, or only the hovered one. */
+export type GraphLabels = "auto" | "all" | "none";
+
+/**
+ * Settings of a graph view (rows as nodes). Everything is optional: missing or
+ * stale values resolve to sensible defaults (see graphConfigOf in components/database/graphViewData.ts).
+ */
+export interface GraphViewConfig {
+  /** Relation property ids whose links draw edges. Absent = every relation property. */
+  relations?: string[];
+  /** Links and @-mentions between row pages draw edges. Default on. */
+  pageLinks?: boolean;
+  /** Pages outside this database that rows relate to show as faint nodes. Default on. */
+  outside?: boolean;
+  /** Select, status or multi-select property whose option colours tint the nodes. "" = no colour. Absent = the first status/select. */
+  colorBy?: string;
+  /** "connections" (default), "uniform", or a number property id. */
+  sizeBy?: string;
+  /** Select, status or multi-select property: one hub node per option, joined to its rows. "" or absent = none. */
+  groupBy?: string;
+  /** Property shown as the node label. Absent = the title. */
+  label?: string;
+  labels?: GraphLabels;
+  /** Rows without any edge. Default shown. */
+  orphans?: boolean;
+  /** Arrowheads pointing at the related or linked page. Default off. */
+  arrows?: boolean;
+  /** Link distance and repulsion as a multiple of the default (0.5–2). */
+  spacing?: number;
+  /** Height in pixels (inline databases); page databases fill the pane. */
+  height?: number;
 }
 
 export type ChartKind = "bar" | "column" | "line" | "area" | "pie" | "donut" | "scatter" | "funnel" | "radar" | "heatmap" | "number";
@@ -512,8 +547,12 @@ export interface DatabaseView {
   rowNumbers?: boolean;
   /** Chart settings (chart views). */
   chart?: ChartConfig;
+  /** Graph settings (graph views). */
+  graph?: GraphViewConfig;
   /** Custom view (custom views). */
   custom?: CustomViewConfig;
+  /** Template the view's "New" button uses: a template id, "" for an empty page, unset to follow the database default. */
+  defaultTemplate?: string;
 }
 
 export type CalcKind =
@@ -544,6 +583,13 @@ export interface DatabaseSchema {
   views: DatabaseView[];
   /** Locked databases keep their structure: no new properties, formula edits, or column moves/resizes. Rows and cells still change. */
   locked?: boolean;
+  /**
+   * Page ids of the database's templates, in menu order. Templates are pages under the
+   * database like rows, but every row listing leaves them out (see `rowsOf`, `templateIdsOf`).
+   */
+  templates?: string[];
+  /** Template id new rows start from; unset or "" = an empty page. Views can override it. */
+  defaultTemplate?: string;
 }
 
 export interface DateValue {
@@ -585,6 +631,7 @@ export const VIEW_TYPES: { type: ViewType; name: string }[] = [
   { type: "list", name: "List" },
   { type: "calendar", name: "Calendar" },
   { type: "chart", name: "Chart" },
+  { type: "graph", name: "Graph" },
   { type: "custom", name: "Custom" },
 ];
 
@@ -661,6 +708,40 @@ export function defaultChart(schema: DatabaseSchema): ChartConfig {
   return { kind: "line", x: date?.id ?? "createdTime", dateBucket: "month", aggregate: "count", sort: "default" };
 }
 
+/** A first graph: every relation and page link, tinted by the first status/select. */
+export function defaultGraph(schema: DatabaseSchema): GraphViewConfig {
+  const option = schema.properties.find((p) => p.type === "status" || p.type === "select");
+  return { colorBy: option?.id ?? "" };
+}
+
+const GRAPH_LABELS: GraphLabels[] = ["auto", "all", "none"];
+
+/** Keeps only well-typed graph settings from stored (possibly hand-edited or old) data. */
+export function cleanGraphConfig(raw: unknown): GraphViewConfig | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const value = raw as Record<string, unknown>;
+  const out: GraphViewConfig = {};
+  const text = (key: "colorBy" | "sizeBy" | "groupBy" | "label") => {
+    if (typeof value[key] === "string") out[key] = value[key] as string;
+  };
+  const flag = (key: "pageLinks" | "outside" | "orphans" | "arrows") => {
+    if (typeof value[key] === "boolean") out[key] = value[key] as boolean;
+  };
+  if (Array.isArray(value.relations)) out.relations = [...new Set(value.relations.filter((id): id is string => typeof id === "string" && !!id))];
+  text("colorBy");
+  text("sizeBy");
+  text("groupBy");
+  text("label");
+  flag("pageLinks");
+  flag("outside");
+  flag("orphans");
+  flag("arrows");
+  if (GRAPH_LABELS.includes(value.labels as GraphLabels)) out.labels = value.labels as GraphLabels;
+  if (typeof value.spacing === "number" && Number.isFinite(value.spacing)) out.spacing = Math.min(2, Math.max(0.5, value.spacing));
+  if (typeof value.height === "number" && Number.isFinite(value.height)) out.height = Math.round(Math.min(900, Math.max(240, value.height)));
+  return out;
+}
+
 export const DEFAULT_CUSTOM_VIEW = `<div class="n-list" id="rows"></div>
 <script>
   // window.noteral.database: { schema, view, rows } — rows have id, title, icon, values (by property name) and cells (display text).
@@ -695,7 +776,9 @@ export function newView(type: ViewType, schema?: DatabaseSchema, name?: string):
     }
     if (type === "gallery") view.cardPreview = "cover";
     if (type === "chart") view.chart = defaultChart(schema);
+    if (type === "graph") view.graph = defaultGraph(schema);
   }
+  if (type === "graph" && !view.graph) view.graph = {};
   if (type === "custom") view.custom = { html: DEFAULT_CUSTOM_VIEW };
   return view;
 }
@@ -713,6 +796,18 @@ function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
 
+function withGraph(raw: unknown): { graph?: GraphViewConfig } {
+  const graph = cleanGraphConfig(raw);
+  return graph ? { graph } : {};
+}
+
+/** A stored property icon (emoji, `lucide:` icon or image URL), or undefined when it is missing or unusable. */
+export function propertyIconValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const icon = value.trim();
+  return icon && icon.length <= 2048 ? icon : undefined;
+}
+
 /** Reads a schema defensively; malformed data yields a usable default. */
 export function parseSchema(raw: string | undefined | null): DatabaseSchema {
   let value: Partial<DatabaseSchema> | null = null;
@@ -727,11 +822,18 @@ export function parseSchema(raw: string | undefined | null): DatabaseSchema {
   const properties = asArray<Property>(value.properties)
     .filter((p) => p && typeof p.id === "string" && typeof p.type === "string")
     // resultType is worked out on render; a stale saved copy must not stick.
-    .map(({ resultType: _resultType, ...p }) => ({ ...p, name: String(p.name ?? ""), options: hasOptions(p.type) ? asArray<SelectOption>(p.options) : p.options }));
+    .map(({ resultType: _resultType, icon, ...p }) => {
+      const property: Property = { ...p, name: String(p.name ?? ""), options: hasOptions(p.type) ? asArray<SelectOption>(p.options) : p.options };
+      const cleanIcon = propertyIconValue(icon);
+      if (cleanIcon) property.icon = cleanIcon;
+      return property;
+    });
   let views = asArray<DatabaseView>(value.views)
     .filter((v) => v && typeof v.id === "string")
-    .map((v) => ({
+    .map(({ graph, ...v }) => ({
       ...v,
+      // Graph settings are read field by field: a bad stored value falls back to its default.
+      ...withGraph(graph),
       name: String(v.name ?? "View"),
       type: (VIEW_TYPES.some((t) => t.type === v.type) ? v.type : "table") as ViewType,
       filters: asArray<FilterRule>(v.filters),
@@ -743,6 +845,9 @@ export function parseSchema(raw: string | undefined | null): DatabaseSchema {
   if (!views.length) views = [newView("table", undefined, "Table")];
   const schema: DatabaseSchema = { version: 1, titleName: String(value.titleName || "Name"), properties, views };
   if (value.locked === true) schema.locked = true;
+  const templates = asArray<unknown>(value.templates).filter((id): id is string => typeof id === "string" && !!id);
+  if (templates.length) schema.templates = [...new Set(templates)];
+  if (typeof value.defaultTemplate === "string" && value.defaultTemplate) schema.defaultTemplate = value.defaultTemplate;
   return schema;
 }
 
@@ -771,10 +876,35 @@ export function serializeRowValues(values: RowValues): string {
 
 const rowCache = new WeakMap<PageMeta, DatabaseRow>();
 
-/** Rows of a database. A row object is reused while its page meta is unchanged. */
-export function rowsOf(pages: PageMeta[], databaseId: string): DatabaseRow[] {
+const templateIdCache = new WeakMap<PageMeta, ReadonlySet<string>>();
+const NO_TEMPLATES: ReadonlySet<string> = new Set();
+
+/** Ids of a database's template pages (from its schema). Empty for anything that is not a database. */
+export function templateIdsOf(meta: PageMeta | undefined): ReadonlySet<string> {
+  if (!meta || meta.kind !== "database" || !meta.data || !meta.data.includes("templates")) return NO_TEMPLATES;
+  let ids = templateIdCache.get(meta);
+  if (!ids) {
+    let list: unknown;
+    try {
+      list = (JSON.parse(meta.data) as { templates?: unknown }).templates;
+    } catch {
+      list = undefined;
+    }
+    ids = Array.isArray(list) ? new Set(list.filter((id): id is string => typeof id === "string")) : NO_TEMPLATES;
+    templateIdCache.set(meta, ids);
+  }
+  return ids;
+}
+
+/**
+ * Rows of a database. A row object is reused while its page meta is unchanged.
+ * Template pages are left out: pass the database's template ids, or include the
+ * database's own meta in `pages` so they can be read from its schema.
+ */
+export function rowsOf(pages: PageMeta[], databaseId: string, templates?: ReadonlySet<string>): DatabaseRow[] {
+  const skip = templates ?? templateIdsOf(pages.find((page) => page.id === databaseId));
   return pages
-    .filter((page) => page.parentId === databaseId)
+    .filter((page) => page.parentId === databaseId && !skip.has(page.id))
     .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title))
     .map((meta) => {
       let row = rowCache.get(meta);

@@ -198,6 +198,14 @@ export function formatCount(n: number) {
   return String(n);
 }
 
+/** The context ring, following the open chat's messages on its own. */
+function ContextMeter({ draftTokens, total, canCompact, onCompact }: { draftTokens: number; total: number; canCompact: boolean; onCompact: () => void }) {
+  const messages = useAssistant((state) => state.chat.messages);
+  const usage = useMemo(() => contextUsage(messages, draftTokens), [messages, draftTokens]);
+  const slices = useMemo(() => contextBreakdown(messages, draftTokens, usage.used), [messages, draftTokens, usage.used]);
+  return <ContextRing used={usage.used} total={total} exact={usage.exact} slices={slices} canCompact={canCompact} onCompact={onCompact} />;
+}
+
 function ContextRing({ used, total, exact, slices, canCompact, onCompact }: { used: number; total: number; exact: boolean; slices: ContextSlice[]; canCompact: boolean; onCompact: () => void }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
@@ -570,7 +578,9 @@ export function Composer() {
   const awaiting = useAssistant((state) => state.awaiting.length > 0);
   const settings = useAssistant((state) => state.settings);
   const providers = useAssistant((state) => state.providers);
-  const messages = useAssistant((state) => state.chat.messages);
+  // Only the count: the context meter below follows the messages themselves, so a
+  // streaming reply re-renders that meter, not this whole composer, on every chunk.
+  const messageCount = useAssistant((state) => state.chat.messages.length);
   const updateSettings = useAssistant((state) => state.updateSettings);
   const setMode = useAssistant((state) => state.setMode);
   const setView = useAssistant((state) => state.setView);
@@ -596,8 +606,6 @@ export function Composer() {
   const provider = providers.find((item) => item.id === settings.providerId);
   const resolved = resolveModel(settings.models, settings.discovered, settings.providerId, provider?.kind ?? "openai", settings.model);
   const draftTokens = estimateTokens(draft) + mentions.reduce((sum, item) => sum + estimateTokens(item.content ?? "") + (item.content ? 0 : 400), 0);
-  const usage = contextUsage(messages, draftTokens);
-  const slices = useMemo(() => contextBreakdown(messages, draftTokens, usage.used), [messages, draftTokens, usage.used]);
 
   const slash = slashQuery(draft);
   const mention = slash ? null : mentionQuery(draft, caret);
@@ -627,8 +635,8 @@ export function Composer() {
     thinkingLevels: resolved.thinking,
     regenerate: () => void regenerate(),
     compact: () => void compact(),
-    canRetry: !running && messages.length > 0,
-    canCompact: !running && messages.length > 1,
+    canRetry: !running && messageCount > 0,
+    canCompact: !running && messageCount > 1,
   };
 
   const runCommand = (command: SlashCommand, arg: string) => {
@@ -889,7 +897,7 @@ export function Composer() {
         ) : null}
         <span className="assistant-foot-spacer" />
         {hasProvider && settings.model ? (
-          <ContextRing used={usage.used} total={resolved.contextWindow || DEFAULT_CONTEXT_WINDOW} exact={usage.exact} slices={slices} canCompact={slashCtx.canCompact} onCompact={() => void compact()} />
+          <ContextMeter draftTokens={draftTokens} total={resolved.contextWindow || DEFAULT_CONTEXT_WINDOW} canCompact={slashCtx.canCompact} onCompact={() => void compact()} />
         ) : null}
       </div>
       <span className="visually-hidden" aria-live="polite">

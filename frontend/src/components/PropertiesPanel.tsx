@@ -23,7 +23,7 @@ export function PagePropertiesSection({ pageId }: { pageId: string }) {
 export function RowPropertiesSection({ databaseId, rowId }: { databaseId: string; rowId: string }) {
   const db = useDatabase(databaseId);
   const selectPage = useAppStore((state) => state.selectPage);
-  const row = db.rows.find((item) => item.id === rowId);
+  const row = db.rows.find((item) => item.id === rowId) ?? db.templates.find((item) => item.id === rowId);
   if (!db.meta || !row) return null;
   return (
     <PropertyList

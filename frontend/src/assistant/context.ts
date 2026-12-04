@@ -13,7 +13,22 @@ export function activeHistory(messages: ChatMessage[]): ChatMessage[] {
   return messages;
 }
 
+// Messages are immutable (every change makes a new object), so per-message counts are
+// cached: while a reply streams, only the streaming message is measured again, not
+// every tool result in the chat (each one JSON.stringify'd) on every chunk.
+const tokenCache = new WeakMap<ChatMessage, number>();
+type Sums = { you: number; replies: number; tools: number; mentions: number };
+const sumsCache = new WeakMap<ChatMessage, Sums>();
+
 export function partTokens(message: ChatMessage): number {
+  const cached = tokenCache.get(message);
+  if (cached !== undefined) return cached;
+  const tokens = measureTokens(message);
+  tokenCache.set(message, tokens);
+  return tokens;
+}
+
+function measureTokens(message: ChatMessage): number {
   let chars = 0;
   for (const part of message.parts) {
     if (part.type === "text" || part.type === "thinking") chars += part.text.length;
@@ -54,12 +69,11 @@ export function contextBreakdown(all: ChatMessage[], draftTokens: number, used: 
   const messages = activeHistory(all);
   const sums = { system: 6000, you: 0, replies: 0, tools: 0, mentions: 0, draft: draftTokens };
   for (const message of messages) {
-    for (const mention of message.mentions ?? []) sums.mentions += Math.ceil(((mention.content?.length ?? 0) + 60) / 4);
-    for (const part of message.parts) {
-      if (part.type === "tool") sums.tools += Math.ceil((JSON.stringify(part.args ?? {}).length + (part.result?.length ?? 0) + (part.error?.length ?? 0)) / 4);
-      else if (message.role === "user") sums.you += Math.ceil(part.text.length / 4);
-      else sums.replies += Math.ceil(part.text.length / 4);
-    }
+    const own = messageSums(message);
+    sums.you += own.you;
+    sums.replies += own.replies;
+    sums.tools += own.tools;
+    sums.mentions += own.mentions;
   }
   const raw = Object.values(sums).reduce((a, b) => a + b, 0) || 1;
   const scale = used / raw;
@@ -74,6 +88,19 @@ export function contextBreakdown(all: ChatMessage[], draftTokens: number, used: 
   return slices.map((slice) => ({ ...slice, tokens: Math.round(slice.tokens * scale) })).filter((slice) => slice.tokens > 0);
 }
 
+function messageSums(message: ChatMessage): Sums {
+  const cached = sumsCache.get(message);
+  if (cached) return cached;
+  const sums: Sums = { you: 0, replies: 0, tools: 0, mentions: 0 };
+  for (const mention of message.mentions ?? []) sums.mentions += Math.ceil(((mention.content?.length ?? 0) + 60) / 4);
+  for (const part of message.parts) {
+    if (part.type === "tool") sums.tools += Math.ceil((JSON.stringify(part.args ?? {}).length + (part.result?.length ?? 0) + (part.error?.length ?? 0)) / 4);
+    else if (message.role === "user") sums.you += Math.ceil(part.text.length / 4);
+    else sums.replies += Math.ceil(part.text.length / 4);
+  }
+  sumsCache.set(message, sums);
+  return sums;
+}
 
 /**
  * A plain-text transcript for summarizing: no tool schemas needed, long tool results cut.

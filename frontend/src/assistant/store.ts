@@ -13,6 +13,7 @@ import type { ChatSummary, ProviderInput, ProviderView } from "../lib/api";
 import { callMethod } from "../sdk-host/host";
 import type { ActivePage, AppInfo } from "../sdk-host/types";
 import type { AskAnswer } from "../lib/dialogs";
+import { createFrameBatcher } from "../lib/frameBatch";
 import { AGENT_TOOL, agentSystemPrompt, agentTitle, agentToolDef, agentTools } from "./agents";
 import { resolveMentions } from "./mentions";
 import type { Mention } from "./mentions";
@@ -208,6 +209,9 @@ function thinkingClock() {
   };
 }
 
+/** Streamed updates of every running reply and sub-agent, shown together once per frame. */
+const streamFrames = createFrameBatcher();
+
 /** One streamed completion. Resolves with what the model produced. */
 function streamStep(control: Control, kind: ProviderKind, providerId: string, model: string, body: Record<string, unknown>, onParts: (parts: Part[]) => void) {
   return new Promise<StreamResult>((resolve) => {
@@ -218,15 +222,20 @@ function streamStep(control: Control, kind: ProviderKind, providerId: string, mo
     streams.set(requestId, {
       lines(lines) {
         for (const line of lines) parser.push(line);
-        onParts(clock(parser.parts.map((part) => ({ ...part }))));
+        // Parse every chunk now, but show the reply at most once per frame
+        // (together with every other running stream): one render, not one per chunk.
+        streamFrames.queue(requestId, () => onParts(clock(parser.parts.map((part) => ({ ...part })))));
       },
       done(event) {
+        // The final parts below supersede any frame still waiting.
+        streamFrames.cancel(requestId);
         control.requests.delete(requestId);
         const result = parser.result();
         resolve({ ...result, parts: clock(result.parts.map((part) => ({ ...part })), true), error: parser.error || event.error || undefined, cancelled: event.cancelled, status: event.status });
       },
     });
     api.startAIStream(requestId, providerId, model, JSON.stringify(body)).catch((error: unknown) => {
+      streamFrames.cancel(requestId);
       streams.delete(requestId);
       control.requests.delete(requestId);
       resolve({ parts: [], error: errorMessage(error), fatal: true });

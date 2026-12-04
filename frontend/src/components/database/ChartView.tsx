@@ -8,6 +8,7 @@ import { Modal } from "../Modal";
 import { PageIcon } from "../PageIcon";
 import type { ChartHandle, ChartPick, ZoomState } from "./chartEngine";
 import { readChartTheme, type ChartTheme } from "./chartTheme";
+import { usePaneHeight } from "./paneHeight";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
 
@@ -27,7 +28,6 @@ let engine: Promise<typeof import("./chartEngine")> | null = null;
 const loadEngine = () => (engine ??= import("./chartEngine"));
 
 const INLINE_HEIGHT = 320;
-const MIN_HEIGHT = 280;
 const MAX_PICK_ROWS = 200;
 const HEAD_HEIGHT = 28;
 const NO_ZOOM: ZoomState = { available: false, zoomed: false, boxing: false };
@@ -40,36 +40,6 @@ const ISSUES: Record<ChartIssue, { text: string; action?: string }> = {
   needsProperty: { text: "Choose which property to count values of.", action: "Choose a property" },
   needsAxes: { text: "Scatter plots need a number or date along x and a number along y.", action: "Choose properties" },
 };
-
-/** Nearest ancestor that scrolls vertically (page databases live in .page-scroll). */
-function scrollParent(el: HTMLElement): HTMLElement | null {
-  for (let node = el.parentElement; node; node = node.parentElement) {
-    const overflow = getComputedStyle(node).overflowY;
-    if (overflow === "auto" || overflow === "scroll") return node;
-  }
-  return null;
-}
-
-/** Plot height for page databases: the rest of the visible pane, never cramped. */
-function usePaneHeight(ref: React.RefObject<HTMLElement | null>, enabled: boolean): number | null {
-  const [height, setHeight] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!enabled || !el) return;
-    const pane = scrollParent(el);
-    if (!pane) return;
-    const measure = () => {
-      const top = el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
-      const next = Math.max(MIN_HEIGHT, Math.round(pane.clientHeight - top - 36));
-      setHeight((prev) => (prev === next ? prev : next));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
-    return () => observer.disconnect();
-  }, [ref, enabled]);
-  return height;
-}
 
 /** Plot height of the expanded chart: most of the window. */
 function expandedHeight(): number {

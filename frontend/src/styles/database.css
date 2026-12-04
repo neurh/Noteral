@@ -17,6 +17,7 @@
   --tone-red-bg: #f5d9d4;     --tone-red-fg: #8d3a2f;
   --db-line: var(--border);
   --db-row-h: 34px;
+  --db-card-tint: 40%; --db-card-tint-hover: 52%;
 }
 [data-theme="dark"] {
   --tone-default-bg: #39342d; --tone-default-fg: #ddd5c9;
@@ -29,6 +30,7 @@
   --tone-purple-bg: #362c45;  --tone-purple-fg: #c9b4e4;
   --tone-pink-bg: #442a35;    --tone-pink-fg: #e8b0c6;
   --tone-red-bg: #4a2a25;     --tone-red-fg: #f0aa9d;
+  --db-card-tint: 74%; --db-card-tint-hover: 88%;
 }
 .tone-default { --tone-bg: var(--tone-default-bg); --tone-fg: var(--tone-default-fg); }
 .tone-gray { --tone-bg: var(--tone-gray-bg); --tone-fg: var(--tone-gray-fg); }
@@ -163,6 +165,8 @@ button.db-switch::before { content: none; }
 .db-link { color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; overflow: hidden; text-overflow: ellipsis; }
 .db-link:hover { color: var(--accent); text-decoration-color: currentColor; }
 .db-prop-icon { flex: 0 0 auto; color: var(--text-muted); }
+.db-prop-icon.is-custom { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.db-prop-icon.is-custom .page-icon { display: inline-flex; align-items: center; justify-content: center; }
 
 /* --------------------------------------------------------------------------
    Database container + toolbar
@@ -251,6 +255,36 @@ button.db-switch::before { content: none; }
   font-size: 13px; font-weight: 560; box-shadow: var(--shadow-sm);
 }
 .db-new:hover { background: var(--accent-deep); }
+/* "New" split button: add a row | choose a template */
+.db-new-split { display: inline-flex; align-items: stretch; margin-left: 6px; border-radius: 6px; box-shadow: var(--shadow-sm); }
+.db-new-split > .db-new { margin-left: 0; box-shadow: none; }
+.db-new-split > .db-new:first-child { border-radius: 6px 0 0 6px; padding-right: 8px; }
+.db-new-split > .db-new-more {
+  border-radius: 0 6px 6px 0; padding: 0 5px; gap: 0;
+  border-left: 1px solid color-mix(in srgb, #000 18%, var(--accent));
+}
+.db-new-split > .db-new-more svg { transition: transform 120ms ease; }
+.db-new-split.is-open > .db-new-more { background: var(--accent-deep); }
+.db-new-split.is-open > .db-new-more svg { transform: rotate(180deg); }
+.db-new-split > .db-new:focus-visible { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .db-new-split > .db-new-more svg { transition: none; } }
+
+/* Template menu */
+.db-template-row { position: relative; display: flex; align-items: center; border-radius: 5px; }
+.db-template-row:hover, .db-template-row.is-active, .db-template-row:focus-within { background: var(--bg-hover); }
+.db-template-row > .db-template-pick { flex: 1 1 auto; min-width: 0; padding-right: 32px; background: transparent; }
+.db-template-row > .db-template-pick:hover { background: transparent; }
+.db-template-glyph { flex: 0 0 14px; width: 14px; display: inline-flex; align-items: center; justify-content: center; overflow: visible; }
+.db-template-glyph .page-icon { flex: 0 0 auto; }
+.db-template-default {
+  flex: 0 0 auto; margin-left: auto; padding: 1px 6px; border-radius: 4px;
+  background: var(--accent-softer); color: var(--accent); font-size: 11px; font-weight: 560;
+}
+.db-template-more { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.db-template-row:hover .db-template-more, .db-template-row.is-active .db-template-more,
+.db-template-row:focus-within .db-template-more { opacity: 1; }
+@media (hover: none) { .db-template-more { opacity: 1; } }
+.db-template-hint { padding: 6px 8px 3px; font-size: 11.5px; color: var(--text-muted); }
 .db-body { position: relative; min-width: 0; }
 .db-count { padding: 8px 2px 0; font-size: 12px; color: var(--text-muted); }
 
@@ -640,6 +674,9 @@ button.db-switch::before { content: none; }
   display: inline-grid; place-items: center; width: 29px; height: 29px; flex: 0 0 auto;
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
 }
+button.db-prop-name-icon { padding: 0; color: inherit; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
+button.db-prop-name-icon:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.db-menu-value .db-prop-icon.is-custom { vertical-align: middle; }
 
 /* --------------------------------------------------------------------------
    Row page: properties panel
@@ -728,6 +765,9 @@ button.db-switch::before { content: none; }
 @container db (max-width: 520px) {
   .db-toolbar { gap: 4px; }
   .db-new { margin-left: 2px; padding: 0 7px; }
+  .db-new-split { margin-left: 2px; }
+  .db-new-split > .db-new:first-child { padding: 0 6px 0 7px; }
+  .db-new-split > .db-new-more { padding: 0 4px; }
   .db-new-label { display: none; }
   .db-search.is-open { position: absolute; right: 0; left: 0; z-index: 3; background: var(--bg-raised); box-shadow: var(--shadow-sm); border: 1px solid var(--border); }
   .db-search.is-open .db-search-input { flex: 1; width: auto; }
@@ -801,6 +841,25 @@ button.db-switch::before { content: none; }
 
 /* Board column tint */
 .db-board-col.is-tinted { background: color-mix(in srgb, var(--tone-bg) 55%, transparent); border-radius: 10px; padding-inline: 6px; }
+/* Cards in a coloured column take the column's tone one step off it: paler than the
+   column on the light paper, brighter than it on dark, so they still lift off the column. */
+.db-board-col.has-card-tint .db-card {
+  --db-card-bg: color-mix(in srgb, var(--tone-bg) var(--db-card-tint), var(--bg-raised));
+  background: var(--db-card-bg);
+  border-color: color-mix(in srgb, var(--tone-fg) 15%, var(--border));
+  transition: box-shadow 120ms ease, border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+}
+.db-board-col.has-card-tint .db-card:hover {
+  --db-card-bg: color-mix(in srgb, var(--tone-bg) var(--db-card-tint-hover), var(--bg-raised));
+  border-color: color-mix(in srgb, var(--tone-fg) 32%, var(--border));
+}
+.db-board-col.has-card-tint .db-card:focus-visible { border-color: color-mix(in srgb, var(--tone-fg) 45%, var(--border)); }
+.db-board-col.has-card-tint .db-card-more { background: var(--db-card-bg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-fg) 22%, var(--border)); }
+.db-board-col.has-card-tint .db-card-preview {
+  background-color: color-mix(in srgb, var(--tone-bg) 70%, var(--bg-raised));
+  border-bottom-color: color-mix(in srgb, var(--tone-fg) 12%, var(--border));
+}
+.db-board-col.has-card-tint .db-card-preview-text { color: color-mix(in srgb, var(--tone-fg) 55%, var(--text-muted)); }
 
 /* --------------------------------------------------------------------------
    View settings pages
@@ -993,4 +1052,26 @@ body.db-reordering, body.db-reordering * { cursor: grabbing !important; user-sel
 .db-locked-badge:hover { color: var(--text); }
 .db-td.is-formula-cell { cursor: pointer; }
 .db-td.is-formula-cell:hover { background: color-mix(in srgb, var(--bg-hover) 60%, transparent); }
+
+/* A database template open as a page */
+.db-template-banner {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  /* The page head below pulls itself up by 20px into the editor padding. */
+  margin: 14px 0 30px; padding: 8px 10px 8px 12px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--accent-softer); color: var(--text-soft); font-family: var(--font-ui); font-size: 13px; line-height: 1.45;
+}
+.db-template-banner > svg { flex: 0 0 auto; color: var(--accent); }
+.db-template-banner-text { flex: 1 1 220px; min-width: 0; }
+.db-template-banner-db {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0 2px; margin-right: -2px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; vertical-align: baseline;
+}
+.db-template-banner-db:hover { background: var(--bg-hover); }
+.db-template-banner-action {
+  flex: 0 0 auto; height: 26px; padding: 0 10px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-raised, var(--bg)); color: var(--text-soft); font-size: 12.5px; font-weight: 560;
+}
+.db-template-banner-action:hover { background: var(--bg-hover); color: var(--text); }
+.db-template-banner-action.is-on { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--accent); }
 

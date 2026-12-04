@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -52,6 +52,7 @@ import {
   titleForLocation,
 } from "./model";
 import { useBrowserStore, type FrameMessage } from "./store";
+import { createTabSleeper } from "./tabSleep";
 import { Favicon } from "./WebTabIcon";
 
 interface BrowserViewProps {
@@ -100,6 +101,9 @@ async function readClipboard(): Promise<string> {
 
 let selectionRequests = 0;
 
+/** Unloads the page frames of background tabs nobody has looked at for a while. */
+const tabSleeper = createTabSleeper({ sleep: (tabId) => useBrowserStore.getState().sleep(tabId) });
+
 /** Selected markup from a page frame, reduced to plain structure before it touches the app's document. */
 function selectionFromHtml(html: string): string {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
@@ -138,6 +142,16 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
   useEffect(() => {
     if (active) browser().ensureLoaded(tabId);
   }, [active, browser, location, tabId]);
+
+  // Background tabs sleep (tabSleep.ts); showing one loads its page again before it paints.
+  const asleep = Boolean(view?.asleep);
+  useLayoutEffect(() => {
+    if (active && asleep) browser().wake(tabId);
+  }, [active, asleep, browser, tabId]);
+  useEffect(() => {
+    tabSleeper.update(tabId, { visible: active, web: isWebLocation(location), asleep });
+  }, [active, asleep, location, tabId]);
+  useEffect(() => () => tabSleeper.remove(tabId), [tabId]);
 
   useEffect(() => {
     if (!notice || notice.busy) return;
@@ -479,7 +493,7 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
       ) : null}
       <div className="browser-body">
         {!location ? <StartPage active={active} engineName={engine.name} onGo={go} /> : null}
-        {isWeb && frameSrc ? (
+        {isWeb && frameSrc && !current?.asleep ? (
           <iframe
             ref={frameRef}
             key={`${current?.frameKey ?? 0}:${frameSrc}`}

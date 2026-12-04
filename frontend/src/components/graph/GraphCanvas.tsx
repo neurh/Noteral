@@ -4,7 +4,8 @@
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../../store";
-import { GRAPH_TONE_NAMES, buildGraph, nodeRadius, type GraphDirection, type GraphFilter, type GraphModel, type GraphPage } from "./graphData";
+import { CANVAS_TONE_NAMES, buildGraph, nodeRadius, type GraphDirection, type GraphFilter, type GraphModel, type GraphPage } from "./graphData";
+import { templatePageIds, withoutTemplates } from "../../lib/databaseTemplates";
 import { useLinkGraph } from "./graphState";
 import { Simulation, type SimLinkInput, type SimNodeInput } from "./simulation";
 import "../../styles/graph.css";
@@ -18,6 +19,8 @@ export interface GraphCanvasHandle {
   centerOn: (pageId: string) => void;
   /** Warms the layout up again so it re-settles; `shake` also nudges every node first. */
   reheat: (shake?: boolean) => void;
+  /** Where a node is now, in world space (undefined when it is not shown). */
+  positionOf: (pageId: string) => { x: number; y: number } | undefined;
 }
 
 export interface GraphCanvasProps {
@@ -55,6 +58,10 @@ export interface GraphCanvasProps {
   onOpen?: (pageId: string) => void;
   /** Called on a right click on a node. */
   onContext?: (pageId: string) => void;
+  /** Called on a click on empty canvas (not a drag). */
+  onBackgroundClick?: () => void;
+  /** Called when the pointer moves onto a node (its id) or off every node (""). */
+  onHover?: (pageId: string) => void;
   /** "zoom": the wheel zooms. "modifier": only Ctrl/Cmd + wheel (and pinch) zooms, so a sidebar still scrolls. */
   wheel?: "zoom" | "modifier";
   /** Tighter fit padding and smaller labels, for the sidebar. */
@@ -87,7 +94,7 @@ interface Camera {
 const MIN_ZOOM = 0.08;
 const MAX_ZOOM = 4;
 
-const TONE_TOKENS = GRAPH_TONE_NAMES.map((name) => `--tone-${name}-fg`);
+const TONE_TOKENS = CANVAS_TONE_NAMES.map((name) => `--tone-${name}-fg`);
 
 const tokenMap: Record<Exclude<keyof Palette, "font" | "tones">, string> = {
   bg: "--bg",
@@ -148,9 +155,10 @@ export function useGraphModel(filter: GraphFilter, enabled = true): { model: Gra
   const pages = useAppStore((s) => s.pages);
   const { edges, loaded, error } = useLinkGraph(enabled);
   // Saving a page bumps its updatedAt; only rebuild when something drawn changed.
-  const structure = useMemo(() => pages.map((p) => `${p.id}\u0001${p.title}\u0001${p.kind}\u0001${p.parentId}\u0001${p.deletedAt ? 1 : 0}`).join("\u0002"), [pages]);
+  const structure = useMemo(() => pages.map((p) => `${p.id}\u0001${p.title}\u0001${p.kind}\u0001${p.parentId}\u0001${p.deletedAt ? 1 : 0}`).join("\u0002") + `\u0003${[...templatePageIds(pages)].join(",")}`, [pages]);
+  // Database templates are not part of the workspace's content.
   const graphPages = useMemo<GraphPage[]>(
-    () => pages.filter((p) => !p.deletedAt).map((p) => ({ id: p.id, title: p.title, kind: p.kind, parentId: p.parentId, icon: p.icon })),
+    () => withoutTemplates(pages).filter((p) => !p.deletedAt).map((p) => ({ id: p.id, title: p.title, kind: p.kind, parentId: p.parentId, icon: p.icon })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [structure],
   );
@@ -183,6 +191,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     selectedId,
     onOpen,
     onContext,
+    onBackgroundClick,
+    onHover,
     wheel = "zoom",
     compact = false,
     fitKey = "",
@@ -240,6 +250,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     /** The node the emphasis belongs to while it fades. */
     selNode: -1,
     spacing: 1,
+    /** Not on screen: the frame loop stops until it is shown again. */
+    hidden: false,
   });
   s.current.model = model;
   s.current.highlight = highlightIds && highlightIds.size > 0 ? highlightIds : undefined;
@@ -257,8 +269,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   onOpenRef.current = onOpen;
   const onContextRef = useRef(onContext);
   onContextRef.current = onContext;
+  const onBackgroundRef = useRef(onBackgroundClick);
+  onBackgroundRef.current = onBackgroundClick;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onHoverRef = useRef(onHover);
+  onHoverRef.current = onHover;
 
   const fitCamera = useCallback((): Camera => {
     const st = s.current;
@@ -575,6 +591,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     (time: number) => {
       const st = s.current;
       st.frame = 0;
+      // Off screen (scrolled away, a hidden tab, a background window): stop; showing again kicks the loop.
+      if (st.hidden) {
+        st.lastTime = 0;
+        return;
+      }
       const dt = st.lastTime ? Math.min(64, time - st.lastTime) : 16;
       st.lastTime = time;
       let busy = false;
@@ -645,7 +666,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   // Rebuild the layout when the graph changes, keeping every node that stays where it was.
   const structure = useMemo(
-    () => `${spacing}|${model.nodes.map((n) => `${n.id}:${n.kind}:${n.links}:${n.degree}`).join(",")}|${model.links.map((l) => `${l.source}>${l.target}`).join(",")}`,
+    () => `${spacing}|${model.nodes.map((n) => `${n.id}:${n.kind}:${n.links}:${n.degree}:${n.radius ?? ""}`).join(",")}|${model.links.map((l) => `${l.source}>${l.target}`).join(",")}`,
     [model, spacing],
   );
   useEffect(() => {
@@ -797,6 +818,35 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     return () => observer.disconnect();
   }, [draw, fitCamera, kick]);
 
+  // Pause while off screen: an inline graph scrolled out of view, a background tab or a hidden window.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    let inView = true;
+    const update = () => {
+      const st = s.current;
+      const hidden = !inView || document.visibilityState === "hidden";
+      if (hidden === st.hidden) return;
+      st.hidden = hidden;
+      if (!hidden) kick();
+    };
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        inView = entry.isIntersecting;
+        update();
+      });
+      observer.observe(wrap);
+    }
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [kick]);
+
   // Stop the loop on unmount.
   useEffect(
     () => () => {
@@ -853,6 +903,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         st.autoFit = true;
         kick();
       },
+      positionOf: (pageId: string) => {
+        const st = s.current;
+        const i = st.index.get(pageId);
+        if (!st.sim || i === undefined || i >= st.sim.size) return undefined;
+        return { x: st.sim.x[i], y: st.sim.y[i] };
+      },
     }),
     [fitCamera, kick],
   );
@@ -898,6 +954,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       if (st.hover >= 0) st.fading = st.hover;
       if (i >= 0 && st.hover >= 0) st.fade = Math.min(st.fade, 0.6);
       st.hover = i;
+      onHoverRef.current?.(i >= 0 ? (st.model.nodes[i]?.id ?? "") : "");
       kick();
     };
     const zoomAt = (x: number, y: number, k: number) => {
@@ -997,6 +1054,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       if (cancelled || ended.moved) return;
       if (ended.mode !== "node") {
         onSelectRef.current?.("");
+        onBackgroundRef.current?.();
         return;
       }
       const id = st.model.nodes[ended.node]?.id;

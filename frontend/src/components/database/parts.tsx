@@ -26,6 +26,7 @@ import {
   ArrowUpRight,
   SearchCode,
   MousePointerClick,
+  Waypoints,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { contributions } from "../../lib/contributions";
@@ -51,7 +52,15 @@ const typeIcons: Record<PropertyType, LucideIcon> = {
   custom: Puzzle,
 };
 
-export function PropertyIcon({ property, type, size = 14 }: { property?: Property; type?: PropertyType; size?: number }) {
+/** A property's icon: the one the user picked, else its type's. `typeOnly` always shows the type's icon. */
+export function PropertyIcon({ property, type, size = 14, typeOnly }: { property?: Property; type?: PropertyType; size?: number; typeOnly?: boolean }) {
+  if (property?.icon && !typeOnly && !type) {
+    return <span className="db-prop-icon is-custom" aria-hidden><PageIcon value={property.icon} size={size} fallback={<TypeIcon property={property} size={size} />} /></span>;
+  }
+  return <TypeIcon property={property} type={type} size={size} />;
+}
+
+function TypeIcon({ property, type, size }: { property?: Property; type?: PropertyType; size: number }) {
   if (property?.id === TITLE_ID) return <Type size={size} className="db-prop-icon" aria-hidden />;
   if (property?.type === "custom" && property.customType) {
     const icon = contributions.current().propertyTypeMap.get(property.customType)?.icon;
@@ -68,6 +77,7 @@ const viewIcons: Record<ViewType, LucideIcon> = {
   list: Rows3,
   calendar: CalendarDays,
   chart: ChartColumn,
+  graph: Waypoints,
   custom: Blocks,
 };
 

@@ -447,6 +447,14 @@ export function ListPlugins(): $CancellablePromise<plugins$0.Info[] | null> {
 }
 
 /**
+ * ListLibrary returns the images, files, links, code, equations and plugin
+ * blocks written on the workspace's pages.
+ */
+export function ListLibrary(workspaceID: string): $CancellablePromise<store$0.LibraryIndex> {
+    return $Call.ByID(2981904933, workspaceID);
+}
+
+/**
  * ListTags returns every #tag in the workspace with the pages that carry it,
  * for the Tags view.
  */
@@ -467,6 +475,13 @@ export function ListTasks(workspaceID: string): $CancellablePromise<store$0.Page
  */
 export function ListTrash(workspaceID: string): $CancellablePromise<store$0.PageMeta[] | null> {
     return $Call.ByID(3661933096, workspaceID);
+}
+
+/**
+ * ListTrashContents returns the trashed pages inside trashed pages.
+ */
+export function ListTrashContents(workspaceID: string): $CancellablePromise<store$0.PageMeta[] | null> {
+    return $Call.ByID(286302202, workspaceID);
 }
 
 export function ListWorkspaces(): $CancellablePromise<store$0.Workspace[] | null> {
