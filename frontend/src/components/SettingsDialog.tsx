@@ -27,6 +27,8 @@ import { BackupSettings } from "./BackupSettings";
 import { UnusedAttachments } from "./UnusedAttachments";
 import { MarkdownExportRow } from "./MarkdownExportRow";
 import { CommandShortcuts } from "./CommandShortcuts";
+import { UpdateSettings } from "./UpdateSettings";
+import { hasNewVersion, useUpdates } from "../lib/updates";
 import "../styles/backups.css";
 import { customizations } from "../lib/customizations";
 import { openMarkdownLink } from "../lib/links";
@@ -77,6 +79,7 @@ export function SettingsDialog() {
   const updateSettings = useAppStore((state) => state.updateSettings);
   const persistSettings = useAppStore((state) => state.persistSettingsNow);
   const bootstrap = useAppStore((state) => state.bootstrap);
+  const updateWaiting = useUpdates((state) => hasNewVersion(state.status));
   const notify = useAppStore((state) => state.notify);
   const [section, setSection] = useState<SectionId>("appearance");
   const [copied, setCopied] = useState(false);
@@ -199,6 +202,9 @@ export function SettingsDialog() {
                 >
                   <Icon size={15} strokeWidth={1.9} />
                   <span>{item.label}</span>
+                  {item.id === "about" && updateWaiting ? (
+                    <span className="settings-nav-dot" role="img" aria-label="New version available" />
+                  ) : null}
                 </button>
               );
             })}
@@ -339,6 +345,8 @@ export function SettingsDialog() {
                 </div>
                 <span className="about-version">v{bootstrap?.version ?? "0.1.2"}</span>
               </div>
+
+              <UpdateSettings />
 
               <dl className="about-facts">
                 <div><dt>Platform</dt><dd>{platform === "linux" ? "Linux" : platform === "darwin" ? "macOS" : platform === "windows" ? "Windows" : platform || "—"}</dd></div>

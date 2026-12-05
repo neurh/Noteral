@@ -12,6 +12,7 @@ import type { RailButtonSlot } from "./RailCustomizer";
 import { railTabKey, resetRailLayout, runRailItem, saveRailLayout, setRailItemHidden } from "./railActions";
 import { pageFromState } from "../lib/pageSelectors";
 import { useDueTasks, type DueNow } from "../lib/dueTasks";
+import { hasNewVersion, useUpdates } from "../lib/updates";
 
 // Search lives in the top bar (and Ctrl+K), the library in Settings and the command
 // palette, so by default the rail keeps the page tree, the browser and the graph up top
@@ -61,6 +62,8 @@ export function Rail() {
   const openDailyNote = useAppStore((state) => state.openDailyNote);
   const due = useDueTasks();
   const dueBadge = todayBadge(due);
+  const updateStatus = useUpdates((state) => state.status);
+  const newVersion = hasNewVersion(updateStatus) ? updateStatus.latest?.version : undefined;
   const { slots, layout, resolved } = useRail();
   const customized = useRailCustomized();
   const [customizing, setCustomizing] = useState(false);
@@ -79,7 +82,7 @@ export function Rail() {
   };
 
   /** How a button looks and what it says: pressed (`selected`), "you are here" (`current`), label and tooltip. */
-  const describe = (slot: RailButtonSlot): { selected?: boolean; current?: boolean; label: string; title: string; badge?: string; tone?: string; badgeLabel?: string } => {
+  const describe = (slot: RailButtonSlot): { selected?: boolean; current?: boolean; label: string; title: string; badge?: string; tone?: string; badgeLabel?: string; dot?: boolean } => {
     if (slot.builtin === "tree") return { selected: treeVisible, label: "Page tree", title: treeVisible ? "Hide page tree" : "Show page tree" };
     if (slot.builtin === "browser") return { current: browsing, label: "Browser", title: "Browser (Ctrl+Shift+O)" };
     if (slot.builtin === "graph") return { current: graphing, label: slot.title, title: slot.title };
@@ -90,6 +93,11 @@ export function Rail() {
         title: dueBadge ? `Today's note (Ctrl+Shift+D) · ${dueBadge.description}` : "Today's note (Ctrl+Shift+D)",
         ...(dueBadge ? { badge: dueBadge.badge, tone: dueBadge.tone, badgeLabel: dueBadge.description } : {}),
       };
+    if (slot.builtin === "settings" && newVersion) {
+      const ready = updateStatus.state === "ready";
+      const note = ready ? `Noteral ${newVersion} is ready to install` : `Noteral ${newVersion} is available`;
+      return { selected: overlay === "settings", label: slot.title, title: `${slot.title} · ${note}`, badge: "•", badgeLabel: note, tone: ready ? "success" : undefined, dot: true };
+    }
     if (slot.builtin) return { selected: overlay === OVERLAY_BUTTONS[slot.builtin], label: slot.title, title: slot.title };
     const item = slot.item!;
     const tab = item.tab ? railTabKey(item) : undefined;
@@ -182,8 +190,8 @@ export function Rail() {
       >
         <RailIcon slot={slot} />
         {state.badge ? (
-          <span className={`rail-badge${state.tone ? ` tone-${state.tone}` : ""}`} aria-hidden="true">
-            {state.badge}
+          <span className={`rail-badge${state.dot ? " rail-dot" : ""}${state.tone ? ` tone-${state.tone}` : ""}`} aria-hidden="true">
+            {state.dot ? null : state.badge}
           </span>
         ) : null}
       </button>

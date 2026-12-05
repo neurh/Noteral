@@ -2,6 +2,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"noteral/internal/assets"
 	"noteral/internal/datadir"
@@ -27,6 +29,9 @@ import (
 var embeddedFrontend embed.FS
 
 func main() {
+	// A copy started by the updater to swap in a new version does only that
+	// and exits; it must not open the data or a window.
+	updater.HandleHelperMode()
 	// Before any web view starts: lets WebKitGTK play YouTube's Opus audio on
 	// Linux systems without gstreamer1.0-plugins-bad (no-op elsewhere).
 	if _, err := gstcodecs.Setup(); err != nil {
@@ -144,7 +149,8 @@ func main() {
 		}
 	})
 
-	setupCloseFlush(app, window, svc, st)
+	prepareQuit, abortQuit := setupCloseFlush(app, window, svc, st)
+	setupUpdates(app, svc, st, info, prepareQuit, abortQuit)
 	bindEditKeys(app, window)
 	app.Event.On(zoomEvent, func(event *application.CustomEvent) {
 		if zoom, ok := event.Data.(float64); ok {
@@ -216,7 +222,12 @@ func saveWindowGeometry(window *application.WebviewWindow, st *store.Store) {
 // answer within a short hard limit) the close is reissued. If something could
 // not be saved the window stays open and the renderer asks the user, who can
 // close anyway through CloseAnyway.
-func setupCloseFlush(app *application.App, window *application.WebviewWindow, svc *service.AppService, st *store.Store) {
+//
+// It returns prepareQuit, used before quitting to install an update: it saves
+// the window size, asks the renderer to save every page, and lets the window
+// close without another flush. It fails when some page could not be saved.
+// abortQuit puts the close flush back when the update could not restart.
+func setupCloseFlush(app *application.App, window *application.WebviewWindow, svc *service.AppService, st *store.Store) (prepareQuit func() error, abortQuit func()) {
 	var closing atomic.Bool
 	var force atomic.Bool
 	closeNow := func() {
@@ -243,6 +254,26 @@ func setupCloseFlush(app *application.App, window *application.WebviewWindow, sv
 			}()
 		}
 	})
+	prepareQuit = func() error {
+		if !closing.CompareAndSwap(false, true) {
+			return errors.New("Noteral is already closing.")
+		}
+		saveWindowGeometry(window, st)
+		saved := service.WaitForFlush(svc, 3500*time.Millisecond, func() {
+			app.Event.Emit(beforeRestartEvent)
+		})
+		if !saved {
+			closing.Store(false)
+			return errUnsaved
+		}
+		force.Store(true)
+		return nil
+	}
+	abortQuit = func() {
+		force.Store(false)
+		closing.Store(false)
+	}
+	return prepareQuit, abortQuit
 }
 
 // In Wails development mode the renderer is served by Vite, so the Go asset

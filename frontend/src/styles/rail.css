@@ -13,6 +13,9 @@
   pointer-events: none;
 }
 .rail-bottom .rail-badge { top: 1px; right: 0; }
+/* A plain dot: something new behind the button (an app update on Settings). */
+.rail-badge.rail-dot { top: 6px; right: 6px; min-width: 8px; width: 8px; height: 8px; padding: 0; border-radius: 50%; }
+.rail-bottom .rail-badge.rail-dot { top: 6px; right: 6px; }
 .rail-badge.tone-muted { background: var(--text-faint); }
 .rail-badge.tone-success { background: var(--success); }
 .rail-badge.tone-warning { background: var(--warning); }

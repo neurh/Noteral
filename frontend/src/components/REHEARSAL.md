@@ -788,3 +788,21 @@ Frames → findings → fixes: none needed after the first pass; the list column
 - Undo toasts: the button carries a "Ctrl Z" / "⌘Z" key hint; Ctrl+Z outside the editor, inputs and Home editing runs the newest Undo toast.
 - Captured: server build seeded with a five-level path, a long page with headings, a page with overdue and due-today checklist items, five templates and a blank page; 1280, 1600 (breadcrumb) and 390.
 - Gate: real app screens, so the stageshow film gate does not apply; exact-size stills plus scripted checks (rail label, current outline heading after scrolling, toast text, task back after Ctrl+Z, dot class and title, scrollWidth equals the viewport at 390).
+
+
+# Rehearsal: app updates (Settings › About, rail dot, toasts)
+
+Gold: the About pane's own parts — `.about-hero` card (border, 10px radius, `--bg`), `.settings-row` + `.switch` for the preference, `.primary-button` / `.secondary-button` / `.text-button` for actions. The update card (`frontend/src/components/UpdateSettings.tsx`, `frontend/src/styles/updates.css`) sits directly under the hero and uses only app tokens: accent-tinted when a version is offered, success-tinted when ready, danger icon for a failed check.
+
+States filmed (server-mode build `bin/noteral-server`, `GetUpdateStatus` answered by a Playwright route with each status; script `/tmp/shots/shots.mjs`): up to date, checking, check failed, available, downloading (43%), verifying (indeterminate bar), ready, download failed, npm install (copyable command, "Get 0.2.0"), system package (hint only). 1366×745 light for all; dark for up to date / available / ready; 390×844 for up to date / available / downloading / npm. Rail crop for the Settings dot.
+
+Frames → findings → fixes:
+- `available-1366-light.png` — "What's new" appeared twice (the release body starts with its own `## What's new`). Fix: `ReleaseNotes` drops a leading heading with that text.
+- `available-390-light.png` — the About tab's dot touched the label in the horizontal nav (gap 0 there). Fix: narrow rule `.settings-nav-dot { margin-left: 5px; width: 6px; height: 6px; }`.
+- Auto-check description wrapped a single word ("sent.") onto its own line at 1366. Copy shortened.
+- Dark, ready, error and manual-install frames: no fault. No horizontal overflow and no page errors in any frame.
+
+Not checked:
+- Real installs: the download → verify → swap → relaunch path needs a published release with the new `*-update` assets (first release after this change); not run against a real GitHub release, nor on real macOS/Windows.
+- The launch toast stays up if the user opens Settings right after it appears (it is timed, like other toasts).
+- Screen readers, 200% zoom, RTL.

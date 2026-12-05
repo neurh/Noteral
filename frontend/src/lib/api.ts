@@ -177,6 +177,13 @@ export const api = {
   flushDone: (saved: boolean) => AppService.FlushDone(saved),
   /** Closes the window without waiting for unsaved edits (after the person confirms). */
   closeAnyway: () => AppService.CloseAnyway(),
+  getUpdateStatus: () => AppService.GetUpdateStatus(),
+  checkForUpdates: () => AppService.CheckForUpdates(),
+  downloadUpdate: () => AppService.DownloadUpdate(),
+  cancelUpdateDownload: () => AppService.CancelUpdateDownload(),
+  restartToUpdate: () => AppService.RestartToUpdate(),
+  skipUpdate: (version: string) => AppService.SkipUpdate(version),
+  setAutoUpdateCheck: (on: boolean) => AppService.SetAutoUpdateCheck(on),
   listPlugins: () => AppService.ListPlugins(),
   togglePlugin: (id: string, enabled: boolean) => AppService.TogglePlugin(id, enabled),
   uninstallPlugin: (id: string) => AppService.UninstallPlugin(id),

@@ -41,6 +41,7 @@ import { TooltipLayer } from "./components/TooltipLayer";
 import { PluginConfigureDialog } from "./components/PluginConfigureDialog";
 import { RowPeekHost } from "./components/database/RowPeek";
 import { SettingsDialog, openSettings } from "./components/SettingsDialog";
+import { updateNotice, updates, useUpdates, watchUpdates } from "./lib/updates";
 import { editorBridge } from "./lib/editorBridge";
 import { toggleAssistant } from "./assistant/open";
 import { startBrowser, useBrowserStore } from "./browser/store";
@@ -841,6 +842,54 @@ export default function App() {
       console.warn("Could not subscribe to close event", error);
     }
     return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    // Before quitting to install an update: save every page. A page that
+    // cannot be saved stops the restart (the backend reports why) instead of
+    // offering to close anyway.
+    let dispose: (() => void) | undefined;
+    try {
+      dispose = Events.On("noteral:before-restart", () => {
+        void (async () => {
+          let saved = false;
+          try {
+            saved = await store.getState().saveAll();
+          } catch (error) {
+            console.warn("Saving before the update restart failed", error);
+          }
+          try {
+            await api.flushDone(saved);
+          } catch (error) {
+            console.warn("Could not answer the restart request", error);
+          }
+        })();
+      });
+    } catch (error) {
+      console.warn("Could not subscribe to restart event", error);
+    }
+    return () => dispose?.();
+  }, []);
+
+  useEffect(() => {
+    // New versions: a toast when one is found or finishes downloading. The
+    // Settings › About pane shows the rest, so no toast while it is open.
+    const announced = new Set<string>();
+    return watchUpdates((status, previous) => {
+      const notice = updateNotice(status, previous, announced);
+      if (!notice || store.getState().overlay === "settings") return;
+      store.getState().notify(notice.message, notice.kind, notice.action === "restart"
+        ? {
+            label: "Restart",
+            run: () => {
+              void updates.restart().then(() => {
+                const { actionError } = useUpdates.getState();
+                if (actionError) store.getState().notify(actionError, "error", { label: "Details", run: () => openSettings("about") });
+              });
+            },
+          }
+        : { label: "Details", run: () => openSettings("about") });
+    });
   }, []);
 
   useEffect(() => {

@@ -21,6 +21,7 @@ import (
 	"noteral/internal/datadir"
 	"noteral/internal/plugins"
 	"noteral/internal/store"
+	"noteral/internal/updates"
 	"noteral/internal/web"
 )
 
@@ -44,6 +45,9 @@ type AppService struct {
 	flush     chan bool
 	closeMu   sync.Mutex
 	closeFunc func()
+
+	updatesMu sync.Mutex
+	updates   *updates.Manager
 }
 
 func New(st *store.Store, am *assets.Manager, pm *plugins.Manager, info datadir.Info) *AppService {

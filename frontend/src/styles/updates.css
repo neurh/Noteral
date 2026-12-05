@@ -1,0 +1,81 @@
+/* App updates in Settings › About (components/UpdateSettings.tsx). Uses the app's tokens only. */
+
+.update-panel { margin-top: 12px; }
+.update-card {
+  display: flex; align-items: flex-start; gap: 11px;
+  padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised);
+}
+.update-card.is-offer { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); background: color-mix(in srgb, var(--accent-softer) 55%, var(--bg-raised)); }
+.update-card.is-ready { border-color: color-mix(in srgb, var(--success) 38%, var(--border)); background: color-mix(in srgb, var(--success-soft) 50%, var(--bg-raised)); }
+.update-card.is-error:not(.is-offer) { border-color: color-mix(in srgb, var(--danger) 30%, var(--border)); }
+
+.update-card-icon {
+  flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 8px; background: var(--bg-sunken); color: var(--text-muted);
+}
+.update-card-icon.tone-success { background: var(--success-soft); color: var(--success); }
+.update-card-icon.tone-danger { background: var(--danger-soft); color: var(--danger); }
+.update-card-icon.tone-accent { background: var(--accent-soft); color: var(--accent); }
+
+.update-card-copy { flex: 1; min-width: 0; }
+.update-card-copy h5 { margin: 4px 0 2px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.35; }
+.update-card-copy p { margin: 0; color: var(--text-muted); font-size: 11.5px; line-height: 1.5; }
+.update-card-copy .update-card-meta { margin-top: 4px; color: var(--text-faint); font-size: 10.5px; }
+.update-card-copy .update-card-note { margin-top: 6px; color: var(--text-soft); }
+.update-card-copy .update-card-error { margin-top: 7px; color: var(--danger); }
+
+.update-card-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.update-card-actions .secondary-button { height: 28px; padding: 0 10px; font-size: 11px; }
+.update-card-actions.is-row { flex-wrap: wrap; margin-top: 11px; }
+.update-card-actions.is-row .primary-button,
+.update-card-actions.is-row .secondary-button { height: 29px; padding: 0 11px; font-size: 11.5px; }
+.update-card-actions.is-row .text-button { height: 29px; padding: 0 8px; font-size: 11.5px; }
+.update-link svg { color: var(--text-faint); }
+.update-card-actions button:disabled { opacity: 0.6; cursor: default; }
+
+.update-progress { margin-top: 10px; max-width: 420px; }
+.update-progress-track {
+  position: relative; height: 5px; overflow: hidden;
+  border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, var(--bg-sunken));
+}
+.update-progress-bar {
+  position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit;
+  background: var(--accent); transition: width 160ms linear;
+}
+.update-progress-track.is-indeterminate .update-progress-bar { width: 32%; animation: update-slide 1.2s ease-in-out infinite; }
+.update-progress-meta {
+  display: flex; justify-content: space-between; gap: 12px; margin-top: 5px;
+  color: var(--text-faint); font-size: 10.5px; font-variant-numeric: tabular-nums;
+}
+@keyframes update-slide { from { left: -32%; } to { left: 100%; } }
+
+.update-manual { margin-top: 9px; }
+.update-manual p { color: var(--text-soft); }
+.update-command {
+  display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 4px 4px 4px 9px; max-width: 420px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--bg);
+}
+.update-command code { flex: 1; min-width: 0; overflow: hidden; color: var(--text); font: 11.5px/1.5 var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+
+.update-notes { margin-top: 13px; padding-top: 11px; border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent); }
+.update-notes h6 { margin: 0 0 6px; color: var(--text-faint); font-size: 9.5px; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; }
+.update-notes-body { display: grid; gap: 5px; color: var(--text-soft); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.update-notes-body p { margin: 0; color: var(--text-soft); font-size: 12px; }
+.update-notes-body ul { margin: 0; padding-left: 17px; display: grid; gap: 3px; }
+.update-notes-body li::marker { color: var(--text-faint); }
+.update-notes-heading { display: block; margin-top: 3px; color: var(--text); font-size: 12px; font-weight: 600; }
+.update-notes-more { margin: 6px 0 0 -5px; font-size: 11.5px; }
+
+.update-auto { margin-top: 4px; }
+
+.update-spin { animation: spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .update-spin { animation: none; }
+  .update-progress-track.is-indeterminate .update-progress-bar { animation: none; width: 100%; opacity: 0.45; }
+  .update-progress-bar { transition: none; }
+}
+
+@media (max-width: 560px) {
+  .update-card { flex-wrap: wrap; }
+  .update-card > .update-card-actions { flex-basis: 100%; padding-left: 39px; }
+}

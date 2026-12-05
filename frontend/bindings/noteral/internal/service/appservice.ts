@@ -30,6 +30,9 @@ import * as plugins$0 from "../plugins/models.js";
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as updates$0 from "../updates/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as web$0 from "../web/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -57,6 +60,20 @@ export function BrowserLoad(rawURL: string): $CancellablePromise<web$0.BrowsePag
 
 export function CancelAIStream(requestID: string): $CancellablePromise<void> {
     return $Call.ByID(2795150786, requestID);
+}
+
+/**
+ * CancelUpdateDownload stops a download in progress.
+ */
+export function CancelUpdateDownload(): $CancellablePromise<updates$0.Status> {
+    return $Call.ByID(766273409);
+}
+
+/**
+ * CheckForUpdates asks GitHub for a newer version now.
+ */
+export function CheckForUpdates(): $CancellablePromise<updates$0.Status> {
+    return $Call.ByID(3298862237);
 }
 
 /**
@@ -175,6 +192,14 @@ export function DeleteUnusedAssets(workspaceID: string, paths: string[] | null):
  */
 export function DeleteWorkspace(id: string): $CancellablePromise<store$0.DeletedWorkspace> {
     return $Call.ByID(4275124082, id);
+}
+
+/**
+ * DownloadUpdate starts downloading the newer version. Progress arrives as
+ * update status events.
+ */
+export function DownloadUpdate(): $CancellablePromise<updates$0.Status> {
+    return $Call.ByID(2541272295);
 }
 
 export function DuplicatePage(workspaceID: string, pageID: string): $CancellablePromise<$models.DuplicateResult> {
@@ -361,6 +386,13 @@ export function GetSettings(): $CancellablePromise<store$0.AppSettings> {
  */
 export function GetTrashRetention(): $CancellablePromise<number> {
     return $Call.ByID(1091190042);
+}
+
+/**
+ * GetUpdateStatus returns what the app knows about newer versions.
+ */
+export function GetUpdateStatus(): $CancellablePromise<updates$0.Status> {
+    return $Call.ByID(411945021);
 }
 
 /**
@@ -601,6 +633,14 @@ export function ResolveConflict(workspaceID: string, pageID: string, docJSON: st
 }
 
 /**
+ * RestartToUpdate saves open pages, quits and installs the downloaded
+ * version, which then opens by itself.
+ */
+export function RestartToUpdate(): $CancellablePromise<void> {
+    return $Call.ByID(3422542265);
+}
+
+/**
  * RestoreBackupPage copies a page and its sub-pages out of a backup into a
  * live workspace without changing any live page.
  */
@@ -745,6 +785,13 @@ export function SetApp(app: application$0.App | null): $CancellablePromise<void>
     return $Call.ByID(1110382117, app);
 }
 
+/**
+ * SetAutoUpdateCheck turns the twice-daily background check on or off.
+ */
+export function SetAutoUpdateCheck(on: boolean): $CancellablePromise<updates$0.Status> {
+    return $Call.ByID(2371041480, on);
+}
+
 export function SetPageAppearance(workspaceID: string, pageID: string, icon: string, cover: string): $CancellablePromise<store$0.PageMeta> {
     return $Call.ByID(2588795471, workspaceID, pageID, icon, cover);
 }
@@ -777,6 +824,13 @@ export function SetTaskChecked(workspaceID: string, pageID: string, blockID: str
  */
 export function SetTrashRetention(days: number): $CancellablePromise<number> {
     return $Call.ByID(1612446454, days);
+}
+
+/**
+ * SkipUpdate stops reminders about version until a newer one comes out.
+ */
+export function SkipUpdate(version: string): $CancellablePromise<updates$0.Status> {
+    return $Call.ByID(3768767484, version);
 }
 
 /**

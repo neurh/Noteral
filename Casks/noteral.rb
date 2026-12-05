@@ -10,6 +10,10 @@ cask "noteral" do
 
   depends_on macos: ">= :monterey"
 
+  # Noteral updates itself (Settings › About), so `brew upgrade` leaves it to
+  # the app unless run with --greedy.
+  auto_updates true
+
   app "Noteral.app"
 
   # Release builds are ad-hoc signed, not notarized, so Homebrew's quarantine

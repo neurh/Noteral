@@ -81,6 +81,9 @@ jobs:
           cp build/appicon.png dist/noteral/noteral.png
           cp build/linux/noteral.desktop LICENSE dist/noteral/
           tar -C dist -czf "dist/noteral-linux-${{ matrix.arch }}.tar.gz" noteral
+          # In-app updates replace only the program, so their archive holds
+          # just the one file (internal/updates/github.go: UpdateAsset).
+          tar -C bin -czf "dist/noteral-linux-${{ matrix.arch }}-update.tar.gz" noteral
           wails3 tool package -name noteral -format deb -config ./build/linux/nfpm/nfpm.yaml -out dist
           wails3 tool package -name noteral -format rpm -config ./build/linux/nfpm/nfpm.yaml -out dist
           cd dist
@@ -134,10 +137,16 @@ jobs:
           codesign --force --deep --sign - "$app"
           codesign --verify --verbose "$app"
           cd dist && ditto -c -k --keepParent Noteral.app noteral-macos-universal.zip
+          # In-app updates: the bundle as the archive's only entry, without
+          # AppleDouble files (internal/updates/github.go: UpdateAsset).
+          COPYFILE_DISABLE=1 tar -czf noteral-macos-universal-update.tar.gz Noteral.app
+          test "$(tar -tzf noteral-macos-universal-update.tar.gz | cut -d/ -f1 | sort -u)" = Noteral.app
       - uses: actions/upload-artifact@v5
         with:
           name: macos
-          path: dist/noteral-macos-universal.zip
+          path: |
+            dist/noteral-macos-universal.zip
+            dist/noteral-macos-universal-update.tar.gz
           if-no-files-found: error
 
   windows:
@@ -183,6 +192,9 @@ jobs:
           mv bin/*-installer.exe "dist/noteral-windows-${{ matrix.arch }}-setup.exe"
           cp bin/noteral.exe LICENSE dist/Noteral/
           (cd dist && 7z a -tzip "noteral-windows-${{ matrix.arch }}.zip" Noteral >/dev/null)
+          # In-app updates replace only the program: noteral.exe alone
+          # (internal/updates/github.go: UpdateAsset).
+          (cd bin && 7z a -tzip "../dist/noteral-windows-${{ matrix.arch }}-update.zip" noteral.exe >/dev/null)
           ls -la dist
       - uses: actions/upload-artifact@v5
         with:
@@ -203,17 +215,38 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
       - uses: actions/download-artifact@v5
         with: { path: artifacts, merge-multiple: true }
       - name: Checksums
         run: |
           set -eu
           cp scripts/install/install.sh scripts/install/install.ps1 artifacts/
-          cd artifacts && sha256sum noteral-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cd artifacts
+          # The app looks for exactly these names to update itself.
+          for f in noteral-linux-amd64-update.tar.gz noteral-linux-arm64-update.tar.gz \
+                   noteral-macos-universal-update.tar.gz \
+                   noteral-windows-amd64-update.zip noteral-windows-arm64-update.zip; do
+            test -s "$f" || { echo "::error::missing in-app update asset $f"; exit 1; }
+          done
+          sha256sum noteral-* > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Publish release
         run: |
           set -eu
-          cat > notes.md <<EOF
+          # "What's new" is the commit subjects since the previous tag. The
+          # app shows this section when it offers the update; it skips the
+          # Install section (internal/updates/github.go: releaseNotes).
+          prev="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+          range="${prev:-${GITHUB_REF_NAME}}..${GITHUB_REF_NAME}"
+          changes="$(git log --no-merges --pretty='format:- %s' "$range" \
+            | grep -viE '^- (chore\(release\)|release |bump version)' \
+            | sed -E 's/^- [a-z]+(\([^)]*\))?!?: /- /; s/^- (.)/- \u\1/' || true)"
+          {
+            if [ -n "$changes" ]; then
+              printf '## What'"'"'s new\n\n%s\n\n' "$changes"
+            fi
+          } > notes.md
+          cat >> notes.md <<EOF
           ## Install
 
           **macOS and Linux**
