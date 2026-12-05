@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { Selection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { clearBlockSelection, isBlockSelection, rangeForBlocks, selectBlockRange } from "../lib/blockSelection";
+import { SELECT_ROWS_EVENT, hasSelectableRows, rowsInBox } from "./database/rowSelection";
 
 /**
  * Marquee (rubber-band) block selection for the page editor.
@@ -10,6 +11,9 @@ import { clearBlockSelection, isBlockSelection, rangeForBlocks, selectBlockRange
  * blocks, the space below the last block — and a drag draws a box. Every block
  * whose own row the box touches is selected as a whole block; nothing the box
  * doesn't touch is. A press without a drag behaves like a click on that space.
+ * A box that covers a database block and nothing else selects the database's
+ * rows or cards it touches instead (see rowSelection.ts); boxes started inside
+ * a database are its own (useRowMarquee).
  */
 
 type Options = {
@@ -46,12 +50,19 @@ const TEXT_TYPES = new Set([
   "quote",
 ]);
 
+/** `lastKey` while the box selects a database's rows (never a real list of block ids). */
+const ROWS_KEY = "\u0000rows";
 const DRAG_THRESHOLD = 4;
 const EDGE = 48;
 const MAX_SPEED = 18;
 
-/** A block's own row (not its children) in scroll-content coordinates. */
-type BlockBox = { id: string; left: number; right: number; top: number; bottom: number };
+/** A block's own row (not its children) in scroll-content coordinates; `db` is a database block's view. */
+type BlockBox = { id: string; left: number; right: number; top: number; bottom: number; db?: HTMLElement };
+
+/** Tells a database which of its rows the box covers. */
+function selectRows(root: HTMLElement, ids: string[]) {
+  root.dispatchEvent(new CustomEvent(SELECT_ROWS_EVENT, { detail: ids }));
+}
 
 type Drag = {
   view: EditorView;
@@ -64,6 +75,8 @@ type Drag = {
   boxes: BlockBox[];
   overlay: HTMLDivElement | null;
   lastKey: string;
+  /** The database whose rows the box is selecting, if it covers one database only. */
+  rows: HTMLElement | null;
   frame: number;
   target: Element;
 };
@@ -101,7 +114,8 @@ export function useBlockMarquee({ scrollRef, getView, isEditable, onClickBelow }
           const line = content.querySelector<HTMLElement>(".bn-inline-content")?.getBoundingClientRect();
           if (line && line.height) ({ top, bottom } = line);
         }
-        boxes.push({ id: outer.dataset.id!, left: box.left + dx, right: box.right + dx, top: top + dy, bottom: bottom + dy });
+        const db = content.dataset.contentType === "database" ? content.querySelector<HTMLElement>(".db") ?? undefined : undefined;
+        boxes.push({ id: outer.dataset.id!, left: box.left + dx, right: box.right + dx, top: top + dy, bottom: bottom + dy, db });
       });
       return boxes;
     };
@@ -137,9 +151,20 @@ export function useBlockMarquee({ scrollRef, getView, isEditable, onClickBelow }
         height: `${Math.max(0, bottom - top)}px`,
       });
 
-      const touched = d.boxes
-        .filter((b) => b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top)
-        .map((b) => b.id);
+      const hit = d.boxes.filter((b) => b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top);
+      const touched = hit.map((b) => b.id);
+      // Only a database under the box: pick its rows, not the block.
+      const db = hit.length === 1 && hit[0].db?.isConnected && hasSelectableRows(hit[0].db) ? hit[0].db : null;
+      if (d.rows && d.rows !== db) selectRows(d.rows, []);
+      d.rows = db;
+      if (db) {
+        const dx = rect.left - scroller.scrollLeft;
+        const dy = rect.top - scroller.scrollTop;
+        selectRows(db, rowsInBox(db, { left: box.left + dx, right: box.right + dx, top: box.top + dy, bottom: box.bottom + dy }));
+        if (d.lastKey !== ROWS_KEY) selectBlockRange(d.view, null);
+        d.lastKey = ROWS_KEY;
+        return;
+      }
       const key = touched.join(",");
       if (key === d.lastKey) return;
       d.lastKey = key;
@@ -225,7 +250,10 @@ export function useBlockMarquee({ scrollRef, getView, isEditable, onClickBelow }
       d.overlay?.remove();
       scroller.style.scrollBehavior = "";
       document.body.classList.remove("is-block-marquee");
-      if (!commit) return;
+      if (!commit) {
+        if (d.rows) selectRows(d.rows, []);
+        return;
+      }
       if (!d.active) click(d);
       else if (isBlockSelection(d.view.state.selection)) d.view.focus();
     };
@@ -268,6 +296,7 @@ export function useBlockMarquee({ scrollRef, getView, isEditable, onClickBelow }
         overlay: null,
         // Never a real key, so the first paint always applies (and clears a stale selection).
         lastKey: "\u0000",
+        rows: null,
         frame: 0,
         target,
       };

@@ -62,6 +62,7 @@ import { renderTex } from "../MathBlock";
 import { Favicon } from "../../browser/WebTabIcon";
 import { PageIcon } from "../PageIcon";
 import { KindIcon } from "../KindIcon";
+import { dividerStyleOf } from "../DividerBlock";
 
 /** Presses on card controls must not start a canvas drag or selection box. */
 const stop = (event: ReactPointerEvent) => event.stopPropagation();
@@ -563,7 +564,7 @@ function BlockView({ block, ctx, number }: { block: JsonBlock; ctx: BlockContext
         </div>
       );
     case "divider":
-      return <hr className="cpc-block cpc-divider" />;
+      return <hr className={`cpc-block cpc-divider divider-rule${colors}`} data-line-style={dividerStyleOf(block.props?.lineStyle)} />;
     case "table":
       return (
         <div className="cpc-block">

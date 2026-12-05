@@ -46,6 +46,8 @@ import { PagePickerDialog } from "./PagePickerDialog";
 import { FindBar, type FindRequest } from "./FindBar";
 import { arrangeSlashItems, rankSlashItems } from "../lib/slashMenu";
 import { calloutBlockSpec } from "./CalloutBlock";
+import { dividerBlockSpec } from "./DividerBlock";
+import { editorStyleSpecs } from "../lib/editorStyleSpecs";
 import { tocBlockSpec } from "./TocBlock";
 import { editMathBlock, mathBlockSpec } from "./MathBlock";
 import { bookmarkBlockSpec } from "./BookmarkBlock";
@@ -60,6 +62,7 @@ import { codeBlockSpec } from "../lib/codeLanguages";
 import { createNoteralHighlighter } from "../lib/codeHighlighter";
 import { blockSelectionExtension, moveBlocksToPage, onMoveBlocksRequest } from "../lib/blockActions";
 import { tagAt, tagHighlightExtension } from "../lib/tagDecorations";
+import { dividerCaretExtension } from "../lib/dividerCaret";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
 import { MentionMenu, WikiLinkMenu } from "./MentionMenu";
@@ -86,6 +89,7 @@ const MAX_DROPPED_LINKS = 50;
 const schema = BlockNoteSchema.create({
   blockSpecs: {
     ...defaultBlockSpecs,
+    divider: dividerBlockSpec(),
     codeBlock: codeBlockSpec({ notify: (message, kind) => useAppStore.getState().notify(message, kind) }),
     callout: calloutBlockSpec(),
     toc: tocBlockSpec(),
@@ -98,6 +102,7 @@ const schema = BlockNoteSchema.create({
     pdf: pdfBlockSpec(),
   },
   inlineContentSpecs: { ...defaultInlineContentSpecs, pageLink: pageLinkSpec },
+  styleSpecs: editorStyleSpecs,
 });
 
 type EditorView = BlockNoteEditor["prosemirrorView"];
@@ -307,8 +312,10 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       schema,
       initialContent: initialContent as never,
       animations: false,
+      // A thin line painted by styles.css (.prosemirror-dropcursor-*), not BlockNote's pale 5px bar.
+      dropCursor: { width: 2, color: false },
       dictionary,
-      extensions: [blockSelectionExtension, tagHighlightExtension, syntaxHighlighting],
+      extensions: [blockSelectionExtension, tagHighlightExtension, syntaxHighlighting, dividerCaretExtension],
       // Links are opened by handleEditorLinkClick (browser tab, modifiers,
       // page links); returning false only stops BlockNote's own window.open.
       links: { onClick: () => false },

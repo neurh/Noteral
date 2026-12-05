@@ -1,0 +1,75 @@
+/* Images and Files properties: cell thumbnails, file chips and the upload editor. */
+
+/* The image viewer's own root: marked as a modal so popovers under it step aside, but drawn by the viewer alone. */
+.modal-backdrop.db-viewer-host { display: contents; }
+
+.db-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.db-thumbs.is-compact { flex-wrap: nowrap; overflow: hidden; }
+.db-thumb {
+  flex: 0 0 auto; display: block; width: 56px; height: 42px; padding: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius-sm, 4px); background: var(--bg-sunken); cursor: zoom-in;
+}
+.db-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.db-thumb:hover { border-color: var(--border-strong); }
+.db-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.db-thumbs.is-compact .db-thumb { width: 30px; height: 22px; border-radius: 3px; }
+.db-td .db-thumb { width: 30px; height: 22px; border-radius: 3px; }
+.db-td .db-thumbs { flex-wrap: nowrap; overflow: hidden; }
+.db-table.is-wrap .db-td .db-thumbs { flex-wrap: wrap; }
+.db-thumbs-more { flex: 0 0 auto; padding: 0 2px; color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+.db-file-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.db-td .db-file-chips, .db-file-chips.is-compact { flex-wrap: nowrap; overflow: hidden; }
+.db-table.is-wrap .db-td .db-file-chips { flex-wrap: wrap; }
+.db-file-chip {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 220px; height: 20px; padding: 0 6px 0 5px;
+  border-radius: 4px; background: var(--bg-hover); color: var(--text-soft); font-size: 12px; line-height: 20px; text-decoration: none;
+}
+.db-file-chip:hover { background: var(--bg-active); color: var(--text); }
+.db-file-chip > svg { flex: 0 0 auto; color: var(--text-muted); }
+.db-file-chip-thumb { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 2px; object-fit: cover; }
+.db-file-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Editor. */
+.db-files-editor { display: flex; flex-direction: column; min-width: 0; padding: 0 5px 6px; outline: none; border-radius: 8px; }
+.db-files-editor.is-over { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-softer); }
+.db-files-list { display: flex; flex-direction: column; gap: 1px; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.db-file-row {
+  display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 3px 2px 3px 4px;
+  border-radius: 5px; color: var(--text); font-size: 13px;
+}
+.db-file-row:hover { background: var(--bg-hover); }
+.db-file-row.is-movable { cursor: grab; }
+.db-file-row.is-movable .icon-button, .db-file-row.is-movable .db-file-row-thumb { cursor: pointer; }
+.db-file-row.is-dragging { background: var(--bg-raised); box-shadow: var(--shadow-sm); z-index: 1; position: relative; }
+.db-file-row-thumb {
+  flex: 0 0 auto; width: 44px; height: 32px; padding: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg-sunken);
+}
+.db-file-row-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.db-file-row-icon {
+  flex: 0 0 auto; display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: 4px; background: var(--bg-sunken); color: var(--text-muted);
+}
+.db-file-row-text { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.db-file-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-file-row-size { color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.db-file-row .icon-button { flex: 0 0 auto; opacity: 0.55; color: var(--text-muted); }
+.db-file-row:hover .icon-button, .db-file-row .icon-button:focus-visible { opacity: 1; }
+
+.db-files-add { padding-top: 5px; }
+.db-files-list + .db-files-add { margin-top: 3px; border-top: 1px solid var(--border); }
+.db-files-drop {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-height: 34px; padding: 6px 9px;
+  border: 1px dashed var(--border-strong); border-radius: 6px; background: transparent;
+  color: var(--text-soft); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.db-files-drop:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); border-color: var(--text-faint); }
+.db-files-drop:disabled { cursor: progress; color: var(--text-muted); }
+.db-files-drop > svg { flex: 0 0 auto; color: var(--text-muted); }
+.db-files-drop-hint { margin-left: auto; color: var(--text-faint); font-size: 11.5px; }
+.db-files-editor.is-over .db-files-drop { border-color: var(--accent); color: var(--text); }
+
+/* Row page properties and cards have room for bigger images. */
+.db-rowprop-value .db-thumb { width: 72px; height: 54px; }
+.db-card-prop .db-thumbs { flex-wrap: wrap; }

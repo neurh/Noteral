@@ -1455,6 +1455,45 @@ export function toggleTask(text: string, index: number): string | null {
   return null;
 }
 
+/** A card that is only a to-do list: an optional title line, then task lines. */
+export interface Checklist {
+  title: string;
+  items: { checked: boolean; text: string; indent: number }[];
+}
+
+const CHECKLIST_ITEM = /^( *)[-*+]\s+\[([ xX])\](?:\s(.*))?$/;
+
+/**
+ * Reads a card's Markdown as a checklist, or null when it holds anything else
+ * (prose, other lists, code). The title may be plain, **bold** or a heading.
+ */
+export function parseChecklist(text: string): Checklist | null {
+  const lines = text.replace(/\s+$/, "").split("\n");
+  let title = "";
+  let start = 0;
+  if (lines.length && !CHECKLIST_ITEM.test(lines[0])) {
+    const first = lines[0].trim();
+    const bold = /^\*\*(.*)\*\*$/.exec(first) ?? /^#{1,4}\s+(.*)$/.exec(first);
+    title = (bold ? bold[1] : first).trim();
+    if (!title || /[*_`[\]<>|]/.test(title)) return null;
+    start = 1;
+  }
+  const items: Checklist["items"] = [];
+  for (let i = start; i < lines.length; i++) {
+    const match = CHECKLIST_ITEM.exec(lines[i]);
+    if (!match) return null;
+    items.push({ checked: match[2] !== " ", text: match[3] ?? "", indent: Math.min(3, Math.floor(match[1].length / 2)) });
+  }
+  return items.length ? { title, items } : null;
+}
+
+/** Writes a checklist back as Markdown, the form parseChecklist reads. */
+export function formatChecklist(list: Checklist): string {
+  const head = list.title.trim() ? [`**${list.title.trim()}**`] : [];
+  const rows = list.items.map((item) => `${"  ".repeat(item.indent)}- [${item.checked ? "x" : " "}] ${item.text}`);
+  return [...head, ...rows].join("\n");
+}
+
 /** Done and total tasks in Markdown text. */
 export function taskProgress(text: string): { done: number; total: number } {
   let done = 0;

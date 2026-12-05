@@ -1,5 +1,5 @@
-import { Ellipsis, ExternalLink, FileText, ImageOff, Link2, Lock, Play, Square } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Check, Code2, Ellipsis, ExternalLink, FileText, ImageOff, Link2, Lock, Play, Square } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Favicon } from "../../browser/WebTabIcon";
 import { openMarkdownLink } from "../../lib/links";
 import { playerFrameUrl, playerHostBase } from "../../lib/playerHost";
@@ -11,7 +11,7 @@ import { KindIcon } from "../KindIcon";
 import { PageIcon } from "../PageIcon";
 import { DatabaseCard, FolderCard, PageBlocks } from "./CanvasPageContent";
 import { CustomCardBody } from "./CustomCardBody";
-import { canvasToMarkdown, embedOf, taskProgress, hostOf, parseCanvas, strokePath, toneClass, toneVars, type CanvasNode, type Side } from "./canvasModel";
+import { canvasToMarkdown, embedOf, formatChecklist, parseChecklist, taskProgress, hostOf, parseCanvas, strokePath, toneClass, toneVars, type CanvasNode, type Checklist, type Side } from "./canvasModel";
 
 function titleOf(pageId: string): string {
   return useAppStore.getState().pages.find((page) => page.id === pageId)?.title ?? "";
@@ -147,7 +147,7 @@ function ShapeOutline({ node }: { node: CanvasNode }) {
 
 function TextBody({ node, editing, onTextChange, onEndEdit }: Pick<NodeViewProps, "node" | "editing" | "onTextChange" | "onEndEdit">) {
   const text = node.text ?? "";
-  if (editing) return <CardEditor node={node} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
+  if (editing) return <TextEditor node={node} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
   if (!text.trim()) {
     return (
       <div className="canvas-card-body canvas-scroll">
@@ -169,6 +169,243 @@ function TextBody({ node, editing, onTextChange, onEndEdit }: Pick<NodeViewProps
           </span>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** A to-do card is edited as a list of checkboxes; any other card as Markdown. */
+function TextEditor({ node, onTextChange, onEndEdit }: Pick<NodeViewProps, "node" | "onTextChange" | "onEndEdit">) {
+  // Decided once per edit, so the editor does not swap under the caret.
+  const [list] = useState(() => (node.type === "shape" ? null : parseChecklist(node.text ?? "")));
+  const [markdown, setMarkdown] = useState(false);
+  if (list && !markdown) return <ChecklistEditor node={node} initial={list} onTextChange={onTextChange} onEndEdit={onEndEdit} onMarkdown={() => setMarkdown(true)} />;
+  return <CardEditor node={node} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
+}
+
+/**
+ * Edits a to-do card as real checkboxes and lines of text, so a new list never
+ * shows its "- [ ]" Markdown. Each change is written back as Markdown.
+ */
+function ChecklistEditor({
+  node,
+  initial,
+  onTextChange,
+  onEndEdit,
+  onMarkdown,
+}: Pick<NodeViewProps, "node" | "onTextChange" | "onEndEdit"> & { initial: Checklist; onMarkdown: () => void }) {
+  const [list, setList] = useState(initial);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef(list);
+  listRef.current = list;
+  // Where the caret goes after the next render: a row (-1 is the title) and offset.
+  const focusNext = useRef<{ row: number; caret: number } | null>({ row: initial.items.length - 1, caret: Number.MAX_SAFE_INTEGER });
+  const done = useRef(false);
+  const innerRef = useRef<HTMLDivElement>(null);
+
+  // Grow the card when the list outgrows it. The editor sits in world units,
+  // so its layout height is in world units too.
+  useLayoutEffect(() => {
+    const inner = innerRef.current;
+    if (!inner || list === initial) return;
+    const needed = Math.ceil(inner.offsetHeight + 26);
+    if (needed > node.height + 1) onTextChange(node.id, formatChecklist(list), needed);
+    // Only a changed list can need more room.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list]);
+
+  useLayoutEffect(() => {
+    const want = focusNext.current;
+    if (!want) return;
+    focusNext.current = null;
+    const input = rootRef.current?.querySelector<HTMLInputElement>(`[data-row="${want.row}"]`);
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    const caret = Math.min(want.caret, input.value.length);
+    input.setSelectionRange(caret, caret);
+  });
+
+  function commit(next: Checklist, focus?: { row: number; caret: number }) {
+    if (focus) focusNext.current = focus;
+    setList(next);
+    listRef.current = next;
+    onTextChange(node.id, formatChecklist(next), null);
+  }
+
+  function finish() {
+    if (done.current) return;
+    done.current = true;
+    const current = listRef.current;
+    const kept = { ...current, items: current.items.filter((item) => item.text.trim()) };
+    // A list left without a single item is gone, unless its title was written.
+    const titled = kept.title.trim() && kept.title !== initial.title;
+    const text = kept.items.length ? formatChecklist(kept) : titled ? `**${kept.title.trim()}**` : "";
+    if (text !== formatChecklist(current)) onTextChange(node.id, text, null);
+    onEndEdit(node.id, false);
+  }
+
+  function setItem(index: number, patch: Partial<Checklist["items"][number]>, focus?: { row: number; caret: number }) {
+    commit({ ...list, items: list.items.map((item, i) => (i === index ? { ...item, ...patch } : item)) }, focus);
+  }
+
+  function onItemKey(event: ReactKeyboardEvent<HTMLInputElement>, index: number) {
+    const input = event.currentTarget;
+    const { selectionStart, selectionEnd, value } = input;
+    const caret = selectionStart ?? 0;
+    const collapsed = selectionStart === selectionEnd;
+    const item = list.items[index];
+    const items = list.items;
+    if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key === "Enter")) {
+      event.preventDefault();
+      event.stopPropagation();
+      finish();
+    } else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      if (!value.trim()) {
+        // An empty item outdents, then ends the list.
+        if (item.indent > 0) setItem(index, { indent: item.indent - 1 }, { row: index, caret: 0 });
+        else finish();
+        return;
+      }
+      const rest = value.slice(selectionEnd ?? caret);
+      const next = [...items.slice(0, index), { ...item, text: value.slice(0, caret) }, { checked: false, text: rest, indent: item.indent }, ...items.slice(index + 1)];
+      commit({ ...list, items: next }, { row: index + 1, caret: 0 });
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      const max = index === 0 ? 0 : Math.min(3, items[index - 1].indent + 1);
+      const indent = event.shiftKey ? Math.max(0, item.indent - 1) : Math.min(max, item.indent + 1);
+      if (indent !== item.indent) setItem(index, { indent }, { row: index, caret });
+    } else if (event.key === "Backspace" && collapsed && caret === 0) {
+      if (item.indent > 0) {
+        event.preventDefault();
+        setItem(index, { indent: item.indent - 1 }, { row: index, caret: 0 });
+      } else if (index > 0) {
+        event.preventDefault();
+        const prev = items[index - 1];
+        const merged = [...items.slice(0, index - 1), { ...prev, text: prev.text + value }, ...items.slice(index + 1)];
+        commit({ ...list, items: merged }, { row: index - 1, caret: prev.text.length });
+      } else if (!value && items.length > 1) {
+        event.preventDefault();
+        commit({ ...list, items: items.slice(1) }, { row: 0, caret: 0 });
+      }
+    } else if (event.key === "Delete" && collapsed && caret === value.length && index < items.length - 1) {
+      event.preventDefault();
+      const next = items[index + 1];
+      const merged = [...items.slice(0, index), { ...item, text: value + next.text }, ...items.slice(index + 2)];
+      commit({ ...list, items: merged }, { row: index, caret });
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      const row = index + (event.key === "ArrowUp" ? -1 : 1);
+      if (row < -1 || row >= items.length) return;
+      event.preventDefault();
+      focusRow(row, caret);
+    }
+  }
+
+  function focusRow(row: number, caret: number) {
+    const input = rootRef.current?.querySelector<HTMLInputElement>(`[data-row="${row}"]`);
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    const at = Math.min(caret, input.value.length);
+    input.setSelectionRange(at, at);
+  }
+
+  function onPaste(event: ReactClipboardEvent<HTMLInputElement>, index: number) {
+    const pasted = event.clipboardData.getData("text/plain");
+    if (!pasted.includes("\n")) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    const before = input.value.slice(0, input.selectionStart ?? 0);
+    const after = input.value.slice(input.selectionEnd ?? input.value.length);
+    // Each pasted line becomes an item; list markers and boxes are dropped.
+    const lines = pasted.replace(/\r/g, "").split("\n").map((line) => {
+      const box = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s*)?(.*)$/.exec(line);
+      return box ? { checked: !!box[1] && box[1] !== " ", text: box[2] } : { checked: false, text: line.trim() };
+    }).filter((line, i, all) => line.text || (i > 0 && i < all.length - 1));
+    if (!lines.length) return;
+    const item = list.items[index];
+    const added = lines.map((line, i) => ({
+      checked: i === 0 ? item.checked : line.checked,
+      text: (i === 0 ? before : "") + line.text + (i === lines.length - 1 ? after : ""),
+      indent: item.indent,
+    }));
+    const last = index + added.length - 1;
+    commit({ ...list, items: [...list.items.slice(0, index), ...added, ...list.items.slice(index + 1)] }, { row: last, caret: added[added.length - 1].text.length - after.length });
+  }
+
+  const progress = list.items.length > 1 ? list.items.filter((item) => item.checked).length : null;
+  return (
+    <div
+      ref={rootRef}
+      className="canvas-card-body canvas-scroll canvas-md has-live-tasks canvas-checklist"
+      onBlur={(event) => {
+        if (!rootRef.current?.contains(event.relatedTarget as Node | null)) finish();
+      }}
+      onMouseDown={(event) => {
+        // Clicks between the rows keep the caret where it is.
+        const target = event.target as HTMLElement;
+        if (!target.closest("input, button")) event.preventDefault();
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onWheel={(event) => event.stopPropagation()}
+    >
+      <div ref={innerRef} className="canvas-checklist-inner">
+        <input
+          data-row={-1}
+          className="canvas-checklist-title"
+          value={list.title}
+          placeholder="Untitled list"
+          aria-label="List title"
+          spellCheck
+          onChange={(event) => commit({ ...list, title: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key === "Enter")) {
+              event.preventDefault();
+              event.stopPropagation();
+              finish();
+            } else if ((event.key === "Enter" && !event.nativeEvent.isComposing) || event.key === "ArrowDown") {
+              event.preventDefault();
+              focusRow(0, event.key === "Enter" ? 0 : event.currentTarget.selectionStart ?? 0);
+            }
+          }}
+        />
+        <ul className="canvas-checklist-items" role="list">
+          {list.items.map((item, index) => (
+            <li key={index} className={`canvas-checklist-item${item.checked ? " done" : ""}`} style={{ "--indent": item.indent } as CSSProperties}>
+              <button
+                type="button"
+                className="md-check"
+                role="checkbox"
+                aria-checked={item.checked}
+                aria-label={item.checked ? "Mark as not done" : "Mark as done"}
+                tabIndex={-1}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setItem(index, { checked: !item.checked })}
+              >
+                {item.checked ? <Check size={10} strokeWidth={3} /> : null}
+              </button>
+              <input
+                data-row={index}
+                value={item.text}
+                placeholder={index === list.items.length - 1 ? "To-do" : ""}
+                aria-label={`To-do ${index + 1}`}
+                spellCheck
+                onChange={(event) => setItem(index, { text: event.target.value })}
+                onKeyDown={(event) => onItemKey(event, index)}
+                onPaste={(event) => onPaste(event, index)}
+              />
+            </li>
+          ))}
+        </ul>
+        <div className="canvas-checklist-foot">
+          {progress !== null ? (
+            <span className="canvas-task-count">
+              {progress}/{list.items.length}
+            </span>
+          ) : null}
+          <button type="button" className="canvas-checklist-raw" tabIndex={-1} title="Edit as Markdown" aria-label="Edit as Markdown" onMouseDown={(event) => event.preventDefault()} onClick={() => { done.current = true; onMarkdown(); }}>
+            <Code2 size={13} />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

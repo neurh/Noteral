@@ -100,6 +100,37 @@ func (s *AppService) CreateWorkspace(name string) (store.WorkspaceSnapshot, erro
 	return s.store.Snapshot(w.ID)
 }
 
+// CreateWorkspaceIn creates a workspace in a new folder inside parent (named
+// after the workspace), or in the app data folder when parent is empty.
+func (s *AppService) CreateWorkspaceIn(name, parent string) (store.WorkspaceSnapshot, error) {
+	w, err := s.store.CreateWorkspaceIn(name, parent)
+	if err != nil {
+		return store.WorkspaceSnapshot{}, err
+	}
+	return s.store.Snapshot(w.ID)
+}
+
+// WorkspaceFolder previews the folder CreateWorkspaceIn would use: the new
+// folder inside parent, or the app's workspaces folder when parent is empty.
+func (s *AppService) WorkspaceFolder(parent, name string) (string, error) {
+	return s.store.WorkspaceFolder(parent, name)
+}
+
+// ChooseWorkspaceFolder asks where a new workspace should be kept. A
+// cancelled dialog returns "" with no error.
+func (s *AppService) ChooseWorkspaceFolder() (string, error) {
+	if s.app == nil {
+		return "", fmt.Errorf("dialogs are unavailable")
+	}
+	return s.app.Dialog.OpenFile().
+		SetTitle("Choose where to keep the workspace").
+		SetButtonText("Choose folder").
+		CanChooseFiles(false).
+		CanChooseDirectories(true).
+		CanCreateDirectories(true).
+		PromptForSingleSelection()
+}
+
 func (s *AppService) RenameWorkspace(id, name string) (store.Workspace, error) {
 	return s.store.RenameWorkspace(id, name)
 }

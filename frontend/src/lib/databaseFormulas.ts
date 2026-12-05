@@ -12,6 +12,7 @@ import {
   dateStart,
   optionById,
   propertyById,
+  fileValues,
   relationTitles,
   type DatabaseRow,
   type DatabaseSchema,
@@ -77,6 +78,9 @@ export function formulaInput(row: DatabaseRow, property: Property): FormulaValue
       return typeof value === "string" ? toDate(value) : null;
     case "relation":
       return relationTitles(value);
+    case "images":
+    case "files":
+      return fileValues(value).map((file) => file.name);
     case "rollup": {
       // "Show original / unique" reads as the list of values; the rest as their result type.
       const items = rollupItems(row, property.id);

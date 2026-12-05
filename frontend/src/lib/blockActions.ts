@@ -112,6 +112,16 @@ export function setBlocksColor(editor: AnyEditor, ids: readonly string[], kind: 
   reselect(editor, ids);
 }
 
+/** Gives the dividers among `ids` a line style (see DIVIDER_STYLES in components/DividerBlock.ts). */
+export function setDividerStyle(editor: AnyEditor, ids: readonly string[], lineStyle: string): void {
+  const blocks = existingBlocks(editor, ids).filter((block) => block.type === "divider");
+  if (!blocks.length) return;
+  editor.transact(() => {
+    for (const block of blocks) editor.updateBlock(block, { props: { lineStyle } } as never);
+  });
+  reselect(editor, ids);
+}
+
 const TITLE_LIMIT = 80;
 
 /** The plain text of a block's own inline content (links, chips and all). */

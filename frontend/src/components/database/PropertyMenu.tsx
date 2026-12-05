@@ -1,4 +1,7 @@
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -25,15 +28,19 @@ import { PageIcon } from "../PageIcon";
 import { OptionField } from "../PluginOptions";
 import { customConfig } from "./CustomCell";
 import {
+  CELL_ALIGNS,
   NUMBER_FORMATS,
   PROPERTY_TYPES,
   STATUS_GROUPS,
   TITLE_ID,
+  cellAlign,
+  defaultAlign,
   defaultFilter,
   hasOptions,
   nextOptionColor,
   typeName,
   uid,
+  type CellAlign,
   type DatabaseView,
   type Property,
   type PropertyType,
@@ -310,7 +317,7 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
   // Until it's typed in, the name field follows the live name (a relation renames itself after its database).
   const [typed, setName] = useState<string | null>(null);
   const name = typed ?? liveName;
-  const [sub, setSub] = useState<{ kind: "type" | "format" | "display" | "options"; anchor: HTMLElement } | null>(null);
+  const [sub, setSub] = useState<{ kind: "type" | "format" | "display" | "options" | "align"; anchor: HTMLElement } | null>(null);
   // A new, empty formula opens straight into the editor.
   const [editFormula, setEditFormula] = useState(() => property.type === "formula" && !property.formula?.trim());
   const isTitle = property.id === TITLE_ID;
@@ -483,6 +490,19 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
                 <WrapText size={14} /> Wrap content {view.wrap ? <Check size={14} className="db-menu-check" /> : null}
               </button>
             ) : null}
+            {view.type === "table" && property.type !== "button" ? (
+              <button
+                type="button"
+                className={`db-menu-item ${sub?.kind === "align" ? "is-open" : ""}`}
+                aria-haspopup="menu"
+                aria-expanded={sub?.kind === "align"}
+                onClick={(event) => setSub({ kind: "align", anchor: event.currentTarget })}
+              >
+                <AlignIcon align={cellAlign(view, property)} /> Align
+                <span className="db-menu-value">{CELL_ALIGNS.find((a) => a.id === cellAlign(view, property))?.name}</span>
+                <ChevronRight size={14} className="db-menu-trail" />
+              </button>
+            ) : null}
           </>
         ) : null}
         {onInsert && !db.locked ? (
@@ -567,6 +587,34 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
           values={db.rows.map((row) => row.values[property.id])}
         />
       ) : null}
+      {sub?.kind === "align" && view ? (
+        <Popover anchor={sub.anchor} onClose={() => setSub(null)} placement="right-start" width={180} label="Align">
+          <div className="db-menu" role="menu">
+            {CELL_ALIGNS.map((align) => (
+              <button
+                key={align.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={cellAlign(view, property) === align.id}
+                className="db-menu-item"
+                onClick={() => {
+                  setSub(null);
+                  updateView(db, view.id, (target) => {
+                    const next = { ...target.align };
+                    // The type's default isn't stored, so a later default change still applies.
+                    if (align.id === defaultAlign(property)) delete next[property.id];
+                    else next[property.id] = align.id;
+                    target.align = Object.keys(next).length ? next : undefined;
+                  });
+                }}
+              >
+                <AlignIcon align={align.id} /> {align.name}
+                {cellAlign(view, property) === align.id ? <Check size={14} className="db-menu-check" /> : null}
+              </button>
+            ))}
+          </div>
+        </Popover>
+      ) : null}
       {sub?.kind === "format" ? (
         <Popover anchor={sub.anchor} onClose={() => setSub(null)} placement="right-start" width={210} label="Number format">
           <div className="db-menu">
@@ -592,4 +640,9 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
       ) : null}
     </Popover>
   );
+}
+
+function AlignIcon({ align }: { align: CellAlign }) {
+  const Icon = align === "center" ? AlignCenter : align === "right" ? AlignRight : AlignLeft;
+  return <Icon size={14} />;
 }

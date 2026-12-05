@@ -73,6 +73,12 @@ export const api = {
   bootstrap: () => AppService.Bootstrap(),
   listWorkspaces: () => AppService.ListWorkspaces(),
   createWorkspace: (name: string) => AppService.CreateWorkspace(name),
+  /** Creates the workspace in a new folder inside parent ("" = the app data folder). */
+  createWorkspaceIn: (name: string, parent: string) => AppService.CreateWorkspaceIn(name, parent),
+  /** The folder createWorkspaceIn would use, for showing before creating. */
+  workspaceFolder: (parent: string, name: string) => AppService.WorkspaceFolder(parent, name),
+  /** Folder picker for where a new workspace is kept; "" when cancelled. */
+  chooseWorkspaceFolder: () => AppService.ChooseWorkspaceFolder(),
   renameWorkspace: (id: string, name: string) => AppService.RenameWorkspace(id, name),
   deleteWorkspace: (id: string) => AppService.DeleteWorkspace(id),
   listDeletedWorkspaces: () => AppService.ListDeletedWorkspaces(),

@@ -21,7 +21,7 @@ import {
   Waypoints,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BOARD_GROUP_TYPES,
   OPEN_MODES,
@@ -48,6 +48,7 @@ import { FilterRuleEditor, PropertyPicker, SortList, filterSummary, starterGroup
 import { PropertyIcon, ViewGlyph, ViewIcon } from "./parts";
 import { SourcePicker } from "./SourcePicker";
 import { Popover } from "./Popover";
+import { consumeDragClick, startReorder } from "./dragReorder";
 import { findView, movePropertyInView, setPropertyHidden, updateView } from "./ops";
 import type { DatabaseApi } from "./useDatabase";
 
@@ -277,6 +278,12 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
                 options={ROW_LIMITS.map((limit) => ({ id: String(limit), name: limit ? `${limit} rows` : "Default" }))}
                 onChange={(value) => set((target) => { target.limit = Number(value) || undefined; })}
               />
+            </Row>
+          ) : null}
+          {source ? (
+            // Inline databases only: a full-page database shows its name as the page title.
+            <Row label="Show title">
+              <Switch on={view.showTitle !== false} label="Show title" onToggle={() => set((target) => { target.showTitle = target.showTitle === false ? undefined : false; })} />
             </Row>
           ) : null}
           <Row label="Show filter bar">
@@ -517,8 +524,7 @@ export function OpenModeGlyph({ mode }: { mode: OpenMode }) {
 
 function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseView; onBack: () => void }) {
   const { schema } = db;
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const ids = orderedPropertyIds(schema, view);
   const needle = query.trim().toLowerCase();
@@ -528,6 +534,15 @@ function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseV
     .filter((p) => !needle || p.name.toLowerCase().includes(needle));
   const hidden = new Set(view.hidden);
   const anyShown = schema.properties.some((p) => !hidden.has(p.id));
+  // A filtered list hides the neighbours a drop is placed between, so moving waits for an empty search.
+  const canMove = !needle && !db.locked && properties.length > 1;
+  const onDrop = (source: string, targetId: string, after: boolean) => {
+    if (source === targetId) return;
+    const index = ids.indexOf(targetId);
+    const before = after ? ids[index + 1] ?? "" : targetId;
+    if (before === source) return;
+    movePropertyInView(db, view.id, source, before);
+  };
   return (
     <>
       <PageHead title="Properties" onBack={onBack} />
@@ -549,44 +564,36 @@ function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseV
           {anyShown ? "Hide all" : "Show all"}
         </button>
       </div>
-      <div className="db-settings-props">
+      <div className={`db-settings-props ${canMove ? "db-reorder-list" : ""}`} ref={list}>
         {properties.map((property) => {
           const isTitle = property.id === TITLE_ID;
           const isHidden = hidden.has(property.id);
           return (
             <div
               key={property.id}
-              className={`db-settings-prop ${dragId === property.id ? "is-dragging" : ""} ${overId === property.id && dragId !== property.id ? "is-over" : ""}`}
-              draggable={!isTitle && !needle && !db.locked}
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = "move";
-                setDragId(property.id);
-              }}
-              onDragOver={(event) => {
-                if (!dragId || isTitle) return;
-                event.preventDefault();
-                setOverId(property.id);
-              }}
-              onDrop={(event) => {
-                event.preventDefault();
-                if (dragId && dragId !== property.id) movePropertyInView(db, view.id, dragId, property.id);
-                setDragId(null);
-                setOverId(null);
-              }}
-              onDragEnd={() => {
-                setDragId(null);
-                setOverId(null);
-              }}
+              className={`db-settings-prop ${canMove ? "is-movable" : ""}`}
+              data-reorder-id={canMove ? property.id : undefined}
+              onPointerDown={
+                canMove
+                  ? (event) => {
+                      if ((event.target as HTMLElement).closest("button")) return;
+                      if (list.current) startReorder(event, { axis: "y", container: list.current, id: property.id, onDrop, autoScroll: true });
+                    }
+                  : undefined
+              }
             >
-              <span className="db-grip" aria-hidden>{isTitle || needle || db.locked ? null : <GripVertical size={13} />}</span>
+              <span className="db-grip" aria-hidden>{canMove ? <GripVertical size={13} /> : null}</span>
               <PropertyIcon property={property} />
-              <span className={`db-settings-prop-name ${isHidden ? "is-muted" : ""}`}>{property.name}</span>
+              <span className={`db-settings-prop-name ${isHidden ? "is-muted" : ""}`}>{property.name || (isTitle ? "Name" : "Untitled")}</span>
               {isTitle ? null : (
                 <button
                   type="button"
                   className="icon-button tiny"
                   aria-label={isHidden ? `Show ${property.name}` : `Hide ${property.name}`}
-                  onClick={() => setPropertyHidden(db, view.id, property.id, !isHidden)}
+                  onClick={() => {
+                    if (consumeDragClick()) return;
+                    setPropertyHidden(db, view.id, property.id, !isHidden);
+                  }}
                 >
                   {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>

@@ -236,9 +236,6 @@ export interface HomeTabSettings {
 }
 
 /**
- * LinkEdge is one page-to-page link in the workspace link graph.
- */
-/**
  * LibraryIndex is everything the Library collects from the pages' text.
  */
 export interface LibraryIndex {
@@ -294,6 +291,9 @@ export interface LibraryItem {
     "color"?: string;
 }
 
+/**
+ * LinkEdge is one page-to-page link in the workspace link graph.
+ */
 export interface LinkEdge {
     "source": string;
     "target": string;
@@ -633,6 +633,12 @@ export interface Workspace {
     "updatedAt": string;
     "lastOpenedAt": string;
     "pageCount": number;
+
+    /**
+     * Path is the folder the workspace lives in when it was created outside
+     * the app data folder; empty for the default location.
+     */
+    "path": string;
 }
 
 /**

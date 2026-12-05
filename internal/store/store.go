@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -173,7 +174,31 @@ func (s *Store) migrateApp() error {
 			return fmt.Errorf("upgrade application schema: %w", err)
 		}
 	}
-	return nil
+	// path is the folder of a workspace kept outside the app data folder ("" =
+	// the default location). Adding a column leaves the schema readable by
+	// older builds, so it does not bump the version.
+	var hasPath int
+	if err := s.appDB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('workspaces') WHERE name='path'`).Scan(&hasPath); err != nil {
+		return fmt.Errorf("read workspace registry: %w", err)
+	}
+	if hasPath == 0 {
+		if _, err := s.appDB.Exec(`ALTER TABLE workspaces ADD COLUMN path TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("upgrade workspace registry: %w", err)
+		}
+	}
+	rows, err := s.appDB.Query(`SELECT id, path FROM workspaces WHERE path != ''`)
+	if err != nil {
+		return fmt.Errorf("read workspace folders: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, dir string
+		if err := rows.Scan(&id, &dir); err != nil {
+			return err
+		}
+		s.info.SetWorkspaceRoot(id, dir)
+	}
+	return rows.Err()
 }
 
 func (s *Store) ensureDefaultWorkspace() error {
@@ -187,7 +212,7 @@ func (s *Store) ensureDefaultWorkspace() error {
 		return nil
 	}
 	now := nowString()
-	id := "ws_default"
+	id := defaultWorkspaceID
 	_, err := s.appDB.Exec(`INSERT INTO workspaces(id,name,created_at,updated_at,last_opened_at,position) VALUES(?,?,?,?,?,0)`, id, "Default Workspace", now, now, now)
 	if err != nil {
 		return fmt.Errorf("create default workspace: %w", err)
@@ -252,7 +277,7 @@ func (s *Store) Close() error {
 func (s *Store) ListWorkspaces() ([]Workspace, error) {
 	s.appMu.Lock()
 	defer s.appMu.Unlock()
-	rows, err := s.appDB.Query(`SELECT id,name,created_at,updated_at,last_opened_at FROM workspaces ORDER BY position, created_at`)
+	rows, err := s.appDB.Query(`SELECT id,name,created_at,updated_at,last_opened_at,path FROM workspaces ORDER BY position, created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +285,7 @@ func (s *Store) ListWorkspaces() ([]Workspace, error) {
 	var out []Workspace
 	for rows.Next() {
 		var w Workspace
-		if err := rows.Scan(&w.ID, &w.Name, &w.CreatedAt, &w.UpdatedAt, &w.LastOpenedAt); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.CreatedAt, &w.UpdatedAt, &w.LastOpenedAt, &w.Path); err != nil {
 			return nil, err
 		}
 		if ws, err := s.workspace(w.ID); err == nil {
@@ -274,35 +299,107 @@ func (s *Store) ListWorkspaces() ([]Workspace, error) {
 	return out, rows.Err()
 }
 
-// CreateWorkspace creates a new portable workspace directory and database.
+// CreateWorkspace creates a new workspace in the app data folder.
 func (s *Store) CreateWorkspace(name string) (Workspace, error) {
+	return s.CreateWorkspaceIn(name, "")
+}
+
+// WorkspaceFolder is the folder a new workspace called name gets inside
+// parent: parent/<name>, or "<name> (2)"… when that is taken, so a chosen
+// folder's existing files are never mixed with the workspace. An empty parent
+// means the default location and returns the app's workspaces folder.
+func (s *Store) WorkspaceFolder(parent, name string) (string, error) {
+	parent = strings.TrimSpace(parent)
+	if parent == "" {
+		return s.info.WorkspacesDir, nil
+	}
+	if !filepath.IsAbs(parent) {
+		return "", errors.New("choose a folder for the workspace")
+	}
+	parent = filepath.Clean(parent)
+	if st, err := os.Stat(parent); err != nil || !st.IsDir() {
+		return "", errors.New("that folder is not available")
+	}
+	real := resolveLinks(parent)
+	if within(real, resolveLinks(s.info.Root)) {
+		return "", errors.New("that folder is inside Noteral's app data folder — use the default location instead")
+	}
+	s.appMu.Lock()
+	rows, err := s.appDB.Query(`SELECT name, path FROM workspaces WHERE path != ''`)
+	type placed struct{ name, path string }
+	var taken []placed
+	if err == nil {
+		for rows.Next() {
+			var p placed
+			if rows.Scan(&p.name, &p.path) == nil {
+				taken = append(taken, p)
+			}
+		}
+		_ = rows.Close()
+	}
+	s.appMu.Unlock()
+	for _, p := range taken {
+		if within(real, resolveLinks(p.path)) {
+			return "", fmt.Errorf("that folder is inside the workspace “%s” — choose another folder", p.name)
+		}
+	}
+	return uniqueDir(filepath.Join(parent, safeFileName(cleanWorkspaceName(name), "Workspace"))), nil
+}
+
+// CreateWorkspaceIn creates a workspace, starting with the welcome library, in
+// a new folder inside parent (see WorkspaceFolder), or in the app data folder
+// when parent is empty.
+func (s *Store) CreateWorkspaceIn(name, parent string) (Workspace, error) {
 	name = cleanWorkspaceName(name)
 	id := "ws_" + randomHex(8)
 	now := nowString()
-	if err := os.MkdirAll(s.info.WorkspaceRoot(id), 0o755); err != nil {
+	root, custom := s.info.DefaultWorkspaceRoot(id), ""
+	if strings.TrimSpace(parent) != "" {
+		dir, err := s.WorkspaceFolder(parent, name)
+		if err != nil {
+			return Workspace{}, err
+		}
+		root, custom = dir, dir
+		// Mkdir, not MkdirAll: the folder must be new, so cleaning up after a
+		// failure can only ever remove what was made here.
+		if err := os.Mkdir(root, 0o755); err != nil {
+			return Workspace{}, fmt.Errorf("create workspace folder: %w", err)
+		}
+		s.info.SetWorkspaceRoot(id, custom)
+	} else if err := os.MkdirAll(root, 0o755); err != nil {
 		return Workspace{}, fmt.Errorf("create workspace directory: %w", err)
+	}
+	fail := func(ws *WorkspaceDB, err error) (Workspace, error) {
+		if ws != nil {
+			s.mu.Lock()
+			delete(s.workspaces, id)
+			s.mu.Unlock()
+			_ = ws.DB.Close()
+		}
+		s.info.SetWorkspaceRoot(id, "")
+		_ = os.RemoveAll(root)
+		return Workspace{}, err
 	}
 	s.mu.Lock()
 	ws, err := s.openWorkspaceLocked(id, false)
 	s.mu.Unlock()
 	if err != nil {
-		_ = os.RemoveAll(s.info.WorkspaceRoot(id))
-		return Workspace{}, err
+		return fail(nil, err)
 	}
-	if err := s.seedFirstPage(ws, "Untitled", false); err != nil {
-		_ = ws.DB.Close()
-		_ = os.RemoveAll(s.info.WorkspaceRoot(id))
-		return Workspace{}, err
+	// A new workspace starts like the first one: with the Welcome folder, its
+	// start page open.
+	if err := s.seedFirstPage(ws, "Untitled", true); err != nil {
+		return fail(ws, err)
 	}
+	var pages int
+	_ = ws.DB.QueryRow(`SELECT COUNT(*) FROM pages WHERE deleted_at IS NULL`).Scan(&pages)
 	s.appMu.Lock()
-	_, err = s.appDB.Exec(`INSERT INTO workspaces(id,name,created_at,updated_at,last_opened_at,position) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(position),0)+1 FROM workspaces))`, id, name, now, now, now)
+	_, err = s.appDB.Exec(`INSERT INTO workspaces(id,name,created_at,updated_at,last_opened_at,position,path) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(position),0)+1 FROM workspaces),?)`, id, name, now, now, now, custom)
 	s.appMu.Unlock()
 	if err != nil {
-		_ = ws.DB.Close()
-		_ = os.RemoveAll(s.info.WorkspaceRoot(id))
-		return Workspace{}, err
+		return fail(ws, err)
 	}
-	return Workspace{ID: id, Name: name, CreatedAt: now, UpdatedAt: now, LastOpenedAt: now, PageCount: 1}, nil
+	return Workspace{ID: id, Name: name, CreatedAt: now, UpdatedAt: now, LastOpenedAt: now, PageCount: pages, Path: custom}, nil
 }
 
 // RenameWorkspace updates a workspace name.
@@ -319,7 +416,7 @@ func (s *Store) RenameWorkspace(id, name string) (Workspace, error) {
 		return Workspace{}, fmt.Errorf("workspace not found")
 	}
 	var w Workspace
-	if err := s.appDB.QueryRow(`SELECT id,name,created_at,updated_at,last_opened_at FROM workspaces WHERE id=?`, id).Scan(&w.ID, &w.Name, &w.CreatedAt, &w.UpdatedAt, &w.LastOpenedAt); err != nil {
+	if err := s.appDB.QueryRow(`SELECT id,name,created_at,updated_at,last_opened_at,path FROM workspaces WHERE id=?`, id).Scan(&w.ID, &w.Name, &w.CreatedAt, &w.UpdatedAt, &w.LastOpenedAt, &w.Path); err != nil {
 		return Workspace{}, err
 	}
 	return w, nil
@@ -438,7 +535,7 @@ func (s *Store) SaveAppSettings(settings AppSettings) error {
 func (s *Store) SwitchWorkspace(id string) (*WorkspaceDB, Workspace, error) {
 	s.appMu.Lock()
 	var w Workspace
-	err := s.appDB.QueryRow(`SELECT id,name,created_at,updated_at,last_opened_at FROM workspaces WHERE id=?`, id).Scan(&w.ID, &w.Name, &w.CreatedAt, &w.UpdatedAt, &w.LastOpenedAt)
+	err := s.appDB.QueryRow(`SELECT id,name,created_at,updated_at,last_opened_at,path FROM workspaces WHERE id=?`, id).Scan(&w.ID, &w.Name, &w.CreatedAt, &w.UpdatedAt, &w.LastOpenedAt, &w.Path)
 	if err == nil {
 		_, err = s.appDB.Exec(`UPDATE workspaces SET last_opened_at=? WHERE id=?`, nowString(), id)
 	}
@@ -475,6 +572,13 @@ func (s *Store) workspace(id string) (*WorkspaceDB, error) {
 func (s *Store) openWorkspaceLocked(id string, seedWelcome bool) (*WorkspaceDB, error) {
 	if !idPattern.MatchString(id) {
 		return nil, fmt.Errorf("invalid workspace id")
+	}
+	if dir := s.info.CustomWorkspaceRoot(id); dir != "" {
+		// A chosen folder that went away (an unplugged drive, a moved folder)
+		// must not quietly become a new, empty workspace.
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return nil, fmt.Errorf("this workspace's folder is missing: %s", dir)
+		}
 	}
 	if err := os.MkdirAll(s.info.AssetsDir(id), 0o755); err != nil {
 		return nil, fmt.Errorf("create workspace folder: %w", err)

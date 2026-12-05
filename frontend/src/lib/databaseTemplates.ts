@@ -113,12 +113,10 @@ export function moveTemplateId(schema: DatabaseSchema, id: string, delta: number
 }
 
 /**
- * The title a row made from a template starts with. Templates are named by their title,
- * so a plain name ("Bug report") is not copied; a title with placeholders
- * ("Meeting {{date}}") is filled in and used.
+ * The title a row made from a template starts with: the template's title, with any
+ * placeholders ("Meeting {{date}}") filled in. An untitled template gives an untitled row.
  */
 export function rowTitleFromTemplate(templateTitle: string, values: TemplateValues): string {
-  if (!/\{\{\s*[a-zA-Z]+\s*\}\}/.test(templateTitle)) return "";
   return fillTemplateText(templateTitle, values).trim();
 }
 

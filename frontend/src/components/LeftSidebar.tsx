@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useAppStore } from "../store";
+import { useSidebarMotion } from "../lib/sidebarMotion";
 import { useCustomizations } from "../lib/customizations";
 import { useSidebarCatalog } from "./RightSidebar";
 import { SidebarStack } from "./SidebarStack";
@@ -38,7 +39,9 @@ export function LeftSidebar() {
     };
   }, [updateSettings, persistSettings]);
 
-  if (!open) return null;
+  const shown = useSidebarMotion(open, asideRef, "left");
+
+  if (!shown) return null;
   return (
     <aside className="left-sidebar" ref={asideRef} style={{ width }} aria-label="Sidebar">
       <SidebarStack

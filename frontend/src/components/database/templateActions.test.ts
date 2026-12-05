@@ -79,7 +79,7 @@ describe("database template actions", () => {
     expect(row).toBeTruthy();
     expect(created).toHaveLength(1);
     expect(created[0].templateId).toBe("bug");
-    expect(created[0].options).toMatchObject({ parentId: "db", open: false, title: "" });
+    expect(created[0].options).toMatchObject({ parentId: "db", open: false, title: "Bug report" });
     expect(parseRowValues(meta(row!.id)!.data)).toEqual({ status: "done", due: { start: "2026-01-01" } });
     // The new row is a row; the template is still a template.
     expect(rowsOf(state().pages, "db").map((item) => item.id).sort()).toEqual([row!.id, "row"].sort());

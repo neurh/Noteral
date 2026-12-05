@@ -1,5 +1,6 @@
 import { BlockInsertLines, writeInsertGeometry } from "./BlockInsertLines";
 import { ContributedMenuItems } from "./ContributedMenuItems";
+import { useHideHandlesWhileTyping } from "./handlesWhileTyping";
 import { useAppStore } from "../store";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type { Block } from "@blocknote/core";
@@ -20,7 +21,7 @@ import {
   type FloatingUIOptions,
   type SideMenuProps,
 } from "@blocknote/react";
-import { ArrowDown, ArrowUp, Copy, FileInput, FilePlus2, Lightbulb, Link, Palette, Repeat2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, FileInput, FilePlus2, Lightbulb, Link, Palette, Repeat2, Shapes, Trash2 } from "lucide-react";
 import {
   canMoveBlocks,
   containsBlockType,
@@ -32,6 +33,7 @@ import {
   removeBlocks,
   requestMoveBlocks,
   setBlocksColor,
+  setDividerStyle,
   targetBlockIds,
   turnBlocksInto,
   type ColorKind,
@@ -39,6 +41,7 @@ import {
 import { selectBlocks, selectedBlockIds } from "../lib/blockSelection";
 import { pageHref } from "../lib/pageHref";
 import { BLOCK_COLORS as COLORS, MOD, SHIFT, colorName, isItemFor, typeName } from "../lib/blockMenu";
+import { DIVIDER_STYLES, allDividers, dividerStyleOf } from "./DividerBlock";
 
 type AnyBlock = Block<any, any, any>;
 
@@ -139,6 +142,12 @@ export function handleAnchorMiddle(block: Element): number | undefined {
   if (!content) return undefined;
   const inline = content.querySelector(".bn-inline-content");
   if (inline && !inline.closest("table")) return firstLineMiddle(inline);
+  // A divider has no text: centre on its line (the block's padding is not even around it).
+  const rule = content.matches('[data-content-type="divider"]') ? content.querySelector("hr") : null;
+  if (rule) {
+    const rect = rule.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  }
   const anchor = content.querySelector("[data-handle-anchor], .db-inline-title, tr");
   if (anchor) {
     const rect = anchor.getBoundingClientRect();
@@ -234,6 +243,7 @@ export function NoteralSideMenuController({ pageId }: { pageId?: string }) {
   const menuPortal = usePortalElement();
   // Inside the editor's container, so BlockNote already counts it as editor UI.
   const [layer, setLayer] = useState<HTMLElement | null>(null);
+  useHideHandlesWhileTyping(layer);
   return (
     <SideMenuPageContext.Provider value={pageId}>
       <MenuPortalContext.Provider value={menuPortal}>
@@ -340,6 +350,8 @@ export function BlockHandleMenu() {
           </Components.Generic.Menu.Dropdown>
         </Components.Generic.Menu.Root>
       )}
+
+      {allDividers(blocks) && <DividerStyleMenu blocks={blocks} onPick={(style) => setDividerStyle(editor, ids, style)} />}
 
       <Components.Generic.Menu.Divider className="bn-menu-divider" />
 
@@ -452,14 +464,50 @@ function MenuText({ label, keys }: { label: string; keys?: string }) {
   );
 }
 
+/** Style submenu for dividers: each choice shows a short preview of the line. */
+function DividerStyleMenu({ blocks, onPick }: { blocks: AnyBlock[]; onPick: (style: string) => void }) {
+  const Components = useComponentsContext()!;
+  const styles = new Set(blocks.map((b) => dividerStyleOf((b.props as Record<string, unknown>).lineStyle)));
+  const current = styles.size === 1 ? [...styles][0] : undefined;
+  return (
+    <Components.Generic.Menu.Root position="right" sub portalElement={null}>
+      <Components.Generic.Menu.Trigger sub>
+        <Components.Generic.Menu.Item className="bn-menu-item handle-menu-item" subTrigger icon={<Shapes size={16} />}>
+          Style
+        </Components.Generic.Menu.Item>
+      </Components.Generic.Menu.Trigger>
+      <Components.Generic.Menu.Dropdown sub className="bn-menu-dropdown handle-menu-dropdown handle-color-menu">
+        <Components.Generic.Menu.Label className="bn-menu-label handle-menu-heading">Line style</Components.Generic.Menu.Label>
+        {DIVIDER_STYLES.map((style) => (
+          <Components.Generic.Menu.Item
+            key={style.value}
+            className="bn-menu-item handle-menu-item"
+            checked={current === style.value}
+            icon={
+              <span className="divider-style-swatch" aria-hidden>
+                <hr className="divider-rule" data-line-style={style.value} />
+              </span>
+            }
+            onClick={() => onPick(style.value)}
+          >
+            {style.label}
+          </Components.Generic.Menu.Item>
+        ))}
+      </Components.Generic.Menu.Dropdown>
+    </Components.Generic.Menu.Root>
+  );
+}
+
 function ColorSection({ kind, blocks, onPick }: { kind: ColorKind; blocks: AnyBlock[]; onPick: (color: string) => void }) {
   const Components = useComponentsContext()!;
   const values = new Set(blocks.filter((b) => kind in (b.props as object)).map((b) => String((b.props as Record<string, unknown>)[kind] ?? "default")));
   const current = values.size === 1 ? [...values][0] : undefined;
+  // A divider's colour is its line's: a line swatch, not a letter.
+  const line = kind === "textColor" && allDividers(blocks);
   return (
     <>
       <Components.Generic.Menu.Label className="bn-menu-label handle-menu-heading">
-        {kind === "textColor" ? "Text" : "Background"}
+        {line ? "Line" : kind === "textColor" ? "Text" : "Background"}
       </Components.Generic.Menu.Label>
       {COLORS.map((color) => (
         <Components.Generic.Menu.Item
@@ -468,10 +516,10 @@ function ColorSection({ kind, blocks, onPick }: { kind: ColorKind; blocks: AnyBl
           checked={current === color}
           icon={
             <span
-              className={`handle-swatch is-${kind === "textColor" ? "text" : "background"}`}
+              className={`handle-swatch is-${kind === "textColor" ? "text" : "background"}${line ? " is-line" : ""}`}
               {...(kind === "textColor" ? { "data-text-color": color } : { "data-background-color": color })}
             >
-              {kind === "textColor" ? "A" : null}
+              {kind === "textColor" && !line ? "A" : null}
             </span>
           }
           onClick={() => onPick(color)}

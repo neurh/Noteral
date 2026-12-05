@@ -27,8 +27,10 @@ import {
   OPTION_COLORS,
   TITLE_ID,
   defaultStatusOptions,
+  fileValues,
   hasOptions,
   isComputed,
+  isImageFile,
   nextOptionColor,
   parseRowValues,
   parseSchema,
@@ -753,6 +755,13 @@ export function convertValue(property: Property, value: unknown): { value: unkno
     }
     case "relation":
       return { value: relationValue(property, value), schemaChanged: false };
+    case "images":
+    case "files": {
+      // A list of { url, name, size } (or bare URLs); an images property keeps only images.
+      let files = fileValues(value);
+      if (property.type === "images") files = files.filter((file) => isImageFile(file.name) || isImageFile(file.url));
+      return { value: files.length ? files : undefined, schemaChanged: false };
+    }
     case "custom": {
       // { value, ...extra } keeps extra structure next to the sortable value; plain values
       // go through the type's value type (number, checkbox, date) when they fit it.

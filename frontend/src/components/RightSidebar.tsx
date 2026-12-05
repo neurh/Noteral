@@ -6,6 +6,7 @@ import { LinksPanel } from "./LinksPanel";
 import { api, errorMessage } from "../lib/api";
 import { editorBridge } from "../lib/editorBridge";
 import { formatDate } from "../lib/format";
+import { useSidebarMotion } from "../lib/sidebarMotion";
 import { confirmDiscard, kindOf, useAppStore } from "../store";
 import { PagePropertiesSection, RowPropertiesSection } from "./PropertiesPanel";
 import { pluginRuntime } from "../plugins/runtime";
@@ -93,7 +94,9 @@ export function RightSidebar() {
     };
   }, [updateSettings, persistSettings]);
 
-  if (!open) return null;
+  const shown = useSidebarMotion(open, asideRef, "right");
+
+  if (!shown) return null;
 
   return (
     <aside className={`right-sidebar${assistant ? " is-assistant" : ""}`} ref={asideRef} style={{ width }} aria-label="Inspector">

@@ -74,6 +74,29 @@ function translateToWindow(params: Record<string, unknown>, frame: DOMRect) {
   }
 }
 
+/**
+ * A drag in the app (a block by its handle, a table row, a sidebar page) that
+ * passes over a frame would be swallowed by it: the drop indicator freezes and
+ * the drop is lost. While one runs the body carries `is-content-dragging`, and
+ * frames ignore the pointer (styles.css). Drags inside a frame stay its own.
+ */
+function shieldFramesWhileDragging() {
+  if (typeof document === "undefined") return;
+  const body = () => document.body;
+  const end = () => {
+    body()?.classList.remove("is-content-dragging");
+    window.removeEventListener("mousemove", end, true);
+  };
+  document.addEventListener("dragstart", () => {
+    body()?.classList.add("is-content-dragging");
+    // No mouse events fire during a drag, so the first one after it means it ended (even if dragend got lost).
+    window.addEventListener("mousemove", end, true);
+  }, true);
+  document.addEventListener("dragend", end, true);
+  document.addEventListener("drop", end, true);
+}
+shieldFramesWhileDragging();
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }

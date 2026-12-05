@@ -437,7 +437,6 @@ export function PageTree() {
     const isSelected = selected.has(page.id);
     const isCurrent = !selected.size && focusedFolder === page.id;
     const inScope = scoped.has(page.id);
-    const inside = kind === "folder" ? insideCount.get(page.id) ?? 0 : 0;
     const tabbable = page.id === tabbableId;
     return (
       <div key={page.id} className="tree-branch" role="none">
@@ -559,12 +558,11 @@ export function PageTree() {
                 }
               }}
               onDoubleClick={() => beginRename(page)}
-              title={inside ? `${page.title}\n${kind === "database" ? (inside === 1 ? "1 row" : `${inside} rows`) : plural(inside)} inside` : page.title}
+              title={page.title}
             >
               <span className="tree-icon" aria-hidden="true"><PageIcon value={page.icon} size={14} fallback={icon} /></span>
               <span className="tree-title">{page.title}</span>
               {favorite ? <Star size={11} className="tree-star" aria-label="Favorite" /> : null}
-              {inside ? <span className="tree-count" aria-label={plural(inside)}>{inside > 999 ? "999+" : inside}</span> : null}
             </button>
           )}
           <div className="tree-actions">

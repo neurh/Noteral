@@ -68,7 +68,8 @@
 .cpc-quote { padding: 0.05em 0 0.05em 0.8em; border-left: 3px solid var(--border-strong); color: var(--text-soft); }
 
 /* Divider */
-.cpc-divider { height: 0; margin: 0.6em 0; border: 0; border-top: 1px solid var(--border); }
+.cpc-divider { --divider-line: var(--border); height: 1px; margin: 0.6em 0; border: 0; background: var(--divider-line); }
+/* Other styles (dashed, wave, …) come from the shared .divider-rule rules in styles/blocks.css. */
 
 /* Inline marks */
 .cpc-blocks strong { font-weight: 650; }

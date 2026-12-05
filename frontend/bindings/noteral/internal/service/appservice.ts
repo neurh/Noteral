@@ -82,6 +82,14 @@ export function ChooseExportFolder(): $CancellablePromise<string> {
 }
 
 /**
+ * ChooseWorkspaceFolder asks where a new workspace should be kept. A
+ * cancelled dialog returns "" with no error.
+ */
+export function ChooseWorkspaceFolder(): $CancellablePromise<string> {
+    return $Call.ByID(160314560);
+}
+
+/**
  * ClearPluginStorage removes the keys in a scope that start with prefix.
  */
 export function ClearPluginStorage(id: string, scope: string, prefix: string): $CancellablePromise<number> {
@@ -116,6 +124,14 @@ export function CreatePage(workspaceID: string, parentID: string): $CancellableP
 
 export function CreateWorkspace(name: string): $CancellablePromise<store$0.WorkspaceSnapshot> {
     return $Call.ByID(1193029587, name);
+}
+
+/**
+ * CreateWorkspaceIn creates a workspace in a new folder inside parent (named
+ * after the workspace), or in the app data folder when parent is empty.
+ */
+export function CreateWorkspaceIn(name: string, parent: string): $CancellablePromise<store$0.WorkspaceSnapshot> {
+    return $Call.ByID(1718762752, name, parent);
 }
 
 export function DeleteAIChat(id: string): $CancellablePromise<void> {
@@ -425,6 +441,14 @@ export function ListDeletedWorkspaces(): $CancellablePromise<store$0.DeletedWork
 }
 
 /**
+ * ListLibrary returns the images, files, links, code, equations and plugin
+ * blocks written on the workspace's pages.
+ */
+export function ListLibrary(workspaceID: string): $CancellablePromise<store$0.LibraryIndex> {
+    return $Call.ByID(2981904933, workspaceID);
+}
+
+/**
  * ListPageVersions returns a page's history snapshots, newest first.
  */
 export function ListPageVersions(workspaceID: string, pageID: string): $CancellablePromise<store$0.PageVersion[] | null> {
@@ -444,14 +468,6 @@ export function ListPluginStorage(id: string, scope: string, prefix: string): $C
 
 export function ListPlugins(): $CancellablePromise<plugins$0.Info[] | null> {
     return $Call.ByID(1643609738);
-}
-
-/**
- * ListLibrary returns the images, files, links, code, equations and plugin
- * blocks written on the workspace's pages.
- */
-export function ListLibrary(workspaceID: string): $CancellablePromise<store$0.LibraryIndex> {
-    return $Call.ByID(2981904933, workspaceID);
 }
 
 /**
@@ -799,4 +815,12 @@ export function WebFetch(rawURL: string, maxChars: number): $CancellablePromise<
  */
 export function WebSearch(query: string, limit: number): $CancellablePromise<web$0.SearchResponse> {
     return $Call.ByID(570042044, query, limit);
+}
+
+/**
+ * WorkspaceFolder previews the folder CreateWorkspaceIn would use: the new
+ * folder inside parent, or the app's workspaces folder when parent is empty.
+ */
+export function WorkspaceFolder(parent: string, name: string): $CancellablePromise<string> {
+    return $Call.ByID(4137753603, parent, name);
 }

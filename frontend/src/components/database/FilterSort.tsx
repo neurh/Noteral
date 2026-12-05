@@ -276,7 +276,7 @@ export function RuleValue({ property: source, rule, onChange }: { property: Prop
             autoFocus
             type={property.type === "number" ? "number" : "text"}
             value={rule.value === undefined || rule.value === null ? "" : String(rule.value)}
-            placeholder="Type a value…"
+            placeholder={property.type === "images" || property.type === "files" ? "File name…" : "Type a value…"}
             aria-label="Filter value"
             onKeyDown={(event) => event.stopPropagation()}
             onChange={(event) => onChange(property.type === "number" ? (event.target.value === "" ? undefined : Number(event.target.value)) : event.target.value)}

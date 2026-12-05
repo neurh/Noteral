@@ -95,6 +95,7 @@ export function adaptViewTo(view: DatabaseView, fresh: DatabaseView): DatabaseVi
     openIn: view.openIn,
     showIcons: view.showIcons,
     showFilterBar: view.showFilterBar,
+    showTitle: view.showTitle,
     wrap: view.wrap,
     rowNumbers: view.rowNumbers,
     limit: view.limit,

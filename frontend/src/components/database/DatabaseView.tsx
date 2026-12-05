@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, Database, Download, GripVertical, Lock, Pencil, Plus, Search, SlidersHorizontal, Smile, Table2, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, Database, Download, GripVertical, Lock, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Smile, Table2, Trash2, X } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { kindOf, useAppStore } from "../../store";
@@ -50,6 +50,9 @@ import { SourcePicker } from "./SourcePicker";
 import { ViewSettings, groupablePropertiesFor, type SettingsPage } from "./ViewSettings";
 import { updateView } from "./ops";
 import { RowHoldContext, groupRowsHeld, useRowHold, useRowHoldApi } from "./rowHold";
+import { EMPTY, RowSelectionContext, SELECT_ROWS_EVENT, sameRows, type RowSelectionApi } from "./rowSelection";
+import { useRowMarquee } from "./useRowMarquee";
+import { popups, type PopupMenuItem } from "../../lib/popups";
 import { updateSchemaOf, useDatabase, type DatabaseApi } from "./useDatabase";
 import { pageFromState } from "../../lib/pageSelectors";
 import { useDatabaseStatus } from "../../lib/databaseStatus";
@@ -86,7 +89,28 @@ interface DatabaseViewProps {
   ownerId?: string;
 }
 
-function InlineTitle({ databaseId, title, icon }: { databaseId: string; title: string; icon: string }) {
+/** Popups opened from a selection (its menu, a delete confirmation, the undo toast): pressing in them keeps it. */
+const KEEPS_ROW_SELECTION = ".popup-menu, .db-popover, .modal-backdrop, .toast-stack";
+
+/** The inline database's own actions: the title bar's "…" menu, and the toolbar's while the title is hidden. */
+export function titleMenuItems({ onOpen, onPickIcon, titleShown, onToggleTitle }: { onOpen: () => void; onPickIcon: () => void; titleShown: boolean; onToggleTitle: () => void }): PopupMenuItem[] {
+  return [
+    { id: "db-open-page", label: "Open as full page", icon: "arrow-up-right", run: onOpen },
+    { id: "db-change-icon", label: "Change icon", icon: "smile", run: onPickIcon },
+    { type: "separator" },
+    { id: "db-toggle-title", label: titleShown ? "Hide title" : "Show title", icon: titleShown ? "eye-off" : "eye", run: onToggleTitle },
+  ];
+}
+
+interface InlineTitleProps {
+  databaseId: string;
+  title: string;
+  icon: string;
+  onPickIcon: () => void;
+  onHide: () => void;
+}
+
+function InlineTitle({ databaseId, title, icon, onPickIcon, onHide }: InlineTitleProps) {
   const renamePage = useAppStore((state) => state.renamePage);
   const selectPage = useAppStore((state) => state.selectPage);
   const [text, setText] = useState(title);
@@ -98,9 +122,9 @@ function InlineTitle({ databaseId, title, icon }: { databaseId: string; title: s
   };
   return (
     <div className="db-inline-title">
-      <span className="db-title-icon">
+      <button type="button" className="db-title-icon db-title-icon-button" aria-label="Change icon" title="Change icon" onClick={onPickIcon}>
         <PageIcon value={icon} size={18} fallback={<Table2 size={17} />} />
-      </span>
+      </button>
       <input
         className="db-inline-title-input"
         value={text}
@@ -117,8 +141,17 @@ function InlineTitle({ databaseId, title, icon }: { databaseId: string; title: s
           }
         }}
       />
-      <button type="button" className="icon-button tiny db-inline-open" aria-label="Open as full page" title="Open as full page" onClick={() => void selectPage(databaseId)}>
-        <ArrowUpRight size={15} />
+      <button
+        type="button"
+        className="icon-button tiny db-inline-open"
+        aria-label="Collection actions"
+        title="Collection actions"
+        aria-haspopup="menu"
+        onClick={(event) =>
+          void popups.menuAt(event.currentTarget, titleMenuItems({ onOpen: () => void selectPage(databaseId), onPickIcon, titleShown: true, onToggleTitle: onHide }), { width: 210, placement: "bottom-end" })
+        }
+      >
+        <MoreHorizontal size={15} />
       </button>
     </div>
   );
@@ -447,6 +480,63 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   // Views open rows through the view's "Open pages in" setting.
   const db: DatabaseApi = useMemo(() => ({ ...base, openRow: (rowId: string) => void openRowIn(openIn, rowId, rowIds) }), [base, openIn, rowIds]);
 
+  // Rows picked by checkbox, marquee or right-click, shared by the view's layouts.
+  const [selectedRows, setSelectedRows] = useState<ReadonlySet<string>>(EMPTY);
+  const rowSelection: RowSelectionApi = useMemo(() => ({ selected: selectedRows, setSelected: setSelectedRows }), [selectedRows]);
+  const selectedRef = useRef(selectedRows);
+  selectedRef.current = selectedRows;
+  const pickRows = useCallback((ids: string[]) => setSelectedRows((current) => (sameRows(current, ids) ? current : ids.length ? new Set(ids) : EMPTY)), []);
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  const viewKey = `${source}:${view?.id ?? ""}`;
+  useEffect(() => setSelectedRows(EMPTY), [viewKey]);
+  // Rows that leave the view (filtered out, deleted) leave the selection.
+  useEffect(() => {
+    setSelectedRows((current) => {
+      if (!current.size) return current;
+      const shown = new Set(rowIds);
+      const next = [...current].filter((id) => shown.has(id));
+      return next.length === current.size ? current : next.length ? new Set(next) : EMPTY;
+    });
+  }, [rowIds]);
+  useRowMarquee(rootEl, { onSelect: pickRows, getSelected: () => selectedRef.current, enabled: true });
+  // The page's marquee picks this database's rows when its box covers only this database.
+  useEffect(() => {
+    if (!rootEl) return;
+    const onPick = (event: Event) => pickRows((event as CustomEvent<string[]>).detail ?? []);
+    rootEl.addEventListener(SELECT_ROWS_EVENT, onPick);
+    return () => rootEl.removeEventListener(SELECT_ROWS_EVENT, onPick);
+  }, [rootEl, pickRows]);
+  const hasSelection = selectedRows.size > 0;
+  useEffect(() => {
+    if (!hasSelection) return;
+    // A press anywhere else lets go of the selection; ⌘/Ctrl/Shift-presses in the view add to it.
+    const onDown = (event: MouseEvent) => {
+      if (event.button !== 0) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || target.closest(KEEPS_ROW_SELECTION)) return;
+      if (rootEl?.contains(target)) {
+        if (target.closest(".db-row-check, .db-selection-bar")) return;
+        if (event.shiftKey || event.metaKey || event.ctrlKey) return;
+      }
+      setSelectedRows(EMPTY);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const focused = document.activeElement;
+      // Not while something else has focus (a field, a dialog); the page around the database is fine.
+      const elsewhere = focused && focused !== document.body && !rootEl?.contains(focused) && !(rootEl && focused.contains(rootEl));
+      if (focused?.closest(KEEPS_ROW_SELECTION) || elsewhere) return;
+      setSelectedRows(EMPTY);
+    };
+    document.addEventListener("mousedown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [hasSelection, rootEl]);
+  const [pickDatabaseIcon, setPickDatabaseIcon] = useState(false);
+
   useEffect(() => {
     if (searchOpen) searchRef.current?.focus();
   }, [searchOpen]);
@@ -495,9 +585,17 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
       ? await addRowFromTemplate(source, templateId, seed.values, { extra, fallbackTitle: seed.title })
       : await db.addRow({ ...seed.values, ...(extra ?? {}) }, seed.title);
     if (!meta) return;
-    // A row from a template opens, so its copied content is in view.
-    if (templateId || current.type === "calendar" || current.type === "chart" || current.type === "graph" || current.type === "custom") db.openRow(meta.id);
-    else setEditTitleFor(meta.id);
+    // A row from a template lands in the view like any new row; it doesn't open (that
+    // looked like editing the template). The toast names the template and can open it.
+    if (current.type === "calendar" || current.type === "chart" || current.type === "graph" || current.type === "custom") db.openRow(meta.id);
+    else {
+      setEditTitleFor(meta.id);
+      const template = templateId ? base.templates.find((row) => row.id === templateId) : undefined;
+      if (template) {
+        const rowId = meta.id;
+        useAppStore.getState().notify(`Added a row from “${template.meta.title.trim() || "Untitled"}”.`, "success", { label: "Open", run: () => db.openRow(rowId) });
+      }
+    }
   }
 
   async function newTemplate() {
@@ -634,15 +732,23 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
   };
   const paged = current.type === "table" || current.type === "gallery" || current.type === "list";
 
+  const titleShown = current.showTitle !== false;
+  const toggleTitle = () => updateView(db, current.id, (target) => { target.showTitle = target.showTitle === false ? undefined : false; });
+  const openDatabasePage = () => void useAppStore.getState().selectPage(source);
+  const selectedIds = rowIds.filter((id) => selectedRows.has(id));
+
   return (
     <div
+      ref={setRootEl}
       className={`db ${inline ? "is-inline" : "is-page"}${db.locked ? " is-locked" : ""}`}
       data-view-type={current.type}
       data-icons={current.showIcons === false ? "off" : undefined}
       data-card-size={current.type === "gallery" ? current.cardSize ?? "medium" : undefined}
       data-row-numbers={current.type === "table" && current.rowNumbers ? "on" : undefined}
     >
-      {inline ? <InlineTitle databaseId={source} title={sourceMeta?.title ?? ""} icon={sourceMeta?.icon ?? ""} /> : null}
+      {inline && titleShown ? (
+        <InlineTitle databaseId={source} title={sourceMeta?.title ?? ""} icon={sourceMeta?.icon ?? ""} onPickIcon={() => setPickDatabaseIcon(true)} onHide={toggleTitle} />
+      ) : null}
       <div className="db-toolbar">
         <ViewTabs
           views={tabViews}
@@ -717,6 +823,24 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
           <button ref={settingsButton} type="button" className="db-action" aria-label="View settings" title="View settings" onClick={(event) => openSettings(event.currentTarget)}>
             <SlidersHorizontal size={14} />
           </button>
+          {inline && !titleShown ? (
+            // The title bar's menu, while the title is hidden.
+            <button
+              type="button"
+              className="db-action"
+              aria-label="Collection actions"
+              title="Collection actions"
+              aria-haspopup="menu"
+              onClick={(event) =>
+                void popups.menuAt(event.currentTarget, titleMenuItems({ onOpen: openDatabasePage, onPickIcon: () => setPickDatabaseIcon(true), titleShown, onToggleTitle: toggleTitle }), {
+                  width: 210,
+                  placement: "bottom-end",
+                })
+              }
+            >
+              <MoreHorizontal size={14} />
+            </button>
+          ) : null}
           {db.locked ? (
             <button
               type="button"
@@ -743,7 +867,36 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
       </div>
       <FilterBar db={db} view={current} editRuleId={editRuleId} setEditRuleId={setEditRuleId} onOpenAdvanced={openAdvanced} />
       <RowHoldContext.Provider value={rowHold}>
+      <RowSelectionContext.Provider value={rowSelection}>
       <div className="db-body">
+        {selectedIds.length ? (
+          <div className="db-selection-bar" role="toolbar" aria-label="Selected pages">
+            <span className="db-selection-count">{selectedIds.length} selected</span>
+            <button
+              type="button"
+              className="db-ghost"
+              onClick={() => {
+                setSelectedRows(EMPTY);
+                void Promise.all(selectedIds.map((id) => db.duplicateRow(id)));
+              }}
+            >
+              <Copy size={13} /> Duplicate
+            </button>
+            <button
+              type="button"
+              className="db-ghost danger"
+              onClick={() => {
+                setSelectedRows(EMPTY);
+                void db.deleteRows(selectedIds);
+              }}
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+            <button type="button" className="icon-button tiny" aria-label="Clear selection" title="Clear selection" onClick={() => setSelectedRows(EMPTY)}>
+              <X size={13} />
+            </button>
+          </div>
+        ) : null}
         {paged ? (
           grouped ? (
             <GroupedRows db={db} view={current} rows={rows} property={grouped} limit={limit} render={renderRows} />
@@ -777,6 +930,7 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
         ) : null}
         {!filtered && !total && current.type !== "table" && current.type !== "calendar" && current.type !== "graph" && current.type !== "custom" ? <div className="db-count">No pages yet</div> : null}
       </div>
+      </RowSelectionContext.Provider>
       </RowHoldContext.Provider>
 
       {addView ? (
@@ -918,6 +1072,22 @@ export function DatabaseView({ databaseId, inline = false, stateKey, refs = NO_R
             openAdvanced(filterButton.current ?? anchor);
           }}
         />
+      ) : null}
+      {pickDatabaseIcon ? (
+        <Suspense fallback={null}>
+          <IconPickerDialog
+            open
+            workspaceId={workspaceId}
+            pageId={source}
+            current={sourceMeta?.icon ?? ""}
+            subtitle="Shown beside the collection's name, here and in the sidebar."
+            onClose={() => setPickDatabaseIcon(false)}
+            onPick={(value) => {
+              setPickDatabaseIcon(false);
+              void useAppStore.getState().setPageAppearance(source, value, sourceMeta?.cover ?? "");
+            }}
+          />
+        </Suspense>
       ) : null}
       {iconFor ? (
         <Suspense fallback={null}>

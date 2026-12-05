@@ -6,6 +6,25 @@ import { PageIcon } from "../PageIcon";
 import { CardProperty, cardEditorJustClosed, useCardLines } from "./CardProperty";
 import { Popover } from "./Popover";
 import type { DatabaseApi } from "./useDatabase";
+import { openRowContextMenu } from "./rowMenu";
+import { SELECTABLE_ROW_ATTR, useRowSelection, type RowSelectionApi } from "./rowSelection";
+
+/**
+ * A click on a card or list row: ⌘/Ctrl/Shift-click adds it to (or takes it
+ * out of) the selection, a plain click opens the page.
+ */
+function clickRow(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }, db: DatabaseApi, rowId: string, selection: RowSelectionApi) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey) {
+    selection.setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
+      return next;
+    });
+    return;
+  }
+  db.openRow(rowId);
+}
 
 function TitleInput({ db, row, onDone }: { db: DatabaseApi; row: DatabaseRow; onDone: () => void }) {
   const [text, setText] = useState(row.meta.title === "Untitled" ? "" : row.meta.title);
@@ -81,10 +100,13 @@ export function RowCard({ db, view, row, hideProperty, editingTitle, onTitleDone
   const editing = renaming || !!editingTitle;
   const lines = useCardLines(db, view, row, hideProperty);
   const cover = preview ? coverStyle(row.meta.cover) : undefined;
+  const selection = useRowSelection();
   return (
     <article
-      className={`db-card ${dragging ? "is-dragging" : ""} ${preview ? "has-preview" : ""}`}
+      className={`db-card ${dragging ? "is-dragging" : ""} ${preview ? "has-preview" : ""} ${selection.selected.has(row.id) ? "is-selected" : ""}`}
       data-row-id={row.id}
+      {...{ [SELECTABLE_ROW_ATTR]: row.id }}
+      onContextMenu={(event) => openRowContextMenu(event, { db, rowId: row.id, selection, openIn: view.openIn ?? "modal", onRename: () => setRenaming(true) })}
       draggable={!!onDragStart && !editing}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";
@@ -92,8 +114,8 @@ export function RowCard({ db, view, row, hideProperty, editingTitle, onTitleDone
         onDragStart?.();
       }}
       onDragEnd={onDragEnd}
-      onClick={() => {
-        if (!editing && !cardEditorJustClosed()) db.openRow(row.id);
+      onClick={(event) => {
+        if (!editing && !cardEditorJustClosed()) clickRow(event, db, row.id, selection);
       }}
       tabIndex={0}
       onKeyDown={(event) => {
@@ -193,17 +215,20 @@ function ListRow({ db, view, row, editingTitle, onTitleDone }: { db: DatabaseApi
   const editing = renaming || editingTitle;
   const lines = useCardLines(db, view, row);
   const ref = useRef<HTMLDivElement>(null);
+  const selection = useRowSelection();
   useEffect(() => {
     if (editingTitle) ref.current?.scrollIntoView({ block: "nearest" });
   }, [editingTitle]);
   return (
     <div
       ref={ref}
-      className="db-list-row"
+      className={`db-list-row ${selection.selected.has(row.id) ? "is-selected" : ""}`}
       role="listitem"
       tabIndex={0}
-      onClick={() => {
-        if (!editing && !cardEditorJustClosed()) db.openRow(row.id);
+      {...{ [SELECTABLE_ROW_ATTR]: row.id }}
+      onContextMenu={(event) => openRowContextMenu(event, { db, rowId: row.id, selection, openIn: view.openIn ?? "modal", onRename: () => setRenaming(true) })}
+      onClick={(event) => {
+        if (!editing && !cardEditorJustClosed()) clickRow(event, db, row.id, selection);
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !editing && event.target === event.currentTarget) db.openRow(row.id);

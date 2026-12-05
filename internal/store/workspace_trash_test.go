@@ -20,7 +20,13 @@ func TestDeleteWorkspaceMovesItAsideAndRestoresIt(t *testing.T) {
 	if err != nil || len(pages) == 0 {
 		t.Fatalf("list pages: %v %d", err, len(pages))
 	}
-	pageID := pages[0].ID
+	// A new workspace starts with the welcome library; write on its start page.
+	pageID := ""
+	for _, p := range pages {
+		if p.Title == "Welcome to Noteral" {
+			pageID = p.ID
+		}
+	}
 	if _, err := st.SavePage(other.ID, pageID, paraDoc("side project words"), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +42,7 @@ func TestDeleteWorkspaceMovesItAsideAndRestoresIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if deleted.Name != "Side project" || deleted.WorkspaceID != other.ID || deleted.PageCount != 1 || deleted.Size == 0 {
+	if deleted.Name != "Side project" || deleted.WorkspaceID != other.ID || deleted.PageCount != other.PageCount || deleted.Size == 0 {
 		t.Fatalf("unexpected deleted entry: %+v", deleted)
 	}
 	if _, err := os.Stat(info.WorkspaceRoot(other.ID)); !os.IsNotExist(err) {
@@ -66,7 +72,7 @@ func TestDeleteWorkspaceMovesItAsideAndRestoresIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	if restored.ID != other.ID || restored.Name != "Side project" || restored.PageCount != 1 {
+	if restored.ID != other.ID || restored.Name != "Side project" || restored.PageCount != other.PageCount {
 		t.Fatalf("unexpected restored workspace: %+v", restored)
 	}
 	doc, err := st.OpenPage(other.ID, pageID)

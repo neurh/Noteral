@@ -9,9 +9,11 @@ import (
 // propsTextTypes are the database property types whose values are indexed for
 // search. Relations, rollups, formulas and buttons are computed or point at
 // other pages; checkboxes, timestamps and plugin types have no useful words.
+// Images and files are found by their file names.
 var propsTextTypes = map[string]bool{
 	"text": true, "url": true, "email": true, "phone": true, "number": true,
 	"select": true, "status": true, "multiSelect": true, "date": true,
+	"images": true, "files": true,
 }
 
 // rowPropsText is the searchable text of a database row's property values,

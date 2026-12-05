@@ -20,10 +20,12 @@ import "./styles/canvas-content.css";
 import "./styles/print.css";
 import App from "./App";
 import { customizations } from "./lib/customizations";
+import { installFocusRing } from "./lib/focusRing";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Noteral root element is missing");
 // Apply the saved appearance and layout (themes, layers, status bar and rail layouts) at
 // startup rather than on the first SDK call that happens to read them.
 void customizations.load();
+installFocusRing();
 createRoot(root).render(<App />);

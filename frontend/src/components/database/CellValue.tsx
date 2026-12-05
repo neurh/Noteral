@@ -25,6 +25,7 @@ import { OptionChip } from "./parts";
 import { Popover } from "./Popover";
 import { ButtonCell, RelationPicker, RelationValue, RollupValue } from "./RelationCells";
 import { CustomCellDisplay, CustomViewEditor, customTypeOf } from "./CustomCell";
+import { FilesEditor, FilesValue } from "./FileCells";
 
 /** For "custom" properties: the built-in editor its value type uses (none when the type has its own view). */
 function customValueEditor(property: Property): Property | null {
@@ -98,6 +99,9 @@ export function CellDisplay({ property, row, compact, db, onEdit }: { property: 
       return <RollupValue property={property} row={row} compact={compact} />;
     case "button":
       return <ButtonCell property={property} row={row} db={db} compact={compact} />;
+    case "images":
+    case "files":
+      return <FilesValue property={property} row={row} compact={compact} />;
     case "select":
     case "status": {
       const option = optionById(property, value);
@@ -303,6 +307,9 @@ export function CellEditor(props: CellEditorProps) {
         />
       </Popover>
     );
+  }
+  if (property.type === "images" || property.type === "files") {
+    return <FilesEditor property={property} row={row} db={db} anchor={anchor} onClose={onClose} />;
   }
   if (property.type === "relation") {
     return (

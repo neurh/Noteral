@@ -44,7 +44,7 @@ import {
   WandSparkles,
   type LucideIcon,
 } from "lucide-react";
-import { flip, offset, shift, size, type Middleware } from "@floating-ui/react";
+import { flip, offset, shift, size, type Middleware, type MiddlewareState } from "@floating-ui/react";
 import { draftInAssistant, sendToAssistant } from "../assistant/quickActions";
 import type { Mention } from "../assistant/mentions";
 import type { AssistantMode } from "../assistant/types";
@@ -77,7 +77,13 @@ function Separator() {
 
 const EDGE = 8;
 
-/** Never wider than the pane: a narrow toolbar wraps onto a second row. */
+/** The page's scroll area: the pane the toolbar's text lives in. */
+const scrollAreaOf = (state: MiddlewareState): Element | null => state.elements.floating.closest(".page-scroll");
+
+/**
+ * Never wider than the window: only a window too narrow for one row wraps it.
+ * (The toolbar is fixed, so a split pane's width doesn't count here.)
+ */
 const fitWidth: Middleware = size({
   padding: EDGE,
   apply({ availableWidth, elements }) {
@@ -85,13 +91,49 @@ const fitWidth: Middleware = size({
   },
 });
 
-/** Both toolbars sit above the text and stay inside the pane, even at its edges. */
-function toolbarMiddleware(): Middleware[] {
-  return [offset(8), flip({ padding: EDGE }), shift({ padding: EDGE, crossAxis: false }), fitWidth];
+/** Stays inside its pane while it fits there; in a narrow split pane it may cross onto the neighbour. */
+const stayInPane = shift((state) => {
+  const area = scrollAreaOf(state);
+  const fits = !!area && area.getBoundingClientRect().width >= state.rects.floating.width + EDGE * 2;
+  return { padding: EDGE, crossAxis: false, boundary: fits && area ? area : "clippingAncestors" };
+});
+
+/** Above the text, or below it when the pane's top edge (its tabs) is too close. */
+const aboveText = flip((state) => ({ padding: EDGE, crossAxis: false, boundary: scrollAreaOf(state) ?? "clippingAncestors" }));
+
+/**
+ * A fixed toolbar isn't clipped by the pane any more, so hide it once its text
+ * scrolls out of the pane (BlockNote's own hide check only sees the window).
+ */
+const hideWithText: Middleware = {
+  name: "hideWithText",
+  fn({ elements }) {
+    const area = elements.floating.closest(".page-scroll");
+    if (area) {
+      const view = area.getBoundingClientRect();
+      const text = elements.reference.getBoundingClientRect();
+      elements.floating.toggleAttribute("data-text-offscreen", text.bottom < view.top || text.top > view.bottom);
+    }
+    return {};
+  },
+};
+
+/**
+ * Both toolbars float above the text the same way in a split pane as in the
+ * whole window: position fixed, so the pane's scroll area neither clips them
+ * nor squeezes them onto two rows.
+ */
+function toolbarFloatingOptions() {
+  return {
+    useFloatingOptions: {
+      strategy: "fixed" as const,
+      middleware: [offset(8), aboveText, stayInPane, fitWidth, hideWithText],
+    },
+  };
 }
 
-export const formattingToolbarFloating = { useFloatingOptions: { middleware: toolbarMiddleware() } };
-export const linkToolbarFloating = { useFloatingOptions: { middleware: toolbarMiddleware() } };
+export const formattingToolbarFloating = toolbarFloatingOptions();
+export const linkToolbarFloating = toolbarFloatingOptions();
 
 /* ───────────────────────── Formatting toolbar ───────────────────────── */
 

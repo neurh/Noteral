@@ -63,6 +63,19 @@ describe("NewRowButton", () => {
     expect(items).toEqual(["Bug reportDefault", "Meeting", "Empty page", "New template"]);
     fireEvent.click(screen.getByRole("menuitem", { name: /Meeting/ }));
     expect(props.onNew).toHaveBeenCalledWith("meet");
+    // Picking a template adds a row from it; it never opens the template for editing.
+    expect(props.onEditTemplate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("edits a template from its hover pencil without adding a row", () => {
+    const { props } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    // The empty page is not a template, so it has nothing to edit.
+    expect(screen.queryByRole("button", { name: "Edit template Empty page" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit template Meeting" }));
+    expect(props.onEditTemplate).toHaveBeenCalledWith("meet");
+    expect(props.onNew).not.toHaveBeenCalled();
     expect(screen.queryByRole("menu")).toBeNull();
   });
 

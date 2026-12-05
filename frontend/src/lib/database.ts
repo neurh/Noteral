@@ -21,6 +21,10 @@ export type PropertyType =
   | "url"
   | "email"
   | "phone"
+  /** Uploaded images (workspace assets); the value is a list of `FileValue`. */
+  | "images"
+  /** Uploaded files of any kind (workspace assets); the value is a list of `FileValue`. */
+  | "files"
   | "createdTime"
   | "lastEdited"
   | "formula"
@@ -215,6 +219,62 @@ export function relationTitles(value: unknown): string[] {
     if (page) titles.push(page.title.trim() || "Untitled");
   }
   return titles;
+}
+
+/**
+ * One upload in an "images" or "files" property. `url` is the workspace asset
+ * (`/__assets/…/<key>-name.ext`), so attachment cleanup counts it as used.
+ */
+export interface FileValue {
+  url: string;
+  name: string;
+  /** Bytes, when known. */
+  size?: number;
+}
+
+/** Whether a type holds uploads (a list of `FileValue`). */
+export function isFileType(type: PropertyType | undefined): type is "images" | "files" {
+  return type === "images" || type === "files";
+}
+
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"]);
+
+/** Whether a file (by its name or URL) is an image the app can show. */
+export function isImageFile(nameOrUrl: string): boolean {
+  const ext = nameOrUrl.split(/[?#]/)[0].split(".").pop()?.toLowerCase() ?? "";
+  return IMAGE_EXTENSIONS.has(ext);
+}
+
+/** A readable name for an asset URL: its last part without the upload key. */
+export function fileNameOf(url: string): string {
+  let last = url.split(/[?#]/)[0].split("/").pop() ?? "";
+  try {
+    last = decodeURIComponent(last);
+  } catch {
+    // Keep the raw text.
+  }
+  return last.replace(/^[0-9a-f]{16}-/, "") || "File";
+}
+
+/** A stored "images" / "files" value as its uploads (tolerates bare URLs; drops junk and repeats). */
+export function fileValues(value: unknown): FileValue[] {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  const out: FileValue[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    let file: FileValue | null = null;
+    if (typeof item === "string" && item.trim()) file = { url: item.trim(), name: fileNameOf(item.trim()) };
+    else if (item && typeof item === "object" && typeof (item as FileValue).url === "string" && (item as FileValue).url) {
+      const { url, name, size } = item as FileValue;
+      file = { url, name: typeof name === "string" && name.trim() ? name : fileNameOf(url) };
+      if (typeof size === "number" && Number.isFinite(size) && size >= 0) file.size = size;
+    }
+    if (file && !seen.has(file.url)) {
+      seen.add(file.url);
+      out.push(file);
+    }
+  }
+  return out;
 }
 
 /** "Show as" for numbers: the plain number, a progress bar or ring, a star rating or a colour scale. */
@@ -518,6 +578,8 @@ export interface DatabaseView {
   /** Display order of property ids (title included). Missing ids follow. */
   order: string[];
   widths: Record<string, number>;
+  /** Table: how each property's values line up in their column. Absent = the type's default (see `cellAlign`). */
+  align?: Record<string, CellAlign>;
   groupBy?: string;
   /** Board groups hidden in this view. */
   hiddenGroups?: string[];
@@ -530,6 +592,8 @@ export interface DatabaseView {
   advanced?: FilterGroup;
   /** Whether the filter/sort chips bar shows. Default true. */
   showFilterBar?: boolean;
+  /** Inline databases: whether the title bar (icon and name) shows above the tabs. Default true. */
+  showTitle?: boolean;
   /** Rows shown before "Load more" (table, list, gallery). 0/undefined = 50 page databases, 25 inline. */
   limit?: number;
   /** Show page icons next to row titles. Default true. */
@@ -616,6 +680,8 @@ export const PROPERTY_TYPES: { type: PropertyType; name: string }[] = [
   { type: "url", name: "URL" },
   { type: "email", name: "Email" },
   { type: "phone", name: "Phone" },
+  { type: "images", name: "Images" },
+  { type: "files", name: "Files" },
   { type: "createdTime", name: "Created time" },
   { type: "lastEdited", name: "Last edited time" },
   { type: "formula", name: "Formula" },
@@ -934,6 +1000,25 @@ export function visiblePropertyIds(schema: DatabaseSchema, view: DatabaseView): 
   return orderedPropertyIds(schema, view).filter((id) => id === TITLE_ID || !hidden.has(id));
 }
 
+export type CellAlign = "left" | "center" | "right";
+export const CELL_ALIGNS: { id: CellAlign; name: string }[] = [
+  { id: "left", name: "Left" },
+  { id: "center", name: "Center" },
+  { id: "right", name: "Right" },
+];
+
+/** Where a property's values sit in a table cell when the view doesn't say: numbers right, the rest left. */
+export function defaultAlign(property: Property): CellAlign {
+  const type = valueType(property);
+  return type === "number" ? "right" : "left";
+}
+
+/** How a table view lines up a property's values. */
+export function cellAlign(view: DatabaseView, property: Property): CellAlign {
+  const set = view.align?.[property.id];
+  return set === "left" || set === "center" || set === "right" ? set : defaultAlign(property);
+}
+
 export function propertyById(schema: DatabaseSchema, id: string): Property | undefined {
   if (id === TITLE_ID) return { id: TITLE_ID, name: schema.titleName, type: "text" };
   return schema.properties.find((p) => p.id === id);
@@ -1047,6 +1132,9 @@ export function cellText(row: DatabaseRow, input: Property): string {
       return formatNumber(value, property.format);
     case "relation":
       return relationTitles(value).join(", ");
+    case "images":
+    case "files":
+      return fileValues(value).map((file) => file.name).join(", ");
     case "button":
       return "";
     case "date": {
@@ -1086,6 +1174,8 @@ export function filterOpsFor(input: PropertyType | Property): { op: FilterOp; na
       ];
     case "multiSelect":
     case "relation":
+    case "images":
+    case "files":
       return [
         { op: "contains", name: "Contains" },
         { op: "notContains", name: "Does not contain" },
@@ -1185,6 +1275,13 @@ export function matchesFilter(row: DatabaseRow, input: Property, rule: FilterRul
       const titles = relationTitles(ids).map((title) => title.toLowerCase());
       const targets = (Array.isArray(rule.value) ? rule.value : [rule.value]).map((target) => String(target ?? "")).filter(Boolean);
       const hit = targets.some((target) => ids.includes(target) || titles.some((title) => title.includes(target.toLowerCase())));
+      return rule.op === "notContains" ? !hit : hit;
+    }
+    case "images":
+    case "files": {
+      // Contains: a file whose name has the text.
+      const target = String(rule.value ?? "").trim().toLowerCase();
+      const hit = fileValues(value).some((file) => file.name.toLowerCase().includes(target));
       return rule.op === "notContains" ? !hit : hit;
     }
     case "date":
@@ -1337,7 +1434,7 @@ export const BOARD_GROUP_TYPES: PropertyType[] = ["select", "multiSelect", "stat
 
 /** Whether a property can group rows (tables, lists and galleries group by anything but long text). */
 export function canGroupBy(property: Property | undefined): boolean {
-  return !!property && property.id !== TITLE_ID && property.type !== "button";
+  return !!property && property.id !== TITLE_ID && property.type !== "button" && !isFileType(property.type);
 }
 
 const MONTH_FORMAT: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
@@ -1581,6 +1678,7 @@ export function convertValue(value: unknown, from: Property, to: Property): unkn
   else if (from.type === "date") text = dateStart(value);
   else if (from.type === "checkbox") text = value ? "Yes" : "";
   else if (from.type === "relation") text = relationTitles(value).join(", ");
+  else if (isFileType(from.type)) text = fileValues(value).map((file) => file.name).join(", ");
   else if (Array.isArray(value)) text = value.map(String).join(", ");
   else if (typeof value === "object") text = dateStart(value);
   else text = String(value);
@@ -1592,6 +1690,13 @@ export function convertValue(value: unknown, from: Property, to: Property): unkn
     case "button":
     case "formula":
       return undefined;
+    case "images":
+    case "files": {
+      // Uploads only move between upload types; images keep just the images.
+      if (!isFileType(from.type)) return undefined;
+      const files = fileValues(value).filter((file) => to.type === "files" || isImageFile(file.name) || isImageFile(file.url));
+      return files.length ? files : undefined;
+    }
     case "number": {
       const cleaned = String(text).replace(/[^0-9.eE+-]/g, "");
       const n = Number(cleaned);
@@ -1714,7 +1819,8 @@ export function computeCalc(rows: DatabaseRow[], input: Property, kind: CalcKind
     case "countUnique": {
       const keys = new Set<string>();
       for (const v of filled) {
-        if (Array.isArray(v)) v.forEach((item) => keys.add(String(item)));
+        // Uploads count by file.
+        if (Array.isArray(v)) v.forEach((item) => keys.add(item && typeof item === "object" ? String((item as FileValue).url ?? JSON.stringify(item)) : String(item)));
         else keys.add(property.type === "date" ? dateStart(v) : typeof v === "object" ? JSON.stringify(v) : String(v).trim().toLowerCase());
       }
       return String(keys.size);

@@ -345,7 +345,13 @@ func (w *markdownWriter) writePage(n *exportNode, parent *exportNode) error {
 			return err
 		}
 	}
-	front := pageFrontMatter(n.meta, parent)
+	front := pageFrontMatter(n.meta, parent, func(ref string) string {
+		dest, ok := w.copyAsset(ref)
+		if !ok {
+			return ""
+		}
+		return relativeHref(path.Dir(n.file), dest)
+	})
 	if err := os.WriteFile(filepath.Join(w.root, filepath.FromSlash(n.file)), []byte(front+body), 0o644); err != nil {
 		return err
 	}
@@ -410,8 +416,10 @@ func relativeHref(fromDir, target string) string {
 }
 
 // pageFrontMatter renders a page's properties (its own, or a database row's
-// values under its collection's columns) as YAML front matter.
-func pageFrontMatter(meta PageMeta, parent *exportNode) string {
+// values under its collection's columns) as YAML front matter. assetHref
+// copies an uploaded file (an Images or Files value) into the export and
+// returns its link, "" when it can't; nil keeps just the file names.
+func pageFrontMatter(meta PageMeta, parent *exportNode, assetHref func(ref string) string) string {
 	var schema dbSchema
 	if parent != nil && parent.meta.Kind == KindDatabase {
 		_ = json.Unmarshal([]byte(parent.meta.Data), &schema)
@@ -430,7 +438,7 @@ func pageFrontMatter(meta PageMeta, parent *exportNode) string {
 		if key == "" || used[strings.ToLower(key)] {
 			continue
 		}
-		value, ok := frontMatterValue(p, row.Values[p.ID])
+		value, ok := frontMatterValue(p, row.Values[p.ID], assetHref)
 		if !ok {
 			continue
 		}
@@ -457,8 +465,9 @@ func yamlString(s string) string {
 }
 
 // frontMatterValue renders one value after "key:"; ok is false for empty or
-// computed values.
-func frontMatterValue(p dbProperty, v any) (string, bool) {
+// computed values. Uploads (Images, Files) become a list of links to their
+// copies in the export when assetHref can make one, else of file names.
+func frontMatterValue(p dbProperty, v any, assetHref func(ref string) string) (string, bool) {
 	option := func(id string) string {
 		for _, o := range p.Options {
 			if o.ID == id {
@@ -489,6 +498,21 @@ func frontMatterValue(p dbProperty, v any) (string, bool) {
 					items = append(items, "\n  - "+yamlString(n))
 				}
 			}
+		}
+		if len(items) == 0 {
+			return "", false
+		}
+		return strings.Join(items, ""), true
+	case "images", "files":
+		var items []string
+		for _, f := range dbFileValues(v) {
+			item := f.Name
+			if assetHref != nil {
+				if href := assetHref(f.URL); href != "" {
+					item = href
+				}
+			}
+			items = append(items, "\n  - "+yamlString(item))
 		}
 		if len(items) == 0 {
 			return "", false

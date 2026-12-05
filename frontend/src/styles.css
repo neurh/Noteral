@@ -47,6 +47,7 @@
   --editor-font-size: 17px;
   --editor-line-height: 1.68;
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
+  --focus-field: 0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 [data-theme="dark"] {
@@ -93,6 +94,16 @@ body {
 }
 button, input, textarea, select { font: inherit; color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [role="option"]:focus-visible, [role="menuitem"]:focus-visible { outline: none; box-shadow: var(--focus); }
+/* Focus rings only while the keyboard is driving (lib/focusRing.ts sets
+   data-focus-ring on Tab). Clicking, hovering or coming back to the window never
+   leaves a ring on a button, menu item or row. Text fields keep their own ring
+   and accent borders, since they are where the caret is. */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="color"], [type="file"])):focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: var(--focus-field); }
+html:not([data-focus-ring]) * { --focus: 0 0 0 0 transparent !important; }
+html:not([data-focus-ring]) :focus-visible,
+html:not([data-focus-ring]) :focus { outline: none !important; }
+html:not([data-focus-ring]) .resize-handle:focus-visible:not(:hover)::after { background: transparent; }
+html:not([data-focus-ring]) .hc-slot.editable:focus-visible:not(.selected) > .hw-slot-body { outline-color: transparent; }
 .bn-editor:focus, .bn-editor:focus-visible, [contenteditable]:focus, [contenteditable]:focus-visible { outline: none; box-shadow: none; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.55; }
@@ -385,6 +396,13 @@ kbd {
 /* The divider only exists while the sidebar shares the rail's panel. */
 .left-sidebar { border-left: 1px solid var(--border); }
 .right-sidebar { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+/* Opening and closing (lib/sidebarMotion.ts): the panel's width animates while
+   its content keeps its full width, pinned to the moving edge, and is clipped. */
+.left-sidebar.is-sliding, .right-sidebar.is-sliding { overflow: hidden; pointer-events: none; }
+.is-sliding > .sidebar-stack { flex: 1 1 auto; width: var(--sidebar-slide-w, 100%); min-width: var(--sidebar-slide-w, 0); }
+.left-sidebar.is-sliding > .sidebar-stack { align-self: flex-end; }
+.right-sidebar.is-sliding > .sidebar-stack { align-self: flex-start; }
+.is-sliding > .resize-handle { display: none; }
 .resize-handle { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 20; cursor: col-resize; }
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
 .resize-handle::after { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: transparent; transition: background 120ms; }
@@ -603,16 +621,6 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .tree-row.in-scope:hover { background: var(--bg-hover); }
 .tree-row.in-scope.active { background: var(--accent-soft); }
 .tree-row.selected.in-scope { background: var(--selection); }
-.tree-count {
-  flex: none; margin-left: auto; padding: 0 5px; min-width: 18px; height: 16px; border-radius: 8px;
-  display: inline-grid; place-items: center;
-  font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
-  color: var(--text-faint); background: color-mix(in srgb, var(--text) 6%, transparent);
-  transition: opacity 120ms ease;
-}
-.tree-row.current .tree-count, .tree-row.selected .tree-count { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-/* The row's + and … take the count's place on hover. */
-.tree-row:hover .tree-count, .tree-row:focus-within .tree-count, .tree-row.menu-open .tree-count { opacity: 0; }
 .tree-menu-sub { font-weight: 500; color: var(--text-faint); }
 /* The row menu lives in a portalled .db-popover, which already draws the frame. */
 .tree-menu-popover .tree-menu { border: 0; box-shadow: none; background: transparent; border-radius: 0; }
@@ -763,7 +771,10 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .page-pane { position: absolute; inset: 0; display: none; min-height: 0; }
 .page-pane.active { display: flex; }
 .page-document { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--bg); }
-.page-scroll { flex: 1; overflow: auto; scroll-behavior: smooth; }
+/* No smooth scroll-behavior here: it animates every scrollTop the editor writes (keeping the caret in view, restoring the
+   scroll position across an update), and the editor reads scrollTop back mid-animation, so typing made the page drift
+   up and down. Navigation that wants smooth scrolling asks for it (scrollIntoView({ behavior: "smooth" })). */
+.page-scroll { flex: 1; overflow: auto; }
 .page-editor { width: min(100%, var(--page-width, 780px)); margin: 0 auto; padding: 42px 52px 24px; }
 .page-editor:not(.kind-page) { padding-bottom: 140px; }
 /* Empty space under the last block: clicking it continues writing there. */
@@ -949,6 +960,29 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   font-family: var(--font-mono); font-size: 0.84em;
 }
 .noteral-editor .bn-block-content[data-content-type="codeBlock"] .bn-inline-content code { background: none; border: 0; padding: 0; color: inherit; font-size: inherit; }
+/* Text and highlight colours (selected text, whole blocks, dividers and every colour swatch)
+   on the warm option tones of styles/database.css instead of BlockNote's saturated set,
+   which turned to muddy fills behind light text in the dark theme. The tones switch with
+   the theme, so one mapping serves both (doubled class: beats BlockNote's dark-scheme rule). */
+.bn-root.bn-root, .bn-root.bn-root[data-color-scheme] {
+  --bn-colors-highlights-gray-text: var(--text-muted);     --bn-colors-highlights-gray-background: var(--tone-gray-bg);
+  --bn-colors-highlights-brown-text: var(--tone-brown-fg); --bn-colors-highlights-brown-background: var(--tone-brown-bg);
+  --bn-colors-highlights-red-text: var(--tone-red-fg);     --bn-colors-highlights-red-background: var(--tone-red-bg);
+  --bn-colors-highlights-orange-text: var(--tone-orange-fg); --bn-colors-highlights-orange-background: var(--tone-orange-bg);
+  --bn-colors-highlights-yellow-text: var(--tone-yellow-fg); --bn-colors-highlights-yellow-background: var(--tone-yellow-bg);
+  --bn-colors-highlights-green-text: var(--tone-green-fg); --bn-colors-highlights-green-background: var(--tone-green-bg);
+  --bn-colors-highlights-blue-text: var(--tone-blue-fg);   --bn-colors-highlights-blue-background: var(--tone-blue-bg);
+  --bn-colors-highlights-purple-text: var(--tone-purple-fg); --bn-colors-highlights-purple-background: var(--tone-purple-bg);
+  --bn-colors-highlights-pink-text: var(--tone-pink-fg);   --bn-colors-highlights-pink-background: var(--tone-pink-bg);
+}
+/* A highlight on part of a line: a soft marker with rounded ends on every line it wraps onto.
+   (One span per highlight: editorStyleSpecs ranks the colour marks outermost.) */
+.noteral-editor .bn-inline-content [data-style-type="backgroundColor"] {
+  padding: 0.08em 0.14em; border-radius: 0.24em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+/* Inline code inside a highlight: a see-through chip, so the highlight runs on unbroken. */
+.noteral-editor .bn-inline-content [data-style-type="backgroundColor"] code { background: color-mix(in srgb, var(--bg-raised) 55%, transparent); }
 /* Callout: icon + tinted box, on the database option tones (styles/database.css). */
 .noteral-editor .bn-block-content[data-content-type="callout"] { padding: 4px 0; }
 .noteral-editor .callout {
@@ -1003,6 +1037,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
    (NoteralSideMenuController): being inside the page's scroller, it makes the
    scroller clip them to the pane. Zero-size, so it never takes up room. */
 .noteral-editor .editor-handle-layer { position: relative; width: 0; height: 0; }
+/* While typing, until the pointer really moves (handlesWhileTyping.ts). */
+.noteral-editor .editor-handle-layer[data-typing] > * { opacity: 0 !important; pointer-events: none !important; }
 
 /* The block side menu: one column beside the block's first line, a short
    line, the six-dot grip, a short line, all centred on one axis. Hovering a
@@ -1128,13 +1164,28 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   position: fixed; top: -200px; left: -200px; background: var(--bg-raised); border-color: var(--border);
   box-shadow: var(--shadow-md); color: var(--text); pointer-events: none;
 }
+/* Where a dragged block lands: the app's 2px accent caret (as in the page tree),
+   for sidebar drops (.block-drop-line) and handle moves (BlockNote's drop cursor alike). */
 .block-drop-line {
   position: fixed; z-index: 1300; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.block-drop-line::before {
-  content: ""; position: absolute; left: -5px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--bg); border: 2px solid var(--accent); box-sizing: border-box;
+/* ProseMirror puts the drop cursor in the editor's offset parent (the page pane), outside .noteral-editor,
+   so these rules must not be scoped to the editor or the line is drawn transparent. */
+.prosemirror-dropcursor-block,
+.prosemirror-dropcursor-inline,
+.prosemirror-dropcursor-vertical { background: var(--accent); border-radius: 2px; pointer-events: none; }
+/* A small dot at the start marks the indent the block will land at. */
+.prosemirror-dropcursor-block::before {
+  content: ""; position: absolute; left: -3px; top: 50%; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent); transform: translateY(-50%);
+}
+/* Sliding between gaps reads as one line moving, not a second line appearing. */
+.prosemirror-dropcursor-block { transition-duration: 80ms; }
+/* Dropping into a toggle's children: a soft accent wash instead of BlockNote's blue box. */
+.noteral-editor .bn-block-outer[data-drop-target="true"]::after {
+  background-color: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: var(--radius-sm);
 }
 @media (hover: none) { .block-palette-grip { display: none; } }
 
@@ -1194,6 +1245,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   border-radius: 3px;
 }
 body.is-block-marquee { user-select: none; -webkit-user-select: none; cursor: default; }
+/* Embedded frames (custom views, plugin blocks) would swallow the pointer mid-drag:
+   the box or the dragged block would stop following it and never let go. */
+body.is-block-marquee iframe, body.is-content-dragging iframe, body.db-reordering iframe { pointer-events: none; }
 body.is-block-marquee .bn-side-menu { visibility: hidden; }
 
 /* The six-dots menu and its submenus. */
@@ -1237,6 +1291,9 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 }
 .handle-swatch.is-text { background: var(--bg); }
 .handle-swatch.is-background[data-background-color="default"] { background: var(--bg); }
+/* A divider's colour: a short rule in the colour the line will take. */
+.handle-swatch.is-line::after { content: ""; width: 10px; height: 2px; border-radius: 1px; background: currentColor; }
+.handle-swatch.is-line[data-text-color="default"] { color: var(--border-strong); }
 .page-link {
   /* Baseline alignment comes from the title text, so the chip sits on the line like a word. */
   display: inline-flex; align-items: baseline; gap: 4px; padding: 0 5px 0 4px; margin: 0 1px;
@@ -1618,10 +1675,21 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .workspace-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .workspace-footer-count { color: var(--text-faint); font-size: 10.5px; }
 .workspace-footer .secondary-button, .workspace-footer .primary-button { height: 28px; padding: 0 10px; font-size: 11.5px; }
-.workspace-create { display: flex; align-items: center; gap: 8px; width: 100%; }
+.workspace-create { display: flex; flex-direction: column; gap: 9px; width: 100%; min-width: 0; }
+.workspace-create-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .workspace-create .workspace-create-input { flex: 1; min-width: 0; height: 32px; background: var(--bg-raised); }
 .workspace-create .primary-button { height: 32px; }
 .workspace-create .text-button { height: 30px; }
+/* Where the new workspace is kept: a location switch and the folder it resolves to. */
+.workspace-create-where { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; }
+.workspace-create-where .segmented button:disabled { opacity: 0.6; }
+.workspace-create-path { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; color: var(--text-faint); font-size: 11px; }
+.workspace-create-path svg { flex: none; }
+/* Long paths keep their end (the workspace's own folder) and clip at the start. */
+.workspace-create-path-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+.workspace-create-path-text bdi { direction: ltr; unicode-bidi: isolate; }
+.workspace-create-error { flex: 1; min-width: 0; color: var(--danger); font-size: 11px; line-height: 1.35; }
+.workspace-create .workspace-create-change { flex: none; height: 26px; padding: 0 8px; font-size: 11px; }
 
 @media (max-width: 520px) {
   .modal-header { padding: 15px 13px 12px 15px; }
@@ -1634,7 +1702,10 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
   .workspace-item-action span { display: none; }
   .workspace-footer-count { display: none; }
   .workspace-footer .secondary-button, .workspace-footer .primary-button { flex: 1; justify-content: center; height: 36px; }
-  .workspace-create { flex-wrap: wrap; gap: 8px; }
+  .workspace-create-main { flex-wrap: wrap; gap: 8px; }
+  .workspace-create-where { flex-wrap: wrap; gap: 6px 10px; }
+  .workspace-create-where .segmented { flex: 1 1 100%; }
+  .workspace-create-where .segmented button { flex: 1; height: 30px; }
   .workspace-create .workspace-create-input { flex: 1 1 100%; width: 100%; height: 36px; }
   .workspace-create .text-button { height: 36px; margin-left: auto; }
   .workspace-create .primary-button { height: 36px; }

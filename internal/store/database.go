@@ -3,6 +3,8 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 )
@@ -129,6 +131,12 @@ func formatDBValue(p dbProperty, v any, row PageMeta, titles map[string]string) 
 			}
 		}
 		return strings.Join(names, ", ")
+	case "images", "files":
+		var names []string
+		for _, f := range dbFileValues(v) {
+			names = append(names, f.Name)
+		}
+		return strings.Join(names, ", ")
 	case "date":
 		if m, ok := v.(map[string]any); ok {
 			start, _ := m["start"].(string)
@@ -151,4 +159,47 @@ func formatDBValue(p dbProperty, v any, row PageMeta, titles map[string]string) 
 	default:
 		return fmt.Sprint(x)
 	}
+}
+
+// dbFile is one upload in an "images" or "files" property value: a workspace
+// asset URL and the name it was uploaded with.
+type dbFile struct {
+	URL  string
+	Name string
+}
+
+// dbFileValues reads an "images" / "files" value: a list of {url, name, size}
+// objects (bare URL strings are tolerated). Entries without a URL are skipped;
+// a missing name falls back to the URL's file name without its upload key.
+func dbFileValues(v any) []dbFile {
+	list, ok := v.([]any)
+	if !ok {
+		if v == nil {
+			return nil
+		}
+		list = []any{v}
+	}
+	var out []dbFile
+	for _, item := range list {
+		var f dbFile
+		switch x := item.(type) {
+		case string:
+			f.URL = strings.TrimSpace(x)
+		case map[string]any:
+			f.URL, _ = x["url"].(string)
+			f.Name, _ = x["name"].(string)
+		}
+		if f.URL == "" {
+			continue
+		}
+		if f.Name = strings.TrimSpace(f.Name); f.Name == "" {
+			base := path.Base(strings.SplitN(strings.SplitN(f.URL, "?", 2)[0], "#", 2)[0])
+			if unescaped, err := url.PathUnescape(base); err == nil {
+				base = unescaped
+			}
+			f.Name = storedAssetPrefix.ReplaceAllString(base, "")
+		}
+		out = append(out, f)
+	}
+	return out
 }

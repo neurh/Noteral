@@ -404,9 +404,44 @@ function extendRange(view: EditorView, up: boolean): void {
 /** Node views that handle their own pointer input. */
 export const ISOLATED_EMBEDS = ".db-block, .bn-block-content[data-content-type=\"database\"], [data-editor-isolated]";
 
+/**
+ * A press inside a selected embed (an inline database, a custom block) is a
+ * click on it, so the block selection lets go — the plugin's mousedown prop
+ * below never sees presses on the embed's buttons and inputs (node views stop
+ * them), hence the native listener. A click into an embedded frame only shows
+ * as the window losing focus to it.
+ */
+function releaseOnEmbedPress(view: EditorView) {
+  const inEmbed = (element: Element | null) => {
+    const embed = element?.closest(ISOLATED_EMBEDS);
+    return Boolean(embed && view.dom.contains(embed));
+  };
+  const onDown = (event: MouseEvent) => {
+    if (!isBlockSelection(view.state.selection)) return;
+    if (inEmbed(event.target instanceof Element ? event.target : null)) clearBlockSelection(view);
+  };
+  const onBlur = () => {
+    // The frame takes focus after the blur event.
+    setTimeout(() => {
+      if (view.isDestroyed || !isBlockSelection(view.state.selection)) return;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLIFrameElement && inEmbed(focused)) clearBlockSelection(view);
+    }, 0);
+  };
+  view.dom.addEventListener("mousedown", onDown, true);
+  window.addEventListener("blur", onBlur);
+  return {
+    destroy() {
+      view.dom.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("blur", onBlur);
+    },
+  };
+}
+
 export function blockSelectionPlugin(actions: BlockSelectionActions): Plugin {
   return new Plugin({
     key: blockSelectionKey,
+    view: releaseOnEmbedPress,
     props: {
       decorations(state) {
         const { selection } = state;

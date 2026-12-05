@@ -14,13 +14,22 @@ import (
 
 const welcomePageID = "pg_welcome"
 
+// defaultWorkspaceID is the workspace made on first run.
+const defaultWorkspaceID = "ws_default"
+
 type seedPage struct {
 	id, parent, title, icon, cover, kind, data string
 	doc                                        []any
 }
 
 func seedWelcomePage(ws *WorkspaceDB) error {
-	pages := welcomeLibrary()
+	// The first workspace's start page keeps its well-known id; later ones get
+	// their own, so no two workspaces share a page id (the app caches pages by id).
+	start := welcomePageID
+	if ws.ID != defaultWorkspaceID {
+		start = "pg_" + randomHex(8)
+	}
+	pages := welcomeLibraryWith(start)
 	tx, err := ws.DB.Begin()
 	if err != nil {
 		return err
@@ -40,11 +49,11 @@ func seedWelcomePage(ws *WorkspaceDB) error {
 	if err := refreshPropsText(tx, rowIDs...); err != nil {
 		return fmt.Errorf("seed welcome rows: %w", err)
 	}
-	ui, _ := json.Marshal(UISettings{Tabs: []string{welcomePageID}, ActiveTabID: welcomePageID, ActivePageID: welcomePageID})
+	ui, _ := json.Marshal(UISettings{Tabs: []string{start}, ActiveTabID: start, ActivePageID: start})
 	if _, err := tx.Exec(`INSERT INTO workspace_settings(key,value) VALUES('ui',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, string(ui)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO recent(page_id,opened_at) VALUES(?,?)`, welcomePageID, now); err != nil {
+	if _, err := tx.Exec(`INSERT INTO recent(page_id,opened_at) VALUES(?,?)`, start, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -76,18 +85,21 @@ func insertSeedPage(tx *sql.Tx, p seedPage, positions map[string]float64, now st
 }
 
 // welcomeLibrary lists the seeded items parents first, in sidebar order.
-func welcomeLibrary() []seedPage {
+func welcomeLibrary() []seedPage { return welcomeLibraryWith(welcomePageID) }
+
+// welcomeLibraryWith is the welcome library with its start page at id start.
+func welcomeLibraryWith(start string) []seedPage {
 	folder := "pg_" + randomHex(8)
 	writing := "pg_" + randomHex(8)
 	linking := "pg_" + randomHex(8)
 	reading := "pg_" + randomHex(8)
 	weekly := "pg_" + randomHex(8)
 	keys := "pg_" + randomHex(8)
-	ids := tourIDs{start: welcomePageID, writing: writing, linking: linking, reading: reading, weekly: weekly, keys: keys}
+	ids := tourIDs{start: start, writing: writing, linking: linking, reading: reading, weekly: weekly, keys: keys}
 
 	pages := []seedPage{
 		{id: folder, title: "Welcome", icon: "👋", kind: KindFolder},
-		{id: welcomePageID, parent: folder, title: "Welcome to Noteral", icon: "🏡", cover: "image:mountain-lake", doc: startHereDoc(ids)},
+		{id: start, parent: folder, title: "Welcome to Noteral", icon: "🏡", cover: "image:mountain-lake", doc: startHereDoc(ids)},
 		{id: writing, parent: folder, title: "Writing basics", icon: "✍️", cover: "gradient:apricot-silk", doc: writingDoc(ids)},
 		{id: linking, parent: folder, title: "Linking ideas", icon: "🔗", cover: "gradient:sea-glass", doc: linkingDoc(ids)},
 		{id: reading, parent: folder, title: "Reading list", icon: "📚", kind: KindDatabase, data: readingSchema()},

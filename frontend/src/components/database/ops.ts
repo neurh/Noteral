@@ -90,6 +90,7 @@ export function duplicateProperty(db: DatabaseApi, propertyId: string, viewId?: 
       const order = orderedPropertyIds({ ...schema, properties: schema.properties.filter((p) => p.id !== copy.id) }, view);
       order.splice(order.indexOf(propertyId) + 1, 0, copy.id);
       view.order = order;
+      if (view.align?.[propertyId]) view.align[copy.id] = view.align[propertyId];
       if (view.hidden.includes(propertyId) || (view.id !== viewId && (view.type === "gallery" || view.type === "list"))) view.hidden = [...view.hidden, copy.id];
     }
   });

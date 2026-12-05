@@ -139,8 +139,104 @@
 .noteral-editor .bn-block-content[data-content-type="divider"] { padding: 10px 0; }
 .noteral-editor .bn-block-content[data-content-type="divider"] hr {
   height: 1px; margin: 0; border: 0;
-  background: linear-gradient(90deg, transparent, var(--border) 10%, var(--border) 90%, transparent);
+  --divider-line: var(--border);
+  background: linear-gradient(90deg, transparent, var(--divider-line) 10%, var(--divider-line) 90%, transparent);
 }
+/* BlockNote tints a selected block with a translucent blue layer (> ::after). On a 1px line that layer
+   mixes into whatever colour was just picked (red turns purple), so a selected divider skips it;
+   the block highlight around it already shows it is selected. */
+.noteral-editor :is(.bn-block-content.ProseMirror-selectednode, .ProseMirror-selectednode > .bn-block-content)[data-content-type="divider"]:not([data-line-style="diamond"]) > *::after {
+  display: none;
+}
+/* The diamond style draws its shape in that same ::after: keep the shape, drop the tint. */
+.noteral-editor :is(.bn-block-content.ProseMirror-selectednode, .ProseMirror-selectednode > .bn-block-content)[data-content-type="divider"][data-line-style="diamond"] > hr::after {
+  box-shadow: none; border-radius: 0;
+}
+/* A coloured divider (block menu → Color → Line). The palette's text tones are deep so words stay
+   readable; on a 1px rule they read as brown or black ("red" is #8d3a2f). Lines get brighter tones of
+   the same colours, per theme, shared by the editor, canvas cards and the menu swatches. */
+:root {
+  --line-gray: #9b948a;
+  --line-brown: #9a6a45;
+  --line-red: #d0493a;
+  --line-orange: #d9772b;
+  --line-yellow: #c99a1a;
+  --line-green: #3f9a5c;
+  --line-blue: #3b7fc0;
+  --line-purple: #8a63c4;
+  --line-pink: #c9568a;
+}
+[data-theme="dark"] {
+  --line-gray: #8f887e;
+  --line-brown: #c99a78;
+  --line-red: #ee7b6a;
+  --line-orange: #f0a060;
+  --line-yellow: #e6c35a;
+  --line-green: #6fc48a;
+  --line-blue: #6fa8dc;
+  --line-purple: #b296e0;
+  --line-pink: #e58ab0;
+}
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="gray"] hr, .cpc-divider.cpc-fg-gray, .handle-swatch.is-line[data-text-color="gray"] { --divider-line: var(--line-gray); color: var(--line-gray); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="brown"] hr, .cpc-divider.cpc-fg-brown, .handle-swatch.is-line[data-text-color="brown"] { --divider-line: var(--line-brown); color: var(--line-brown); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="red"] hr, .cpc-divider.cpc-fg-red, .handle-swatch.is-line[data-text-color="red"] { --divider-line: var(--line-red); color: var(--line-red); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="orange"] hr, .cpc-divider.cpc-fg-orange, .handle-swatch.is-line[data-text-color="orange"] { --divider-line: var(--line-orange); color: var(--line-orange); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="yellow"] hr, .cpc-divider.cpc-fg-yellow, .handle-swatch.is-line[data-text-color="yellow"] { --divider-line: var(--line-yellow); color: var(--line-yellow); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="green"] hr, .cpc-divider.cpc-fg-green, .handle-swatch.is-line[data-text-color="green"] { --divider-line: var(--line-green); color: var(--line-green); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="blue"] hr, .cpc-divider.cpc-fg-blue, .handle-swatch.is-line[data-text-color="blue"] { --divider-line: var(--line-blue); color: var(--line-blue); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="purple"] hr, .cpc-divider.cpc-fg-purple, .handle-swatch.is-line[data-text-color="purple"] { --divider-line: var(--line-purple); color: var(--line-purple); }
+.noteral-editor .bn-block-content[data-content-type="divider"][data-text-color="pink"] hr, .cpc-divider.cpc-fg-pink, .handle-swatch.is-line[data-text-color="pink"] { --divider-line: var(--line-pink); color: var(--line-pink); }
+
+/*
+ * Divider styles (block menu → Style). Shared by the editor's rule (the style sits on its block),
+ * canvas page cards and the menu's previews (the style sits on the <hr class="divider-rule">).
+ * Every style draws in --divider-line.
+ */
+:is(.bn-block-content[data-content-type="divider"][data-line-style="solid"] > hr, hr.divider-rule[data-line-style="solid"]) {
+  height: 1px; background: var(--divider-line);
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="thick"] > hr, hr.divider-rule[data-line-style="thick"]) {
+  height: 3px; border-radius: 2px; background: var(--divider-line);
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="dashed"] > hr, hr.divider-rule[data-line-style="dashed"]) {
+  height: 2px; background: repeating-linear-gradient(90deg, var(--divider-line) 0 8px, transparent 8px 14px);
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="dotted"] > hr, hr.divider-rule[data-line-style="dotted"]) {
+  height: 3px; background: radial-gradient(circle, var(--divider-line) 1.4px, transparent 1.6px) 0 50% / 8px 3px repeat-x;
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="double"] > hr, hr.divider-rule[data-line-style="double"]) {
+  height: 4px; background: linear-gradient(var(--divider-line) 0 1px, transparent 1px 3px, var(--divider-line) 3px 4px);
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="wave"] > hr, hr.divider-rule[data-line-style="wave"]) {
+  height: 6px; background: var(--divider-line);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='6' viewBox='0 0 16 6'%3E%3Cpath d='M0 3 Q4 0 8 3 T16 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E") 0 0 / 16px 6px repeat-x;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='6' viewBox='0 0 16 6'%3E%3Cpath d='M0 3 Q4 0 8 3 T16 3' fill='none' stroke='black' stroke-width='1.4'/%3E%3C/svg%3E") 0 0 / 16px 6px repeat-x;
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="diamond"] > hr, hr.divider-rule[data-line-style="diamond"]) {
+  position: relative; overflow: visible; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--divider-line) 10%, var(--divider-line) calc(50% - 10px), transparent calc(50% - 10px) calc(50% + 10px), var(--divider-line) calc(50% + 10px), var(--divider-line) 90%, transparent);
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="diamond"] > hr, hr.divider-rule[data-line-style="diamond"])::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px;
+  background: var(--divider-line); transform: translate(-50%, -50%) rotate(45deg);
+}
+:is(.bn-block-content[data-content-type="divider"][data-line-style="dots"] > hr, hr.divider-rule[data-line-style="dots"]) {
+  /* Three dots in the middle; drawn as backgrounds because the editor stretches the rule full width. */
+  --divider-dot: radial-gradient(circle, var(--divider-line) 2.4px, transparent 2.8px);
+  height: 6px;
+  background: var(--divider-dot) calc(50% - 22px) 50% / 6px 6px no-repeat, var(--divider-dot) 50% 50% / 6px 6px no-repeat,
+    var(--divider-dot) calc(50% + 22px) 50% / 6px 6px no-repeat;
+}
+
+/* The block menu's Style previews. */
+.divider-style-swatch { display: inline-flex; align-items: center; width: 34px; height: 16px; }
+.divider-style-swatch .divider-rule { flex: 1; height: 1px; margin: 0; border: 0; --divider-line: var(--text-muted); background: var(--divider-line); }
+.divider-style-swatch .divider-rule[data-line-style="line"] { background: linear-gradient(90deg, transparent, var(--divider-line) 25%, var(--divider-line) 75%, transparent); }
+.divider-style-swatch .divider-rule[data-line-style="dots"] {
+  background: var(--divider-dot) calc(50% - 10px) 50% / 6px 6px no-repeat, var(--divider-dot) 50% 50% / 6px 6px no-repeat,
+    var(--divider-dot) calc(50% + 10px) 50% / 6px 6px no-repeat;
+}
+.divider-style-swatch .divider-rule[data-line-style="diamond"] { background: linear-gradient(90deg, var(--divider-line) calc(50% - 7px), transparent calc(50% - 7px) calc(50% + 7px), var(--divider-line) calc(50% + 7px)); }
 
 /* ── Images, video, audio and files ──────────────────────────────────── */
 .noteral-editor [data-file-block] .bn-visual-media {

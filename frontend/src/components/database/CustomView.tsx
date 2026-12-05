@@ -1,10 +1,15 @@
+import { Check, Copy, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
+import { draftInAssistant } from "../../assistant/quickActions";
+import { writeClipboardText } from "../../lib/editorMenuActions";
+import { useAppStore } from "../../store";
 import {
   DEFAULT_CUSTOM_VIEW,
   TITLE_ID,
   cellText,
   cellValue,
   dateStart,
+  fileValues,
   isComputed,
   optionById,
   propertyById,
@@ -16,17 +21,16 @@ import {
 } from "../../lib/database";
 import { APP_VIEW_PERMISSIONS, ViewFrame } from "../ViewFrame";
 import { Modal } from "../Modal";
+import { CUSTOM_VIEW_MAX_ROWS, customViewMention, customViewPrompt, customViewReference } from "./customViewApi";
 import { updateView } from "./ops";
 import type { DatabaseApi } from "./useDatabase";
 
-/** Most rows handed to a custom view (keeps messages small). */
-const MAX_ROWS = 2000;
-
 /**
  * Defines `noteral.database` inside the frame. Runs before the author's
- * markup so their scripts can use it straight away.
+ * markup so their scripts can use it straight away. Its members are documented in
+ * CUSTOM_VIEW_API (customViewApi.ts); keep the two in step.
  */
-const PRELUDE = `<script>(function(){
+export const PRELUDE = `<script>(function(){
 var N=window.noteral,L=[];
 function data(){return (N.props&&N.props.database)||{schema:[],view:{},rows:[]};}
 var D={
@@ -92,6 +96,11 @@ export function storedValue(property: Property, value: unknown): unknown {
       if (typeof value === "object" && value && "start" in value) return value;
       return { start: String(value) };
     }
+    case "images":
+    case "files": {
+      const files = fileValues(value);
+      return files.length ? files : undefined;
+    }
     default:
       return String(value);
   }
@@ -133,7 +142,7 @@ export function CustomView({ db, view, rows, inline }: { db: DatabaseApi; view: 
           type: propertyKind(property),
           options: property.options?.map((option) => ({ name: option.name, color: option.color })),
         })),
-        rows: rows.slice(0, MAX_ROWS).map((row) => frameRow(row, properties)),
+        rows: rows.slice(0, CUSTOM_VIEW_MAX_ROWS).map((row) => frameRow(row, properties)),
         total: rows.length,
       },
     }),
@@ -179,25 +188,60 @@ export function CustomView({ db, view, rows, inline }: { db: DatabaseApi; view: 
 
 /** Edits the HTML of a custom view. */
 export function CustomViewEditor({ db, view, onClose }: { db: DatabaseApi; view: DatabaseView; onClose: () => void }) {
-  const [draft, setDraft] = useState(view.custom?.html || DEFAULT_CUSTOM_VIEW);
+  const saved = view.custom?.html || DEFAULT_CUSTOM_VIEW;
+  const [draft, setDraft] = useState(saved);
   const [height, setHeight] = useState(view.custom?.height ? String(view.custom.height) : "");
-  const save = () => {
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const context = { name: db.meta?.title ?? "", schema: db.schema, view, code: draft };
+  const reference = useMemo(() => customViewReference(), []);
+  // Built only while the section is open (it reads the theme tokens).
+  const prompt = promptOpen ? customViewPrompt(context) : "";
+  const store = () => {
     const parsed = Number(height);
+    const nextHeight = Number.isFinite(parsed) && parsed >= 120 ? Math.min(2400, Math.round(parsed)) : undefined;
+    if (draft === saved && nextHeight === view.custom?.height) return;
     updateView(db, view.id, (target) => {
-      target.custom = { html: draft, height: Number.isFinite(parsed) && parsed >= 120 ? Math.min(2400, Math.round(parsed)) : undefined };
+      target.custom = { html: draft, height: nextHeight };
     });
+  };
+  const save = () => {
+    store();
     onClose();
+  };
+  /** Hands the view to the sidebar assistant. Edits are saved first, so its changes build on them. */
+  const askAi = () => {
+    store();
+    onClose();
+    const starter = draft.trim() === DEFAULT_CUSTOM_VIEW.trim();
+    const mention = customViewMention({ ...context, databaseId: db.meta?.id ?? "" });
+    draftInAssistant(starter ? "Build this custom view to show " : "Change this custom view: ", "edit", [mention]);
+  };
+  const copyPrompt = async () => {
+    if (await writeClipboardText(customViewPrompt(context))) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } else useAppStore.getState().notify("Couldn't copy the prompt.", "error");
   };
   return (
     <Modal
       open
       title="Custom view code"
-      subtitle="HTML, CSS and scripts. Use noteral.database for the rows; the assistant can write this for you."
+      subtitle="HTML, CSS and scripts. Use noteral.database for the rows, or ask AI to write it for you."
       onClose={onClose}
       width="large"
       className="db-custom-editor"
       footer={
         <>
+          <button
+            type="button"
+            className="secondary-button db-custom-ask"
+            title="Save and ask the sidebar assistant to write or change this view"
+            onClick={askAi}
+          >
+            <Sparkles size={14} aria-hidden />
+            Ask AI
+          </button>
           <label className="db-custom-height">
             Inline height
             <input className="db-input" type="number" min={120} max={2400} placeholder="Auto" value={height} onChange={(event) => setHeight(event.target.value)} />
@@ -236,15 +280,18 @@ export function CustomViewEditor({ db, view, onClose }: { db: DatabaseApi; view:
       />
       <details className="db-custom-help">
         <summary>noteral.database reference</summary>
-        <pre>{`noteral.database.rows        // [{ id, title, icon, values: { [name]: raw }, cells: { [name]: text } }]
-noteral.database.schema      // [{ id, name, type, options? }]
-noteral.database.onChange(fn)          // called now and whenever rows change
-noteral.database.openRow(id)
-noteral.database.setValue(id, "Status", "Done")
-noteral.database.setTitle(id, "New title")
-noteral.database.addRow({ Status: "Todo" }, "Title")
-noteral.database.deleteRow(id)
-Kit classes: n-list, n-item, n-card, n-grid, n-row, n-col, n-chip, n-btn, n-muted, n-faint`}</pre>
+        <pre>{reference}</pre>
+      </details>
+      <details className="db-custom-help db-custom-prompt" onToggle={(event) => setPromptOpen(event.currentTarget.open)}>
+        <summary>Prompt for any AI</summary>
+        <div className="db-custom-prompt-head">
+          <span>Paste this into any AI chat. It explains how custom views work, lists this collection's properties and the current code, and asks you what you want before writing anything.</span>
+          <button type="button" className="secondary-button db-custom-copy" onClick={() => void copyPrompt()}>
+            {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            {copied ? "Copied" : "Copy prompt"}
+          </button>
+        </div>
+        {promptOpen ? <pre className="db-custom-prompt-text">{prompt}</pre> : null}
       </details>
     </Modal>
   );

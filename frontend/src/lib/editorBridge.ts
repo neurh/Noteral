@@ -210,6 +210,10 @@ export const editorBridge = {
   forget(pageId: string, json?: string) {
     if (json === undefined || detached.get(pageId)?.json === json) detached.delete(pageId);
   },
+  /** Drops every detached editor's text: the workspace changed, and page ids belong to one workspace. */
+  forgetAll() {
+    detached.clear();
+  },
   has(pageId: string): boolean {
     return handles.has(pageId);
   },

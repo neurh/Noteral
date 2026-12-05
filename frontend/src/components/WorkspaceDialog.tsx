@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, Check, FolderOpen, Layers, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { api, type DeletedWorkspace, type Workspace } from "../lib/api";
 import { formatBytes } from "../lib/backups";
 import { useAppStore } from "../store";
@@ -45,7 +45,40 @@ export function WorkspaceDialog() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
+  // Where a new workspace goes: the app data folder, or a folder the person picks
+  // (the workspace gets its own subfolder inside it).
+  const [location, setLocation] = useState<"default" | "custom">("default");
+  const [parent, setParent] = useState("");
+  const [folder, setFolder] = useState("");
+  const [folderError, setFolderError] = useState("");
+  const [choosing, setChoosing] = useState(false);
   const newButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+
+  // Show the folder the workspace will be created in, following the name as it is typed.
+  useEffect(() => {
+    if (!creating) return;
+    const chosen = location === "custom" ? parent : "";
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api
+        .workspaceFolder(chosen, name.trim() || "Workspace")
+        .then((path) => {
+          if (!live) return;
+          setFolder(path);
+          setFolderError("");
+        })
+        .catch((error) => {
+          if (!live) return;
+          setFolder("");
+          setFolderError(error instanceof Error ? error.message : String(error));
+        });
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [creating, location, parent, name]);
 
   useEffect(() => {
     if (!open) return;
@@ -109,19 +142,51 @@ export function WorkspaceDialog() {
       setOpening(null);
       setConfirming(null);
       setPurging(null);
+      resetLocation();
     }
   }, [open]);
+
+  function resetLocation() {
+    setLocation("default");
+    setParent("");
+    setFolder("");
+    setFolderError("");
+  }
+
+  async function chooseFolder() {
+    if (choosing) return;
+    setChoosing(true);
+    try {
+      const picked = await api.chooseWorkspaceFolder();
+      if (picked) {
+        setParent(picked);
+        setLocation("custom");
+      }
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), "error");
+    }
+    setChoosing(false);
+    requestAnimationFrame(() => nameInput.current?.focus());
+  }
+
+  function pickLocation(next: "default" | "custom") {
+    if (next === "default") setLocation("default");
+    else if (parent) setLocation("custom");
+    else void chooseFolder();
+  }
 
   async function create() {
     const clean = name.trim();
     if (!clean || busy) return;
+    if (location === "custom" && (!parent || folderError)) return;
     const previousId = useAppStore.getState().workspace?.id;
     setBusy(true);
-    await createWorkspace(clean);
+    await createWorkspace(clean, location === "custom" ? parent : undefined);
     setBusy(false);
     if (useAppStore.getState().workspace?.id === previousId) return;
     setName("");
     setCreating(false);
+    resetLocation();
     setOverlay(null);
   }
 
@@ -162,6 +227,7 @@ export function WorkspaceDialog() {
   function cancelCreate() {
     setCreating(false);
     setName("");
+    resetLocation();
     requestAnimationFrame(() => newButton.current?.focus());
   }
 
@@ -179,31 +245,83 @@ export function WorkspaceDialog() {
       footer={
         creating ? (
           <div className="workspace-create">
-            <input
-              className="inline-input workspace-create-input"
-              value={name}
-              placeholder="Workspace name"
-              aria-label="New workspace name"
-              autoFocus
-              disabled={busy}
-              onChange={(event) => setName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void create();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  cancelCreate();
-                }
-              }}
-            />
-            <button type="button" className="text-button" onClick={cancelCreate} disabled={busy}>
-              Cancel
-            </button>
-            <button type="button" className="primary-button" disabled={!name.trim() || busy} onClick={() => void create()}>
-              {busy ? "Creating…" : "Create workspace"}
-            </button>
+            <div className="workspace-create-main">
+              <input
+                ref={nameInput}
+                className="inline-input workspace-create-input"
+                value={name}
+                placeholder="Workspace name"
+                aria-label="New workspace name"
+                autoFocus
+                disabled={busy}
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void create();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelCreate();
+                  }
+                }}
+              />
+              <button type="button" className="text-button" onClick={cancelCreate} disabled={busy}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={!name.trim() || busy || (location === "custom" && (!parent || !!folderError))}
+                onClick={() => void create()}
+              >
+                {busy ? "Creating…" : "Create workspace"}
+              </button>
+            </div>
+            <div className="workspace-create-where">
+              <div className="segmented" role="radiogroup" aria-label="Where to keep the workspace">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={location === "default"}
+                  className={location === "default" ? "active" : ""}
+                  disabled={busy}
+                  onClick={() => pickLocation("default")}
+                >
+                  Default location
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={location === "custom"}
+                  className={location === "custom" ? "active" : ""}
+                  disabled={busy || choosing}
+                  onClick={() => pickLocation("custom")}
+                >
+                  Choose folder…
+                </button>
+              </div>
+              {folderError ? (
+                <span className="workspace-create-error" role="alert">
+                  {folderError}
+                </span>
+              ) : (
+                <span
+                  className="workspace-create-path"
+                  title={location === "custom" ? folder : `Noteral's app data folder\n${folder}`}
+                >
+                  <FolderOpen size={13} aria-hidden="true" />
+                  <span className="workspace-create-path-text">
+                    <bdi>{folder || "…"}</bdi>
+                  </span>
+                </span>
+              )}
+              {location === "custom" && parent ? (
+                <button type="button" className="text-button workspace-create-change" disabled={busy || choosing} onClick={() => void chooseFolder()}>
+                  Change…
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : (
           <div className="workspace-footer">

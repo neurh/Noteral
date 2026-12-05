@@ -182,6 +182,13 @@ func (s *Store) writeBackup(ctx context.Context, dir string) error {
 			return err
 		}
 		ws, err := s.workspace(id)
+		if err != nil && s.info.CustomWorkspaceRoot(id) != "" {
+			// A workspace in a chosen folder can be out of reach (an unplugged
+			// drive); back up the rest rather than nothing.
+			log.Printf("noteral: daily backup skipped workspace %s: %v", id, err)
+			delete(names, id)
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("open workspace %s for backup: %w", id, err)
 		}

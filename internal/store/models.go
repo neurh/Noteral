@@ -10,6 +10,9 @@ type Workspace struct {
 	UpdatedAt    string `json:"updatedAt"`
 	LastOpenedAt string `json:"lastOpenedAt"`
 	PageCount    int    `json:"pageCount"`
+	// Path is the folder the workspace lives in when it was created outside
+	// the app data folder; empty for the default location.
+	Path string `json:"path"`
 }
 
 // Page kinds. A folder is a body-less container in the page tree; a database

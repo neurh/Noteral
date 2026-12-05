@@ -122,6 +122,7 @@ export function pruneProperty(schema: DatabaseSchema, propertyId: string) {
     view.hidden = view.hidden.filter((id) => id !== propertyId);
     view.order = view.order.filter((id) => id !== propertyId);
     delete view.widths[propertyId];
+    if (view.align) delete view.align[propertyId];
     if (view.groupBy === propertyId) view.groupBy = undefined;
     if (view.dateProperty === propertyId) view.dateProperty = undefined;
   }

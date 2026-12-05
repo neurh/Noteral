@@ -15,6 +15,7 @@ import {
   removeBlocks,
   requestMoveBlocks,
   setBlocksColor,
+  setDividerStyle,
   turnBlocksInto,
   type ColorKind,
 } from "../lib/blockActions";
@@ -28,6 +29,7 @@ import { popups, type PopupMenuItem } from "../lib/popups";
 import { tagAt } from "../lib/tagDecorations";
 import { useAppStore } from "../store";
 import { contributedMenuEntries } from "./ContributedMenuItems";
+import { DIVIDER_STYLES, allDividers, dividerStyleOf } from "./DividerBlock";
 import { assistantSelectionItems, normalizeLinkInput } from "./EditorToolbars";
 
 /**
@@ -374,7 +376,7 @@ function colorItems(editor: AnyEditor, blocks: AnyBlock[], ids: string[]): Popup
     const current = values.size === 1 ? [...values][0] : undefined;
     items.push({
       id: kind === "textColor" ? "text-color" : "background-color",
-      label: kind === "textColor" ? "Text color" : "Background",
+      label: kind === "textColor" ? (allDividers(colored) ? "Line color" : "Text color") : "Background",
       icon: kind === "textColor" ? "baseline" : "paint-bucket",
       children: BLOCK_COLORS.map((color) => ({
         id: `${kind}-${color}`,
@@ -466,6 +468,21 @@ function blockItems(editor: AnyEditor, ids: string[], options: EditorMenuOptions
     const turnInto = allText ? turnIntoItems(editor, blocks, ids) : [];
     if (turnInto.length) items.push({ id: "turn-into", label: "Turn into", icon: "repeat-2", children: turnInto });
     items.push(...colorItems(editor, blocks, ids));
+    if (allDividers(blocks)) {
+      const styles = new Set(blocks.map((b) => dividerStyleOf((b.props as Record<string, unknown>).lineStyle)));
+      const current = styles.size === 1 ? [...styles][0] : undefined;
+      items.push({
+        id: "line-style",
+        label: "Line style",
+        icon: "shapes",
+        children: DIVIDER_STYLES.map((style) => ({
+          id: `line-style-${style.value}`,
+          label: style.label,
+          checked: current === style.value,
+          run: () => setDividerStyle(editor, ids, style.value),
+        })),
+      });
+    }
     items.push({ id: "duplicate", label: "Duplicate", icon: "copy-plus", hint: mode === "blocks" ? `${MOD}D` : undefined, run: () => duplicateBlocks(editor, ids) });
   }
   if (single && pageId) {
@@ -569,6 +586,8 @@ export function buildEditorMenu(options: EditorMenuOptions, target: PointerTarge
  * event alone) when the click belongs to someone else: a field inside the
  * page, an embed with its own menu, or Shift held for the browser's menu.
  */
+const DATABASE_EMBED = ".db-block, .bn-block-content[data-content-type=\"database\"]";
+
 export function openEditorContextMenu(event: PointerLike, options: EditorMenuOptions): boolean {
   const { editor } = options;
   const view = editor.prosemirrorView;
@@ -578,6 +597,9 @@ export function openEditorContextMenu(event: PointerLike, options: EditorMenuOpt
   // Fields inside the page (a caption, a collection's cells) keep their own menu.
   const field = element.closest("input, textarea, select, [contenteditable='true']");
   if (field && field !== view.dom) return false;
+  // An inline database owns its right-clicks (rows, cards and view tabs have their
+  // own menus); the click must not select and highlight the whole block.
+  if (element.closest(DATABASE_EMBED)) return false;
 
   const target = readTarget(view, element);
   const coords = { left: event.clientX, top: event.clientY };

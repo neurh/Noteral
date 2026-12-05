@@ -1,5 +1,12 @@
 /* The page editor's floating toolbars: the selection toolbar and the link toolbar. */
 
+/* Fixed above the text (EditorToolbars.tsx); hidden while that text is scrolled out of its pane. */
+.noteral-editor [data-text-offscreen] { visibility: hidden !important; pointer-events: none; }
+
+/* BlockNote opens the selection toolbar for a selected block with no text (a divider, a table of contents); every
+   button then hides itself and only the empty frame would show, as a small ring above the block. */
+.noteral-editor .bn-formatting-toolbar:not(:has(> :not(.editor-toolbar-sep))) { display: none; }
+
 .noteral-editor .bn-toolbar {
   align-items: center; gap: 1px; padding: 4px;
   max-width: calc(100vw - 16px);

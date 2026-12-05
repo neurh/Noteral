@@ -189,7 +189,8 @@ interface AppState {
 
   bootstrapApp: () => Promise<void>;
   openWorkspace: (id: string) => Promise<void>;
-  createWorkspace: (name: string) => Promise<void>;
+  /** parent: a folder to create the workspace in (inside a new subfolder); omitted = the app data folder. */
+  createWorkspace: (name: string, parent?: string) => Promise<void>;
   renameWorkspace: (id: string, name: string) => Promise<void>;
   /** Moves a workspace other than the open one to Deleted workspaces. */
   deleteWorkspace: (id: string) => Promise<boolean>;
@@ -922,6 +923,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       saveChains.clear();
       editVersions.clear();
       savedVersions.clear();
+      savedJson.clear();
+      editorBridge.forgetAll();
       set({
         workspace: snapshot.workspace,
         workspaces,
@@ -965,7 +968,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  createWorkspace: async (name) => {
+  createWorkspace: async (name, parent) => {
     try {
       const saved = await get().saveAll();
       if (!saved && get().workspace) {
@@ -976,7 +979,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         clearTimeout(tabTimer);
         tabTimer = null;
       }
-      const snapshot = await api.createWorkspace(name);
+      const snapshot = parent ? await api.createWorkspaceIn(name, parent) : await api.createWorkspace(name);
       const workspaces = list(await api.listWorkspaces());
       set({ workspaces, workspace: snapshot.workspace });
       for (const timer of saveTimers.values()) clearTimeout(timer);
@@ -985,6 +988,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       pageLoads.clear();
       editVersions.clear();
       savedVersions.clear();
+      savedJson.clear();
+      editorBridge.forgetAll();
       const normalized = normalizeSnapshot(snapshot);
       set({
         closedTabs: [],

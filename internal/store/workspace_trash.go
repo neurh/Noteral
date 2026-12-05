@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -34,6 +37,9 @@ type DeletedWorkspace struct {
 	DeletedAt   string `json:"deletedAt"`
 	PageCount   int    `json:"pageCount"`
 	Size        int64  `json:"size"`
+	// path is the chosen folder the workspace lived in, if any; restoring
+	// puts it back there when that folder is still free.
+	path string
 }
 
 type deletedManifest struct {
@@ -42,6 +48,7 @@ type deletedManifest struct {
 	CreatedAt   string `json:"createdAt"`
 	DeletedAt   string `json:"deletedAt"`
 	PageCount   int    `json:"pageCount"`
+	Path        string `json:"path,omitempty"`
 }
 
 // DeletedWorkspacesDir holds workspaces removed from the workspace list.
@@ -98,8 +105,8 @@ func (s *Store) DeleteWorkspace(id string) (DeletedWorkspace, error) {
 	now := time.Now()
 	entryID := strconv.FormatInt(now.UnixMilli(), 10) + "-" + id
 	entry := filepath.Join(s.DeletedWorkspacesDir(), entryID)
-	manifest := deletedManifest{WorkspaceID: id, Name: w.Name, CreatedAt: w.CreatedAt, DeletedAt: now.UTC().Format(time.RFC3339Nano), PageCount: w.PageCount}
 	root := s.info.WorkspaceRoot(id)
+	manifest := deletedManifest{WorkspaceID: id, Name: w.Name, CreatedAt: w.CreatedAt, DeletedAt: now.UTC().Format(time.RFC3339Nano), PageCount: w.PageCount, Path: s.info.CustomWorkspaceRoot(id)}
 
 	s.mu.Lock()
 	if s.closed {
@@ -114,7 +121,7 @@ func (s *Store) DeleteWorkspace(id string) (DeletedWorkspace, error) {
 	}
 	moveErr := writeDeletedManifest(root, manifest)
 	if moveErr == nil {
-		if moveErr = os.Rename(root, entry); moveErr != nil {
+		if moveErr = moveDir(root, entry); moveErr != nil {
 			_ = os.Remove(filepath.Join(root, deletedManifestName))
 		}
 	}
@@ -142,13 +149,14 @@ func (s *Store) DeleteWorkspace(id string) (DeletedWorkspace, error) {
 	if err != nil {
 		// Put the folder back so the workspace is exactly as it was.
 		s.mu.Lock()
-		if os.Rename(entry, root) == nil {
+		if moveDir(entry, root) == nil {
 			_ = os.Remove(filepath.Join(root, deletedManifestName))
 			delete(s.gone, id)
 		}
 		s.mu.Unlock()
 		return DeletedWorkspace{}, fmt.Errorf("remove workspace from list: %w", err)
 	}
+	s.info.SetWorkspaceRoot(id, "")
 	log.Printf("noteral: moved workspace %s to %s", id, entry)
 	return DeletedWorkspace{ID: entryID, WorkspaceID: id, Name: w.Name, CreatedAt: w.CreatedAt, DeletedAt: manifest.DeletedAt, PageCount: w.PageCount, Size: treeSize(entry)}, nil
 }
@@ -206,6 +214,7 @@ func (s *Store) readDeleted(entryID string) (DeletedWorkspace, bool) {
 				item.DeletedAt = man.DeletedAt
 			}
 			item.PageCount = man.PageCount
+			item.path = man.Path
 		}
 	}
 	item.Size = treeSize(dir)
@@ -231,10 +240,19 @@ func (s *Store) RestoreDeletedWorkspace(entryID string) (Workspace, error) {
 	if err != nil {
 		return Workspace{}, err
 	}
-	if _, statErr := os.Stat(s.info.WorkspaceRoot(id)); taken > 0 || statErr == nil {
+	if _, statErr := os.Stat(s.info.DefaultWorkspaceRoot(id)); taken > 0 || statErr == nil {
 		id = "ws_" + randomHex(8)
 	}
-	root := s.info.WorkspaceRoot(id)
+	// A workspace from a chosen folder goes back there if that folder is
+	// still free and its parent still exists; otherwise to the default place.
+	root, custom := s.info.DefaultWorkspaceRoot(id), ""
+	if item.path != "" {
+		if _, err := os.Lstat(item.path); errors.Is(err, fs.ErrNotExist) {
+			if st, err := os.Stat(filepath.Dir(item.path)); err == nil && st.IsDir() {
+				root, custom = item.path, item.path
+			}
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
 		return Workspace{}, err
 	}
@@ -244,16 +262,18 @@ func (s *Store) RestoreDeletedWorkspace(entryID string) (Workspace, error) {
 		s.mu.Unlock()
 		return Workspace{}, errors.New("store is closed")
 	}
-	if err := os.Rename(entry, root); err != nil {
+	if err := moveDir(entry, root); err != nil {
 		s.mu.Unlock()
 		return Workspace{}, fmt.Errorf("move workspace back: %w", err)
 	}
+	s.info.SetWorkspaceRoot(id, custom)
 	putBack := func(cause error) (Workspace, error) {
 		if ws, ok := s.workspaces[id]; ok {
 			_ = ws.DB.Close()
 			delete(s.workspaces, id)
 		}
-		_ = os.Rename(root, entry)
+		s.info.SetWorkspaceRoot(id, "")
+		_ = moveDir(root, entry)
 		return Workspace{}, cause
 	}
 	delete(s.gone, id)
@@ -281,7 +301,7 @@ func (s *Store) RestoreDeletedWorkspace(entryID string) (Workspace, error) {
 	}
 	name := cleanWorkspaceName(item.Name)
 	s.appMu.Lock()
-	_, err = s.appDB.Exec(`INSERT INTO workspaces(id,name,created_at,updated_at,last_opened_at,position) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(position),0)+1 FROM workspaces))`, id, name, created, now, now)
+	_, err = s.appDB.Exec(`INSERT INTO workspaces(id,name,created_at,updated_at,last_opened_at,position,path) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(position),0)+1 FROM workspaces),?)`, id, name, created, now, now, custom)
 	s.appMu.Unlock()
 	if err != nil {
 		s.mu.Lock()
@@ -290,7 +310,29 @@ func (s *Store) RestoreDeletedWorkspace(entryID string) (Workspace, error) {
 	}
 	_ = os.Remove(filepath.Join(root, deletedManifestName))
 	log.Printf("noteral: restored deleted workspace %s as %s", entryID, id)
-	return Workspace{ID: id, Name: name, CreatedAt: created, UpdatedAt: now, LastOpenedAt: now, PageCount: pages}, nil
+	return Workspace{ID: id, Name: name, CreatedAt: created, UpdatedAt: now, LastOpenedAt: now, PageCount: pages, Path: custom}, nil
+}
+
+// moveDir renames src to dst. A workspace in a chosen folder can sit on
+// another drive than the app data folder, where a rename cannot cross, so it
+// then copies the folder and removes the original only once the copy is
+// complete.
+func moveDir(src, dst string) error {
+	err := os.Rename(src, dst)
+	if err == nil {
+		return nil
+	}
+	if !crossDevice(err) {
+		return err
+	}
+	if _, statErr := os.Lstat(dst); statErr == nil {
+		return err
+	}
+	if _, _, copyErr := copyTree(context.Background(), src, dst); copyErr != nil {
+		_ = os.RemoveAll(dst)
+		return copyErr
+	}
+	return os.RemoveAll(src)
 }
 
 // PurgeDeletedWorkspace permanently removes a deleted workspace's folder.
@@ -344,4 +386,17 @@ func treeSize(dir string) int64 {
 		return nil
 	})
 	return total
+}
+
+// crossDevice reports a rename that failed only because src and dst are on
+// different drives.
+func crossDevice(err error) bool {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return errno == 17 // ERROR_NOT_SAME_DEVICE
+	}
+	return errno == syscall.EXDEV
 }

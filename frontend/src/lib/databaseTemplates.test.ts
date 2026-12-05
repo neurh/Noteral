@@ -171,9 +171,10 @@ describe("rows made from a template", () => {
     expect(template.tags).toEqual(["a"]);
   });
 
-  it("uses the template's title only when it has placeholders", () => {
+  it("starts rows with the template title, placeholders filled in", () => {
     const values = templateValues(new Date(2026, 2, 5, 9, 30));
-    expect(rowTitleFromTemplate("Bug report", values)).toBe("");
+    expect(rowTitleFromTemplate("Bug report", values)).toBe("Bug report");
+    expect(rowTitleFromTemplate("  ", values)).toBe("");
     expect(rowTitleFromTemplate("Standup {{date}}", values)).toBe(`Standup ${values.date}`);
   });
 });

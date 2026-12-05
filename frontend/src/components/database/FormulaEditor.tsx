@@ -62,6 +62,8 @@ const TYPE_LABELS: Record<Property["type"], string> = {
   url: "URL",
   email: "Email",
   phone: "Phone",
+  images: "Images",
+  files: "Files",
   createdTime: "Created",
   lastEdited: "Edited",
   formula: "Formula",

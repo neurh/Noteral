@@ -22,3 +22,12 @@ Gate: real app screen, not a staged demo. `film.mjs --gate` needs a `.ss-stage` 
 Assumptions: an insert on an empty paragraph reuses it rather than stacking empty lines (same as the old "+"). Alt-click side flip is gone: each line names its side.
 Unresolved: BlockNote's table handles keep their own icons, restyled to paper chips in the app tokens but not redrawn.
 Not checked: a real touch device, Windows/macOS WebView rendering, column (multi-column) blocks (none in the seed data), drag between split panes.
+
+## Editor polish: highlights, split-pane toolbar, drop line, divider colour
+
+- Colours: BlockNote's highlight vars (`--bn-colors-highlights-*`) now map onto the app's option tones (`--tone-*-bg` / `--tone-*-fg`, styles/database.css), the same palette as callouts and database options. Before, dark mode used saturated fills (`#be3434`, `#b58b00`…) behind light text. The mapping drives the inline marks, block colours and every swatch (handle menu, right-click menu), in both themes. Gray text is `--text-muted`.
+- Inline highlight: `padding 0.08em 0.14em`, `radius 0.24em`, `box-decoration-break: clone`, so each wrapped line gets its own rounded ends. The colour marks rank first (`lib/editorStyleSpecs.ts`), so a bold or italic word inside a highlight no longer splits it into three rounded pills.
+- Formatting and link toolbars are now `position: fixed` (EditorToolbars.tsx). A narrow split pane used to clip them at its edge and shrink `max-width`, wrapping them onto two rows. Now they keep the single-pane look. They stay inside their pane while they fit, cross onto the neighbour only when the pane is narrower than the toolbar, flip below the text near the pane's top, and hide once their text scrolls out of the pane.
+- Drop line: handle drags use BlockNote's drop cursor at 2px in `--accent` with rounded ends. It was a 5px pale-blue `#ddeeff` bar. Sidebar and page drops (`.block-drop-line`) use the same caret, without the halo and ring dot. A drop into a toggle gets a soft accent wash, not the blue box.
+- Divider colour: dividers now have a `textColor` prop (`DividerBlock.ts`). Block menu → Color shows a "Line" section with rule swatches, and the right-click menu says "Line color". The line is drawn in `currentColor` at 78%. Markdown still exports `***`, HTML exports `<hr>`, and old dividers load as "default".
+- Not filmed: the stageshow gate needs a `.ss-stage`, and the 3 GB machine was shared with five agents. Verified by unit tests (DividerBlock.test.ts) and code reading of floating-ui/BlockNote internals.

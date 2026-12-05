@@ -26,7 +26,8 @@ export const VIEW_PROTOCOL = 1;
  * Small shared kit so views look native without writing much CSS.
  *
  * Everything sits in the "noteral" cascade layer, so any CSS the author writes wins
- * regardless of specificity. The page itself is always transparent: a view shows the
+ * regardless of specificity. Scrollbars (the page's and any overflow box's) match the
+ * app's thin, theme-aware ones (styles.css). The page itself is always transparent: a view shows the
  * surface it is placed on (status bar, sidebar, block, Home card) unless it paints one.
  */
 const KIT_CSS = `@layer noteral{
@@ -65,8 +66,16 @@ html[data-surface=modal] body{padding:4px 2px}html[data-surface=popover] body{pa
 html[data-surface=card],html[data-surface=card] body{height:100%;margin:0;padding:0;overflow:hidden}
 table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--border);padding:5px 6px;text-align:left}th{color:var(--text-muted);font-weight:600;font-size:12px}
 ::selection{background:var(--selection)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text-muted) 28%,transparent);border:3px solid transparent;background-clip:padding-box;border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--text-muted) 45%,transparent);border:2px solid transparent;background-clip:padding-box}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text-muted) 32%,transparent) transparent}}
 }
 html,body{background:transparent}`;
+
+/** The kit's class names (n-btn, n-card, …), read from the kit itself so docs can't drift. */
+export const KIT_CLASSES: readonly string[] = [...new Set(KIT_CSS.match(/\.n-[a-z]+/g) ?? [])].map((name) => name.slice(1));
 
 function bridgeScript(): string {
   // Plain ES5-ish so it runs anywhere; kept tiny.

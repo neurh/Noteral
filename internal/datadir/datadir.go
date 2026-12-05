@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 const (
@@ -32,6 +33,14 @@ type Info struct {
 	PluginsDir    string
 	BackupsDir    string
 	Source        string
+	// roots holds workspaces kept in a folder the person chose rather than
+	// under WorkspacesDir. It is a pointer, so every copy of Info shares it.
+	roots *workspaceRoots
+}
+
+type workspaceRoots struct {
+	mu sync.RWMutex
+	m  map[string]string
 }
 
 // Resolve determines the data root. Precedence: explicit flag, NOTERAL_DATA_DIR,
@@ -76,6 +85,7 @@ func Resolve(flagValue string) (Info, error) {
 		PluginsDir:    filepath.Join(abs, "plugins"),
 		BackupsDir:    filepath.Join(abs, "backups"),
 		Source:        source,
+		roots:         &workspaceRoots{m: map[string]string{}},
 	}
 	if err := Prepare(info); err != nil {
 		return info, err
@@ -289,12 +299,47 @@ func Prepare(info Info) error {
 
 // WorkspaceDB is the database path for a workspace ID.
 func (i Info) WorkspaceDB(id string) string {
-	return filepath.Join(i.WorkspacesDir, id, "workspace.db")
+	return filepath.Join(i.WorkspaceRoot(id), "workspace.db")
 }
 
-// WorkspaceRoot is the directory for a workspace's database and assets.
+// WorkspaceRoot is the directory for a workspace's database and assets: the
+// folder the person chose for it, or WorkspacesDir/<id>.
 func (i Info) WorkspaceRoot(id string) string {
+	if dir := i.CustomWorkspaceRoot(id); dir != "" {
+		return dir
+	}
+	return i.DefaultWorkspaceRoot(id)
+}
+
+// DefaultWorkspaceRoot is where a workspace lives when no folder was chosen.
+func (i Info) DefaultWorkspaceRoot(id string) string {
 	return filepath.Join(i.WorkspacesDir, id)
+}
+
+// CustomWorkspaceRoot returns the chosen folder of a workspace kept outside
+// WorkspacesDir, or "".
+func (i Info) CustomWorkspaceRoot(id string) string {
+	if i.roots == nil {
+		return ""
+	}
+	i.roots.mu.RLock()
+	defer i.roots.mu.RUnlock()
+	return i.roots.m[id]
+}
+
+// SetWorkspaceRoot records the folder a workspace lives in; "" goes back to
+// the default location. Info values not made by Resolve ignore it.
+func (i Info) SetWorkspaceRoot(id, dir string) {
+	if i.roots == nil {
+		return
+	}
+	i.roots.mu.Lock()
+	defer i.roots.mu.Unlock()
+	if dir == "" {
+		delete(i.roots.m, id)
+		return
+	}
+	i.roots.m[id] = dir
 }
 
 // AssetsDir is the per-workspace asset directory.

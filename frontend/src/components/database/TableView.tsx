@@ -1,8 +1,9 @@
-import { ArrowUpRight, Check, ChevronDown, Copy, FileText, GripVertical, Plus, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, FileText, GripVertical, Plus } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   TITLE_ID,
   calcsFor,
+  cellAlign,
   cellValue,
   computeCalc,
   propertyById,
@@ -23,6 +24,8 @@ import { autofitColumn } from "./autofit";
 import { consumeDragClick, startReorder } from "./dragReorder";
 import { addProperty, movePropertyInView, updateView } from "./ops";
 import type { DatabaseApi } from "./useDatabase";
+import { SELECTABLE_ROW_ATTR, useRowSelection } from "./rowSelection";
+import { openRowContextMenu } from "./rowMenu";
 import { isMoveKey, moveCell } from "../../lib/tableKeys";
 
 const MIN_WIDTH = 72;
@@ -39,6 +42,7 @@ function defaultWidth(property: Property): number {
     case "lastEdited":
       return 170;
     case "multiSelect":
+    case "files":
       return 220;
     default:
       return 190;
@@ -76,7 +80,9 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
   const [addAnchor, setAddAnchor] = useState<HTMLElement | null>(null);
   const [insertAt, setInsertAt] = useState<{ beside: string; side: "left" | "right"; anchor: HTMLElement } | null>(null);
   const [calcMenu, setCalcMenu] = useState<{ property: Property; anchor: HTMLElement } | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Shared with the other layouts and the marquee (DatabaseView owns it and drops rows that leave).
+  const selection = useRowSelection();
+  const { selected, setSelected } = selection;
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [dragRow, setDragRow] = useState<string | null>(null);
   const [dropRow, setDropRow] = useState<{ id: string; side: "above" | "below" } | null>(null);
@@ -87,15 +93,6 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
 
   const widthOf = (property: Property) => widths[property.id] ?? view.widths[property.id] ?? defaultWidth(property);
   const template = `34px ${columns.map((p) => `${widthOf(p)}px`).join(" ")} 40px minmax(40px, 1fr)`;
-
-  // Drop selection for rows that left the view.
-  useEffect(() => {
-    setSelected((current) => {
-      const visible = new Set(rows.map((r) => r.id));
-      const next = new Set([...current].filter((id) => visible.has(id)));
-      return next.size === current.size ? current : next;
-    });
-  }, [rows]);
 
   useEffect(() => {
     if (!editTitleFor) return;
@@ -310,35 +307,6 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
       {formulaCell && formulaProperty && !db.locked ? (
         <FormulaEditor db={db} property={formulaProperty} previewRowId={formulaCell.rowId} onClose={() => setFormulaCell(null)} />
       ) : null}
-      {selected.size ? (
-        <div className="db-selection-bar" role="toolbar" aria-label="Selected rows">
-          <span className="db-selection-count">{selected.size} selected</span>
-          <button
-            type="button"
-            className="db-ghost"
-            onClick={() => {
-              for (const id of selected) void db.duplicateRow(id);
-              setSelected(new Set());
-            }}
-          >
-            <Copy size={13} /> Duplicate
-          </button>
-          <button
-            type="button"
-            className="db-ghost danger"
-            onClick={() => {
-              const ids = [...selected];
-              setSelected(new Set());
-              void db.deleteRows(ids);
-            }}
-          >
-            <Trash2 size={13} /> Delete
-          </button>
-          <button type="button" className="icon-button tiny" aria-label="Clear selection" onClick={() => setSelected(new Set())}>
-            <X size={13} />
-          </button>
-        </div>
-      ) : null}
       <div className="db-table-scroll">
         <div className="db-table-inner" style={{ "--db-cols": template } as CSSProperties}>
           <div className="db-tr db-thead" role="row" aria-rowindex={1}>
@@ -348,7 +316,17 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                   type="button"
                   className={`db-row-check ${allSelected ? "is-checked" : ""} ${selected.size ? "is-visible" : ""}`}
                   aria-label={allSelected ? "Deselect all rows" : "Select all rows"}
-                  onClick={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
+                  onClick={() =>
+                    setSelected((current) => {
+                      // Only this table's rows (a grouped view has one table per group).
+                      const next = new Set(current);
+                      for (const r of rows) {
+                        if (allSelected) next.delete(r.id);
+                        else next.add(r.id);
+                      }
+                      return next;
+                    })
+                  }
                 >
                   {allSelected ? <Check size={11} strokeWidth={3} /> : null}
                 </button>
@@ -361,7 +339,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                   if (node) headers.current.set(property.id, node);
                   else headers.current.delete(property.id);
                 }}
-                className="db-th"
+                className={`db-th ${view.align?.[property.id] ? `align-${cellAlign(view, property)}` : ""}`}
                 role="columnheader"
                 aria-colindex={columnIndex + 2}
                 data-reorder-id={db.locked ? undefined : property.id}
@@ -419,6 +397,20 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
               key={row.id}
               className={`db-tr ${selected.has(row.id) ? "is-selected" : ""} ${dragRow === row.id ? "is-dragging" : ""} ${dropRow?.id === row.id ? `drop-${dropRow.side}` : ""}`}
               role="row"
+              {...{ [SELECTABLE_ROW_ATTR]: row.id }}
+              onContextMenu={(event) =>
+                openRowContextMenu(event, {
+                  db,
+                  rowId: row.id,
+                  order: rows.map((r) => r.id),
+                  selection,
+                  openIn: view.openIn ?? "modal",
+                  onRename: () => {
+                    cells.current.get(`${row.id}:${TITLE_ID}`)?.focus();
+                    setEditing({ rowId: row.id, propertyId: TITLE_ID });
+                  },
+                })
+              }
               aria-rowindex={index + 2}
               onDragOver={(event) => {
                 if (!dragRow) return;
@@ -475,7 +467,7 @@ export function TableView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                       if (node) cells.current.set(key, node);
                       else cells.current.delete(key);
                     }}
-                    className={`db-td type-${property.type} ${isTitle ? "is-title" : ""} ${isActive ? "is-editing" : ""} ${isEditable(property) ? "" : "is-readonly"} ${property.type === "formula" && !db.locked ? "is-formula-cell" : ""}`}
+                    className={`db-td type-${property.type} ${isTitle ? "is-title" : ""} ${isActive ? "is-editing" : ""} ${isEditable(property) ? "" : "is-readonly"} ${property.type === "formula" && !db.locked ? "is-formula-cell" : ""} ${view.align?.[property.id] ? `align-${cellAlign(view, property)}` : ""}`}
                     role="gridcell"
                     aria-colindex={columnIndex + 2}
                     aria-readonly={isEditable(property) ? undefined : true}

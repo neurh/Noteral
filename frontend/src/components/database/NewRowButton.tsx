@@ -44,7 +44,8 @@ function moveFocus(event: ReactKeyboardEvent<HTMLElement>, selector = "[data-men
 
 /**
  * The toolbar's "New" split button: the main part adds a row from the default template
- * (or an empty one); the chevron lists the database's templates, each with options.
+ * (or an empty one); the chevron lists the database's templates. Clicking one adds a row
+ * from it; its pencil (or "…" → Edit) opens the template itself for editing.
  */
 export function NewRowButton({ db, view, defaultId, ownView, onNew, onNewTemplate, onEditTemplate, onDuplicateTemplate, onDeleteTemplate }: NewRowButtonProps) {
   const [menu, setMenu] = useState<HTMLElement | null>(null);
@@ -153,7 +154,7 @@ function TemplateMenu({ db, view, defaultId, ownView, onPick, onNewTemplate, onE
       aria-label={`Templates for ${name}`}
       onKeyDown={(event) => {
         if (moveFocus(event)) return;
-        // → on a row opens its options, like a submenu.
+        // → on a row opens its options (Edit, Rename, …), like a submenu.
         if (event.key === "ArrowRight") {
           const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".db-template-row");
           const more = row?.querySelector<HTMLButtonElement>(".db-template-more");
@@ -169,7 +170,7 @@ function TemplateMenu({ db, view, defaultId, ownView, onPick, onNewTemplate, onE
         {rows.map((row) => {
           const isDefault = row.id === defaultId;
           return (
-            <div key={row.id || "empty"} className={`db-template-row ${options?.id === row.id ? "is-active" : ""}`}>
+            <div key={row.id || "empty"} className={`db-template-row ${row.id ? "has-edit" : ""} ${options?.id === row.id ? "is-active" : ""}`}>
               <button
                 type="button"
                 role="menuitem"
@@ -184,6 +185,21 @@ function TemplateMenu({ db, view, defaultId, ownView, onPick, onNewTemplate, onE
                 <span className="db-menu-item-text">{row.title}</span>
                 {isDefault ? <span className="db-template-default">Default</span> : null}
               </button>
+              {row.id ? (
+                <button
+                  type="button"
+                  className="icon-button tiny db-template-edit"
+                  aria-label={`Edit template ${row.title}`}
+                  title="Edit template"
+                  tabIndex={-1}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onEdit(row.id);
+                  }}
+                >
+                  <Pencil size={13} />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="icon-button tiny db-template-more"
