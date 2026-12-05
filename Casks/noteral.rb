@@ -1,6 +1,6 @@
 cask "noteral" do
-  version "0.1.2"
-  sha256 "edc59efeda92484138cbb6c518cfd8832f9470e66d553948999760d607dd24f6"
+  version "0.1.3"
+  sha256 "d6ff85f5e523266681e206a41fbb264c37783999d4a31830e616a0453860d879"
 
   url "https://github.com/neurh/Noteral/releases/download/v#{version}/noteral-macos-universal.zip",
       verified: "github.com/neurh/Noteral/"
