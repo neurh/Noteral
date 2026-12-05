@@ -806,3 +806,10 @@ Not checked:
 - Real installs: the download → verify → swap → relaunch path needs a published release with the new `*-update` assets (first release after this change); not run against a real GitHub release, nor on real macOS/Windows.
 - The launch toast stays up if the user opens Settings right after it appears (it is timed, like other toasts).
 - Screen readers, 200% zoom, RTL.
+
+
+# Rehearsal: command palette header height and input ring
+
+Bug: with an empty query the palette lists every command, the results outgrow `.palette`'s `max-height: 66vh`, and as flex children with the default `flex-shrink: 1` the input row shrank with them — measured 20px instead of 48px; typing shortened the list and it snapped back to 48px. Fix (`frontend/src/styles.css`, palette block): `.palette-input-row` and `.palette-footer` are `flex: 0 0 auto`, `.palette-results` is `flex: 1 1 auto; min-height: 0` so only the list shrinks and scrolls. The input also lost the global `--focus-field` ring (`box-shadow: none` on focus); the row's border already marks it.
+
+Checked (server build, Playwright, `/tmp/shots/palette.mjs`): 1366×745 and 390×844, empty and typed — row 48px in all four, input focused, `box-shadow: none`, `outline: none`. Old rules re-applied in the page reproduce 20px empty / 48px typed (`/tmp/shots/palette-before.mjs`). Not checked: real WebKitGTK/WebView2 rendering.
