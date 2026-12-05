@@ -302,6 +302,7 @@ export const TitleEditor = forwardRef<TitleEditorHandle, TitleEditorProps>(funct
           ...(open ? { "aria-controls": menuId } : {}),
           "data-placeholder": p.placeholder ?? "Untitled",
           spellcheck: "false",
+          dir: "auto",
           ...(p.readOnly ? { "aria-readonly": "true" } : {}),
           ...(p.tooltip ? { title: p.tooltip } : {}),
         };

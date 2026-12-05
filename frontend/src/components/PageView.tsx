@@ -62,6 +62,7 @@ import { codeBlockSpec } from "../lib/codeLanguages";
 import { createNoteralHighlighter } from "../lib/codeHighlighter";
 import { blockSelectionExtension, moveBlocksToPage, onMoveBlocksRequest } from "../lib/blockActions";
 import { tagAt, tagHighlightExtension } from "../lib/tagDecorations";
+import { textDirectionExtension } from "../lib/textDirection";
 import { dividerCaretExtension } from "../lib/dividerCaret";
 import { NoteralSideMenuController } from "./BlockHandleMenu";
 import { PluginSuggesters } from "./PluginSuggesters";
@@ -331,7 +332,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       // A thin line painted by styles.css (.prosemirror-dropcursor-*), not BlockNote's pale 5px bar.
       dropCursor: { width: 2, color: false },
       dictionary,
-      extensions: [blockSelectionExtension, tagHighlightExtension, syntaxHighlighting, dividerCaretExtension],
+      extensions: [blockSelectionExtension, tagHighlightExtension, textDirectionExtension, syntaxHighlighting, dividerCaretExtension],
       // Links are opened by handleEditorLinkClick (browser tab, modifiers,
       // page links); returning false only stops BlockNote's own window.open.
       links: { onClick: () => false },

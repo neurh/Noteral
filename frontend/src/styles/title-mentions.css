@@ -4,7 +4,7 @@
 .title-editor.page-title-input[contenteditable="false"] { cursor: default; }
 .title-editor.is-empty::before {
   content: attr(data-placeholder); color: var(--text-faint); pointer-events: none;
-  float: left; height: 0; /* the caret stays at the start, over the placeholder */
+  float: inline-start; height: 0; /* the caret stays at the start, over the placeholder */
 }
 
 /* A mention chip sized to the title: the body's page link, in the title's font. */

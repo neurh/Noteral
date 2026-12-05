@@ -1014,11 +1014,12 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 [data-editor-font="sans"] .noteral-editor .bn-block-content[data-content-type="toggleListItem"] { font-family: var(--font-ui); }
 .noteral-editor .bn-toggle-wrapper { align-items: flex-start; }
 .noteral-editor .bn-toggle-button {
-  color: var(--text-muted); border-radius: 5px; width: 22px; height: 22px; padding: 2px; margin: 0 2px 0 -2px;
+  color: var(--text-muted); border-radius: 5px; width: 22px; height: 22px; padding: 2px; margin: 0; margin-inline: -2px 2px;
   margin-top: calc((var(--editor-line-height, 1.68) - 0.06) * (var(--editor-font-size, 17px) - 0.5px) / 2 - 11px + 3px);
   transition: transform 140ms ease, background-color 120ms ease;
 }
 .noteral-editor .bn-toggle-button svg { width: 18px; height: 18px; }
+.noteral-editor .bn-toggle-button:dir(rtl):not([aria-expanded="true"]) svg { transform: scaleX(-1); }
 .noteral-editor .bn-toggle-button:hover { background: var(--bg-hover); color: var(--text-soft); }
 .noteral-editor [data-content-type="heading"] .bn-toggle-button { margin-top: 0; align-self: center; }
 .noteral-editor .bn-block-content[data-content-type="table"] .tableWrapper { margin-left: -9px; }
