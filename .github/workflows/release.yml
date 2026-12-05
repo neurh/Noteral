@@ -152,7 +152,7 @@ jobs:
           app=dist/Noteral.app
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp bin/noteral "$app/Contents/MacOS/noteral"
-          cp build/darwin/icons.icns build/darwin/Assets.car "$app/Contents/Resources/"
+          cp build/darwin/icons.icns "$app/Contents/Resources/"
           sed -e "s#<string>0.1.0</string>#<string>${VERSION}</string>#g" \
               -e "s#Noteral 0.1.0#Noteral ${VERSION}#" build/darwin/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
