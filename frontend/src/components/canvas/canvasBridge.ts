@@ -5,6 +5,9 @@
  */
 import type { CanvasDoc, CanvasNode } from "./canvasModel";
 
+/** dataTransfer type for an item dragged from the canvas Blocks tab; the value is the item key (see canvasPalette). */
+export const CANVAS_PALETTE_MIME = "application/x-noteral-canvas-item";
+
 export type CanvasCommand = "style" | "present" | "toggle-ui" | "template" | "copy-markdown" | "export" | "import" | "fit";
 
 export interface CanvasHost {
@@ -25,6 +28,8 @@ export interface CanvasHost {
   uiHidden?: () => boolean;
   /** Builds a card with the editor's defaults (id, size, position). */
   makeNode: (type: CanvasNode["type"], at: { x: number; y: number }, extra?: Partial<CanvasNode>) => CanvasNode;
+  /** Adds an item from the Blocks tab (a canvas palette key) near the middle of the view. */
+  insertItem?: (key: string) => void;
 }
 
 const hosts = new Map<string, CanvasHost>();

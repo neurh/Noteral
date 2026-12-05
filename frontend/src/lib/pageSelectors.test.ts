@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PageMeta } from "./api";
-import { createPageStructureSelector, pageFromState, sameStructureList, selectPageIndex, selectTrashIndex, trashedFromState } from "./pageSelectors";
+import { createPageStructureSelector, pageFromState, sameStructureList, selectActiveKind, selectPageIndex, selectTrashIndex, trashedFromState } from "./pageSelectors";
 
 function page(id: string, overrides: Partial<PageMeta> = {}): PageMeta {
   return { id, parentId: "", title: id, icon: "", cover: "", position: 1024, updatedAt: "t1", createdAt: "t0", kind: "page", data: "", ...overrides } as PageMeta;
@@ -67,5 +67,27 @@ describe("selectPageIndex", () => {
     expect(selectTrashIndex({ trash }).get("t")).toBe(trash[0]);
     expect(trashedFromState({ trash }, "a")).toBeUndefined();
     expect(selectPageIndex({ pages }).get("t")).toBeUndefined();
+  });
+});
+
+describe("selectActiveKind", () => {
+  const pages = [page("a"), page("c", { kind: "canvas" }), page("d", { kind: "database" })];
+
+  it("knows the kind of a page that is still loading, from the page list", () => {
+    // Opening a page (or the tab picked after a close) leaves it unloaded for a moment; the
+    // inspector's Blocks and Graph tabs must not drop out and come back meanwhile.
+    expect(selectActiveKind({ activePageId: "a", pages, documents: {} })).toBe("page");
+    expect(selectActiveKind({ activePageId: "c", pages, documents: {} })).toBe("canvas");
+    expect(selectActiveKind({ activePageId: "d", pages, documents: {} })).toBe("database");
+  });
+
+  it("prefers the loaded document and treats a missing kind as a page", () => {
+    expect(selectActiveKind({ activePageId: "a", pages, documents: { a: { kind: "canvas" } } })).toBe("canvas");
+    expect(selectActiveKind({ activePageId: "x", pages, documents: { x: {} } })).toBe("page");
+  });
+
+  it("is empty with no page active (a Home, web or graph tab) or an unknown id", () => {
+    expect(selectActiveKind({ activePageId: "", pages, documents: {} })).toBe("");
+    expect(selectActiveKind({ activePageId: "gone", pages, documents: {} })).toBe("");
   });
 });

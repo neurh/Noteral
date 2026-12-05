@@ -1,13 +1,18 @@
 /**
  * The Blocks sidebar tab: every block the slash menu offers, grouped and
  * searchable. Click adds one at the cursor; drag one into the page to drop it
- * between blocks (BlockDropZone shows where).
+ * between blocks (BlockDropZone shows where). While a canvas is open it lists
+ * what the canvas can add instead (canvasPalette): click adds one in the middle
+ * of the view, drag one onto the board to drop it there.
  */
 import { useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import { GripVertical, Search, X } from "lucide-react";
 import { BLOCK_MENU_MIME, editorBridge, type BlockMenuEntry } from "../lib/editorBridge";
 import { useContributions } from "../lib/contributions";
 import { useAppStore } from "../store";
+import { selectActiveKind } from "../lib/pageSelectors";
+import { CANVAS_PALETTE_MIME, canvasHost } from "./canvas/canvasBridge";
+import { canvasPaletteItems } from "./canvas/canvasPalette";
 
 function matches(entry: BlockMenuEntry, query: string): boolean {
   if (!query) return true;
@@ -29,7 +34,40 @@ function useBlockEntries(pageId: string): BlockMenuEntry[] {
 
 export function BlocksPanel() {
   const pageId = useAppStore((state) => state.activePageId);
+  const onCanvas = useAppStore((state) => selectActiveKind(state) === "canvas");
+  return onCanvas ? <CanvasBlocksPanel pageId={pageId} /> : <PageBlocksPanel pageId={pageId} />;
+}
+
+function PageBlocksPanel({ pageId }: { pageId: string }) {
   const entries = useBlockEntries(pageId);
+  if (!entries.length) {
+    return <div className="empty-hint small"><p>Open a page to add blocks to it.</p></div>;
+  }
+  return (
+    <Palette
+      entries={entries}
+      mime={BLOCK_MENU_MIME}
+      onAdd={(key) => editorBridge.get(pageId)?.insertMenuBlock?.(key)}
+      hint="Click to add at the cursor, or drag into the page."
+    />
+  );
+}
+
+/** The canvas's cards, shapes, media, plugin cards and templates. */
+function CanvasBlocksPanel({ pageId }: { pageId: string }) {
+  const { cardTypes } = useContributions();
+  const entries = useMemo(() => canvasPaletteItems(cardTypes), [cardTypes]);
+  return (
+    <Palette
+      entries={entries}
+      mime={CANVAS_PALETTE_MIME}
+      onAdd={(key) => canvasHost(pageId)?.insertItem?.(key)}
+      hint="Click to add in the middle of the view, or drag onto the canvas."
+    />
+  );
+}
+
+function Palette({ entries, mime, onAdd, hint }: { entries: BlockMenuEntry[]; mime: string; onAdd: (key: string) => void; hint: string }) {
   const [query, setQuery] = useState("");
   const [dragging, setDragging] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -46,13 +84,9 @@ export function BlocksPanel() {
     return out;
   }, [entries, query]);
 
-  if (!entries.length) {
-    return <div className="empty-hint small"><p>Open a page to add blocks to it.</p></div>;
-  }
-
-  const add = (key: string) => editorBridge.get(pageId)?.insertMenuBlock?.(key);
+  const add = onAdd;
   const startDrag = (event: ReactDragEvent<HTMLButtonElement>, entry: BlockMenuEntry) => {
-    event.dataTransfer.setData(BLOCK_MENU_MIME, entry.key);
+    event.dataTransfer.setData(mime, entry.key);
     event.dataTransfer.effectAllowed = "copy";
     const ghost = event.currentTarget.cloneNode(true) as HTMLElement;
     ghost.classList.add("block-palette-ghost");
@@ -88,7 +122,7 @@ export function BlocksPanel() {
           </button>
         ) : null}
       </div>
-      <p className="block-palette-hint">Click to add at the cursor, or drag into the page.</p>
+      <p className="block-palette-hint">{hint}</p>
       {groups.length === 0 ? (
         <div className="empty-hint small"><p>No blocks match “{query.trim()}”.</p></div>
       ) : (

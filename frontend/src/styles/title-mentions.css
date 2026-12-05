@@ -1,0 +1,45 @@
+/* The page title field (TitleEditor): a one-line editor that can hold page mentions. */
+.title-editor-host { width: 100%; min-width: 0; }
+.title-editor.page-title-input { white-space: pre-wrap; word-break: normal; cursor: text; }
+.title-editor.page-title-input[contenteditable="false"] { cursor: default; }
+.title-editor.is-empty::before {
+  content: attr(data-placeholder); color: var(--text-faint); pointer-events: none;
+  float: left; height: 0; /* the caret stays at the start, over the placeholder */
+}
+
+/* A mention chip sized to the title: the body's page link, in the title's font. */
+.title-mention { white-space: nowrap; }
+.title-mention .page-link {
+  font-family: inherit; font-size: 0.86em; font-weight: inherit; letter-spacing: inherit; line-height: 1.2;
+  gap: 0.2em; padding: 0 0.2em 0 0.14em; margin: 0 0.04em; border-radius: 0.16em;
+  border-bottom-width: 0.04em; vertical-align: baseline;
+}
+.title-mention .page-link-icon svg { width: 0.74em; height: 0.74em; }
+.title-mention .page-icon-emoji { font-size: 0.8em !important; line-height: 1; }
+.title-mention .page-icon-image img { width: 0.74em !important; height: 0.74em !important; }
+.title-mention.ProseMirror-selectednode .page-link { box-shadow: var(--focus); }
+
+/* The "@" menu under the title, drawn like the page body's suggestion menu. */
+.title-mention-menu {
+  position: fixed; z-index: 1200; width: 320px; max-width: calc(100vw - 16px); max-height: min(360px, 60vh);
+  overflow-y: auto; padding: 4px; box-sizing: border-box;
+  background: var(--bg-raised); color: var(--text); border: 1px solid var(--border);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-md); font-family: var(--font-ui);
+}
+.title-mention-label {
+  padding: 7px 10px 4px; color: var(--text-muted); font-size: 11px; font-weight: 560; letter-spacing: 0.01em;
+}
+.title-mention-item {
+  display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 10px; border-radius: var(--radius-sm);
+  cursor: pointer; user-select: none;
+}
+.title-mention-item[aria-selected="true"], .title-mention-item:hover { background: var(--bg-hover); }
+.title-mention-item-icon {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm);
+  background: var(--bg-sunken); color: var(--text-soft); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.title-mention-item[aria-selected="true"] .title-mention-item-icon { background: var(--bg-raised); color: var(--accent-deep); }
+.title-mention-item-icon .mention-page-icon { display: inline-grid; place-items: center; width: 18px; height: 18px; font-size: 15px; line-height: 1; }
+.title-mention-item-body { display: flex; flex-direction: column; min-width: 0; }
+.title-mention-item-title { color: var(--text); font-size: 14px; line-height: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title-mention-item-subtitle { color: var(--text-muted); font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

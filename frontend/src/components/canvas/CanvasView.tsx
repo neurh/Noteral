@@ -51,12 +51,13 @@ import { KindIcon } from "../KindIcon";
 import { PageIcon } from "../PageIcon";
 import { PagePickerDialog } from "../PagePickerDialog";
 import { FindBar, MenuItem, Minimap, SelectionBar, ToneSwatches, ToolBar, ZoomBar, type SelectionActions, type Tool } from "./CanvasChrome";
-import { registerCanvasHost, touchCanvasHost, type CanvasCommand } from "./canvasBridge";
+import { CANVAS_PALETTE_MIME, registerCanvasHost, touchCanvasHost, type CanvasCommand } from "./canvasBridge";
+import { parsePaletteKey } from "./canvasPalette";
 import { CANVAS_AI_ACTIONS, type CanvasAiAction } from "./canvasAi";
 import { AlignLeft, ChartGantt, CircleHelp, Grid2x2, Lightbulb, ListTodo, MessageSquare, Network, PenLine, Columns3, Smile, Waypoints, Workflow } from "lucide-react";
 import { draftInAssistant, sendToAssistant } from "../../assistant/quickActions";
 import { toggleAssistant } from "../../assistant/open";
-import { NodeView, PROVIDER_NAMES } from "./CanvasNodes";
+import { NodeView, PROVIDER_NAMES, doubleClickTarget } from "./CanvasNodes";
 import { TEMPLATES, placeTemplate, templateSize, type CanvasTemplate } from "./canvasTemplates";
 import { BoardBackdrop, CanvasStylePanel, canvasStyleProps } from "./CanvasStylePanel";
 import {
@@ -646,7 +647,10 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     return () => window.clearTimeout(timer);
   }, [page.id, view]);
 
-  // Stats, outline and word count for the status bar and the outline panel.
+  // Stats, outline and word count for the status bar and the outline panel. Also when this
+  // canvas becomes the current page without `active` changing (its pane gets focus, or the
+  // focused pane closes): the store clears the stats on that switch.
+  const isCurrentPage = useAppStore((state) => active && state.activePageId === page.id);
   useEffect(() => {
     if (!active) return;
     const timer = window.setTimeout(() => {
@@ -655,7 +659,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
       setOutline(page.id, stats.outline);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [active, doc, page.id, setLiveStats, setOutline]);
+  }, [active, isCurrentPage, doc, page.id, setLiveStats, setOutline]);
 
   // ---------------------------------------------------------------------------
   // Creating things
@@ -868,6 +872,14 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     (id: string) => {
       const node = nodeById(docRef.current, id);
       if (!node || node.locked) return;
+      if (node.type === "custom") {
+        // Opens a plugin card for use: its view takes the pointer. Its saves are undo steps of
+        // their own, so there is no "before" to record.
+        editBefore.current = null;
+        setSelection([id]);
+        setEditing(id);
+        return;
+      }
       if (!TEXT_TYPES.has(node.type) && node.type !== "group") return;
       editBefore.current = docRef.current;
       setSelection([id]);
@@ -1202,13 +1214,67 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     [addNodes, freeSpot, viewCenter],
   );
 
+  /**
+   * Adds an item from the Blocks tab (canvasPalette): at `at` (a drop) or near the middle of
+   * the view (a click). Items that need a choice first (page, image, link, icon) ask for it.
+   */
+  const insertPaletteItem = useCallback(
+    (key: string, at: Point | null, client?: Point) => {
+      const item = parsePaletteKey(key);
+      if (!item) return;
+      setTool("select");
+      const box = surfaceRef.current?.getBoundingClientRect();
+      const anchorAt = client ?? (box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : { x: 0, y: 0 });
+      switch (item.kind) {
+        case "card":
+          addNodes([makeNode("text", at)], { edit: true });
+          return;
+        case "note":
+          addNodes([makeNode("note", at)], { edit: true });
+          return;
+        case "todo":
+          addNodes([makeNode("text", at, { text: TODO_STARTER }, { width: 260, height: 150 })], { edit: true });
+          return;
+        case "group":
+          addNodes([makeNode("group", at)], { edit: true });
+          return;
+        case "shape":
+          addNodes([makeNode("shape", at, { shape: item.shape })], { edit: true });
+          return;
+        case "icon":
+          setIconPicker({ for: "add", at });
+          return;
+        case "page":
+          setPicker({ at });
+          return;
+        case "image":
+          pendingImageAt.current = at;
+          fileInput.current?.click();
+          return;
+        case "link":
+          setLinkDraft("");
+          setLinkPrompt({ anchor: anchorAt, at });
+          return;
+        case "template": {
+          const template = TEMPLATES.find((t) => t.id === item.id);
+          if (template) insertTemplate(template, at);
+          return;
+        }
+        case "custom":
+          addCustomCard(item.type, at);
+          return;
+      }
+    },
+    [addCustomCard, addNodes, insertTemplate, makeNode],
+  );
+
   // ---------------------------------------------------------------------------
   // Outside access (plugins, the assistant): the same history as the user's edits
 
   /** The page actions menu's canvas commands; set after they are defined, below. */
   const commandsRef = useRef<(name: CanvasCommand, anchor?: Point) => void>(() => undefined);
-  const hostFns = useRef({ commit, makeNode, freeSpot, reveal, setSelection, viewCenter });
-  hostFns.current = { commit, makeNode, freeSpot, reveal, setSelection, viewCenter };
+  const hostFns = useRef({ commit, makeNode, freeSpot, reveal, setSelection, viewCenter, insertPaletteItem });
+  hostFns.current = { commit, makeNode, freeSpot, reveal, setSelection, viewCenter, insertPaletteItem };
   useEffect(
     () =>
       registerCanvasHost({
@@ -1231,6 +1297,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         makeNode: (type, at, extra) => hostFns.current.makeNode(type, at, extra),
         command: (name, anchor) => commandsRef.current(name, anchor),
         uiHidden: () => prefsRef.current.hideUi,
+        insertItem: (key) => hostFns.current.insertPaletteItem(key, null),
       }),
     [page.id],
   );
@@ -1363,6 +1430,9 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     const surface = surfaceRef.current!;
     // Typing in a card: clicks inside it place the caret.
     if (target.closest(".is-editing") || target.closest(".canvas-edge-input")) return;
+    // A plugin card open for use has no field to blur: a press anywhere else closes it.
+    const live = editingRef.current;
+    if (live && nodeById(docRef.current, live)?.type === "custom") onEndEdit(live);
     if (!isTyping(target)) {
       // Leave any edit, keep the keyboard on the canvas.
       if (isTyping(document.activeElement)) (document.activeElement as HTMLElement).blur();
@@ -1756,8 +1826,11 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     }
   };
 
+  /** Plugin cards can ask not to be resized (canvas.registerCardType's `resizable: false`). */
+  const resizable = (node: CanvasNode) => node.type !== "custom" || !node.cardType || cardTypeMap.get(node.cardType)?.resizable !== false;
+
   const onDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
+    const target = doubleClickTarget(event);
     if (present !== null) return;
     if (target.closest(".canvas-ui") || target.closest(".is-editing") || isTyping(target)) return;
     if (tool !== "select" && tool !== "hand") return;
@@ -1783,7 +1856,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
           return;
         }
       } else {
-        if (TEXT_TYPES.has(node.type)) startEdit(node.id);
+        if (TEXT_TYPES.has(node.type) || node.type === "custom") startEdit(node.id);
         else if (node.type === "icon") {
           if (!node.locked) setIconPicker({ for: "node", id: node.id });
         } else openNode(node);
@@ -1961,6 +2034,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     }
     if (key === "Escape") {
       if (menu) setMenu(null);
+      else if (editingRef.current && nodeById(docRef.current, editingRef.current)?.type === "custom") onEndEdit(editingRef.current);
       else if (find.open) setFind((f) => ({ ...f, open: false }));
       else if (tool !== "select") setTool("select");
       else if (ids.length || selectedEdgeRef.current) {
@@ -1984,7 +2058,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         const node = nodeById(docRef.current, ids[0]);
         if (!node) return;
         handled();
-        if (TEXT_TYPES.has(node.type) || node.type === "group") startEdit(node.id);
+        if (TEXT_TYPES.has(node.type) || node.type === "group" || node.type === "custom") startEdit(node.id);
         else openNode(node);
       }
       return;
@@ -2111,7 +2185,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   const [dropping, setDropping] = useState(false);
   const acceptsDrop = (event: React.DragEvent) => {
     const types = [...event.dataTransfer.types];
-    return types.includes(PAGES_MIME) || types.includes(PAGE_MIME) || types.includes("Files") || types.includes("text/uri-list") || types.includes("text/plain");
+    return types.includes(CANVAS_PALETTE_MIME) || types.includes(PAGES_MIME) || types.includes(PAGE_MIME) || types.includes("Files") || types.includes("text/uri-list") || types.includes("text/plain");
   };
 
   const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
@@ -2120,6 +2194,12 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     event.preventDefault();
     const at = toWorld(event.clientX, event.clientY);
     const data = event.dataTransfer;
+    // A card dragged from the Blocks tab.
+    const paletteKey = data.getData(CANVAS_PALETTE_MIME);
+    if (paletteKey) {
+      insertPaletteItem(paletteKey, at, { x: event.clientX, y: event.clientY });
+      return;
+    }
     const many = data.getData(PAGES_MIME);
     if (many) {
       try {
@@ -2308,7 +2388,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
               onEnd={endEdgeLabel}
             />
           ))}
-          {single && !single.locked && tool === "select" && !editing ? (
+          {single && !single.locked && tool === "select" && !editing && resizable(single) ? (
             <div className={`canvas-frame${busy ? " is-busy" : ""}`} style={{ transform: `translate(${single.x}px, ${single.y}px)`, width: single.width, height: single.height }}>
               {HANDLES.map((h) => (
                 <span key={h} className={`canvas-handle handle-${h}`} data-resize={h} data-resize-for={single.id} />
@@ -2687,6 +2767,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
               <>
                 {TEXT_TYPES.has(menuNode.type) && !menuNode.locked ? <MenuItem icon={<PencilLine size={15} />} label="Edit" keys="Enter" onClick={runCommand(() => startEdit(menuNode.id))} /> : null}
                 {menuNode.type === "group" && !menuNode.locked ? <MenuItem icon={<PencilLine size={15} />} label="Rename group" keys="Enter" onClick={runCommand(() => startEdit(menuNode.id))} /> : null}
+                {menuNode.type === "custom" && !menuNode.locked ? <MenuItem icon={<PencilLine size={15} />} label="Use card" keys="Enter" onClick={runCommand(() => startEdit(menuNode.id))} /> : null}
                 {menuNode.type === "page" ? <MenuItem icon={<ExternalLink size={15} />} label="Open page" keys="Enter" onClick={runCommand(() => openNode(menuNode))} /> : null}
                 {menuNode.type === "link" || menuNode.type === "embed" ? (
                   <>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs } from "@blocknote/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { editorStyleSpecs } from "../lib/editorStyleSpecs";
 import { blocksToReadableMarkdown } from "../lib/markdownDoc";
 import { allDividers, dividerBlockSpec, dividerStyleOf } from "./DividerBlock";
@@ -10,9 +10,17 @@ const schema = BlockNoteSchema.create({
   styleSpecs: editorStyleSpecs,
 });
 
+const mounted: BlockNoteEditor<any, any, any>[] = [];
+
+// Unmount every editor so ProseMirror's DOM observer timers don't fire after jsdom is torn down.
+afterEach(() => {
+  for (const editor of mounted.splice(0)) editor.unmount();
+});
+
 function make(initialContent: unknown) {
   const editor = BlockNoteEditor.create({ schema, initialContent: initialContent as never });
   editor.mount(document.createElement("div"));
+  mounted.push(editor as never);
   return editor;
 }
 

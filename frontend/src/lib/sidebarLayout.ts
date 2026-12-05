@@ -55,6 +55,18 @@ export function resolveSidebar(stored: SidebarLayout | undefined, available: rea
   return fallback.some((group) => group.tabs.length) ? fallback : arrange(undefined, available, side === "left" ? "right" : "left", new Set());
 }
 
+/**
+ * Tabs that take over while another is missing: a canvas has no Outline or Links tab, and its
+ * Blocks tab (the cards it can add) is the closest thing. The stored choice is kept, so the
+ * page tab comes back with the next page.
+ */
+const STAND_INS: Record<string, string> = { outline: "blocks", backlinks: "blocks" };
+
+function standIn(missing: string, tabs: string[]): string {
+  const other = STAND_INS[missing];
+  return other && tabs.includes(other) ? other : tabs[0];
+}
+
 function arrange(stored: SidebarLayout | undefined, available: readonly string[], side: SidebarSide, hidden: Set<string>): SidebarGroup[] {
   const exists = new Set(available);
   const placed = new Set<string>();
@@ -63,7 +75,7 @@ function arrange(stored: SidebarLayout | undefined, available: readonly string[]
     const tabs = group.tabs.filter((tab) => exists.has(tab) && !placed.has(tab) && !hidden.has(tab));
     tabs.forEach((tab) => placed.add(tab));
     if (!tabs.length) continue;
-    groups.push({ ...group, tabs, active: tabs.includes(group.active) ? group.active : tabs[0] });
+    groups.push({ ...group, tabs, active: tabs.includes(group.active) ? group.active : standIn(group.active, tabs) });
   }
   const rest = available.filter((tab) => isNativeTab(tab, side) && !placed.has(tab) && !hidden.has(tab));
   if (rest.length) {

@@ -17,6 +17,7 @@ import {
   type Property,
   type PropertyType,
 } from "../../lib/database";
+import { pruneRowPage } from "../../lib/databaseRowPage";
 import { useAppStore } from "../../store";
 import { databaseTitle, livePage, storedSchemaOf, updateStoredSchema } from "./relationData";
 import type { DatabaseApi } from "./useDatabase";
@@ -126,6 +127,7 @@ export function pruneProperty(schema: DatabaseSchema, propertyId: string) {
     if (view.groupBy === propertyId) view.groupBy = undefined;
     if (view.dateProperty === propertyId) view.dateProperty = undefined;
   }
+  pruneRowPage(schema, propertyId);
   // Rollups through a removed relation have nothing to read any more.
   for (const rollup of schema.properties) if (rollup.type === "rollup" && rollup.rollup?.relationId === propertyId) rollup.rollup = { ...rollup.rollup, relationId: "", propertyId: "" };
 }

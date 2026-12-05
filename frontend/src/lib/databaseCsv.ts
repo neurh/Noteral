@@ -146,7 +146,9 @@ export function parseCSV(text: string): string[][] {
 }
 
 const NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A day, optionally with a local time of day ("2026-03-05" or "2026-03-05T09:30"). */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/;
+const TIMED = /T\d{2}:\d{2}$/;
 const TRUE_WORDS = new Set(["true", "yes", "y", "x", "✓", "✔", "1"]);
 const CHECK_WORDS = new Set(["true", "false", "yes", "no", "x", "✓", "✔"]);
 
@@ -216,6 +218,7 @@ export function csvToDatabase(table: readonly (readonly string[])[], limit = CSV
     const type = inferColumnType(values);
     const name = uniquePropertyName(schema, header[index]?.trim() || `Column ${index + 1}`);
     const property: Property = { id: uid("prop"), name, type };
+    if (type === "date" && values.some((value) => value.split("/").some((part) => TIMED.test(part.trim())))) property.includeTime = true;
     if (type === "select") {
       const options: SelectOption[] = [];
       for (const value of values.map((item) => item.trim()).filter(Boolean)) {

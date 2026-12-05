@@ -92,3 +92,21 @@ export function pageFromState(state: { pages: readonly PageMeta[] }, id: string 
 export function trashedFromState(state: { trash: readonly PageMeta[] }, id: string | null | undefined): PageMeta | undefined {
   return id ? trashIndex(state.trash).get(id) : undefined;
 }
+
+/**
+ * The kind of the active page ("page", "canvas", "database", …), or "" while no page is the
+ * active tab. Read from the loaded document when there is one, and otherwise from the page
+ * list, so it is already right while the page is still loading. Going by the loaded document
+ * alone made the kind read "" for that moment (opening a page, or the tab picked after a
+ * close), and the inspector tabs that depend on it dropped out and came back.
+ */
+export function selectActiveKind(state: {
+  activePageId: string;
+  pages: readonly PageMeta[];
+  documents: Readonly<Record<string, { kind?: string } | undefined>>;
+}): string {
+  const id = state.activePageId;
+  if (!id) return "";
+  const known = state.documents[id] ?? pageFromState(state, id);
+  return known ? known.kind || "page" : "";
+}

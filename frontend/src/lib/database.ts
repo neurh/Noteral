@@ -95,6 +95,52 @@ export interface Property {
   button?: ButtonConfig;
   /** Icon shown in place of the type icon (emoji, `lucide:` icon or image URL). Absent = the type's icon. */
   icon?: string;
+  /** For "date" properties: values carry a time of day ("YYYY-MM-DDTHH:mm", local wall time). */
+  includeTime?: boolean;
+  /** For "date" properties: how the day reads in cells. Absent = "short" ("Mar 5"). */
+  dateDisplay?: DateDisplay;
+  /** For "date" properties with time: 12-hour ("9:30 AM") or 24-hour ("09:30"). Absent = 12-hour. */
+  timeDisplay?: TimeDisplay;
+  /** For "date" properties with time: show only the day or only the time. Absent = both. */
+  dateShow?: DateShow;
+}
+
+export type DateDisplay = "short" | "full" | "weekday" | "relative" | "mdy" | "dmy" | "ymd" | "month" | "year";
+export const DATE_DISPLAYS: { id: DateDisplay; name: string }[] = [
+  { id: "short", name: "Short" },
+  { id: "full", name: "Full date" },
+  { id: "weekday", name: "With weekday" },
+  { id: "relative", name: "Relative" },
+  { id: "mdy", name: "Month/Day/Year" },
+  { id: "dmy", name: "Day/Month/Year" },
+  { id: "ymd", name: "Year-Month-Day" },
+  { id: "month", name: "Month and year" },
+  { id: "year", name: "Year only" },
+];
+/** What a date-with-time value shows: the day and time, only the day, or only the time. */
+export type DateShow = "both" | "date" | "time";
+export const DATE_SHOWS: { id: DateShow; name: string; short: string }[] = [
+  { id: "both", name: "Date and time", short: "Both" },
+  { id: "date", name: "Date only", short: "Date" },
+  { id: "time", name: "Time only", short: "Time" },
+];
+export type TimeDisplay = "12h" | "24h";
+export const TIME_DISPLAYS: { id: TimeDisplay; name: string }[] = [
+  { id: "12h", name: "12 hour" },
+  { id: "24h", name: "24 hour" },
+];
+
+/** How a date property's values read: day style, and whether/how the time shows. */
+export interface DateStyle {
+  includeTime?: boolean;
+  date?: DateDisplay;
+  time?: TimeDisplay;
+  /** With includeTime: "date" hides the time, "time" hides the day. Absent = both. */
+  show?: DateShow;
+}
+
+export function dateStyleOf(property: Pick<Property, "includeTime" | "dateDisplay" | "timeDisplay" | "dateShow">): DateStyle {
+  return { includeTime: !!property.includeTime, date: property.dateDisplay, time: property.timeDisplay, show: property.dateShow };
 }
 
 export interface RelationConfig {
@@ -654,6 +700,69 @@ export interface DatabaseSchema {
   templates?: string[];
   /** Template id new rows start from; unset or "" = an empty page. Views can override it. */
   defaultTemplate?: string;
+  /** How row pages lay out their properties: tabs, order, visibility (see lib/databaseRowPage). */
+  rowPage?: RowPageConfig;
+}
+
+// Row page properties section (logic in lib/databaseRowPage).
+/** "empty" = hide while the row has no value; "hidden" = always hidden. Absent = always shown. */
+export type RowPropertyVisibility = "always" | "empty" | "hidden";
+
+export interface RowPageTab {
+  id: string;
+  name: string;
+  /** Shown before the name (emoji, `lucide:` icon or image URL). Absent = no icon. */
+  icon?: string;
+  /** The properties the tab shows, in order. */
+  properties: string[];
+}
+
+export interface RowPageConfig {
+  /** Property order on the "All" tab (ids); properties not listed follow in schema order. */
+  order?: string[];
+  /** Per-property visibility; absent = always shown. */
+  visibility?: Record<string, "empty" | "hidden">;
+  /** User tabs, after the built-in "All" tab. */
+  tabs?: RowPageTab[];
+  /** A name and icon given to the built-in "All" tab; absent = "All properties", no icon. */
+  all?: { name?: string; icon?: string };
+}
+
+/** The built-in row page tab listing every property. */
+export const ALL_TAB = "all";
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && !!id) : []);
+
+/** A stored `rowPage` value, read field by field (bad parts fall away); undefined when there's nothing to keep. */
+export function parseRowPage(raw: unknown): RowPageConfig | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const value = raw as Record<string, unknown>;
+  const config: RowPageConfig = {};
+  const order = [...new Set(strings(value.order))];
+  if (order.length) config.order = order;
+  if (value.visibility && typeof value.visibility === "object") {
+    const visibility: Record<string, "empty" | "hidden"> = {};
+    for (const [id, v] of Object.entries(value.visibility as Record<string, unknown>)) if (v === "empty" || v === "hidden") visibility[id] = v;
+    if (Object.keys(visibility).length) config.visibility = visibility;
+  }
+  const tabs = (Array.isArray(value.tabs) ? value.tabs : [])
+    .filter((tab): tab is Record<string, unknown> => !!tab && typeof tab === "object" && typeof (tab as RowPageTab).id === "string" && !!(tab as RowPageTab).id && (tab as RowPageTab).id !== ALL_TAB)
+    .map((tab): RowPageTab => ({
+      id: String(tab.id),
+      name: String(tab.name ?? "").trim() || "Untitled",
+      ...(typeof tab.icon === "string" && tab.icon ? { icon: tab.icon } : {}),
+      properties: [...new Set(strings(tab.properties))],
+    }));
+  const seen = new Set<string>();
+  const unique = tabs.filter((tab) => !seen.has(tab.id) && !!seen.add(tab.id));
+  if (unique.length) config.tabs = unique;
+  if (value.all && typeof value.all === "object") {
+    const all = value.all as Record<string, unknown>;
+    const name = typeof all.name === "string" ? all.name.trim() : "";
+    const icon = typeof all.icon === "string" ? all.icon : "";
+    if (name || icon) config.all = { ...(name ? { name } : {}), ...(icon ? { icon } : {}) };
+  }
+  return Object.keys(config).length ? config : undefined;
 }
 
 export interface DateValue {
@@ -918,6 +1027,8 @@ export function parseSchema(raw: string | undefined | null): DatabaseSchema {
   const templates = asArray<unknown>(value.templates).filter((id): id is string => typeof id === "string" && !!id);
   if (templates.length) schema.templates = [...new Set(templates)];
   if (typeof value.defaultTemplate === "string" && value.defaultTemplate) schema.defaultTemplate = value.defaultTemplate;
+  const rowPage = parseRowPage(value.rowPage);
+  if (rowPage) schema.rowPage = rowPage;
   return schema;
 }
 
@@ -1052,6 +1163,21 @@ export function dateStart(value: unknown): string {
   return "";
 }
 
+/** A stored date cell (string or `{start, end}`) as a DateValue, times kept; null when empty. */
+export function toDateValue(value: unknown): DateValue | null {
+  if (typeof value === "string") return dateStart(value) ? { start: value } : null;
+  if (!value || typeof value !== "object") return null;
+  const { start, end } = value as DateValue;
+  if (!start || !dateStart(start)) return null;
+  return end && dateStart(end) ? { start, end } : { start };
+}
+
+function dateSortTime(value: unknown): string {
+  if (typeof value === "string") return timeOf(value);
+  if (value && typeof value === "object") return timeOf(String((value as DateValue).start ?? ""));
+  return "";
+}
+
 export function dateEnd(value: unknown): string {
   if (value && typeof value === "object") return String((value as DateValue).end ?? "").slice(0, 10);
   return "";
@@ -1078,11 +1204,119 @@ export function parseISODate(value: string): Date | null {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
-export function formatDate(value: string): string {
+export function formatDate(value: string, display: DateDisplay = "short", now: Date = new Date()): string {
   const date = parseISODate(value);
   if (!date) return "";
-  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const [y, m, d] = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())];
+  switch (display) {
+    case "full":
+      return date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+    case "weekday":
+      return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(y === now.getFullYear() ? {} : { year: "numeric" }) });
+    case "month":
+      return date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+    case "year":
+      return String(y);
+    case "mdy":
+      return `${m}/${d}/${y}`;
+    case "dmy":
+      return `${d}/${m}/${y}`;
+    case "ymd":
+      return `${y}-${m}-${d}`;
+    case "relative": {
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const days = Math.round((date.getTime() - today.getTime()) / 864e5);
+      if (days === 0) return "Today";
+      if (days === 1) return "Tomorrow";
+      if (days === -1) return "Yesterday";
+      if (days > 1 && days < 7) return date.toLocaleDateString(undefined, { weekday: "long" });
+      if (days < 0 && days > -7) return `${-days} days ago`;
+      break;
+    }
+  }
+  const sameYear = y === now.getFullYear();
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+}
+
+/** The "HH:mm" time a stored date value carries ("YYYY-MM-DDTHH:mm"), or "" for a plain day. */
+export function timeOf(value: string): string {
+  const match = /^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})/.exec(value);
+  return match ? `${match[1]}:${match[2]}` : "";
+}
+
+/** A stored date value for `day` at `time` ("HH:mm"); a plain day when `time` is empty. */
+export function withTime(day: string, time: string): string {
+  const d = day.slice(0, 10);
+  return time ? `${d}T${time}` : d;
+}
+
+/**
+ * Reads a typed time of day: "9", "9:30", "0930", "21:30", "9pm", "9:30 p.m.", "noon",
+ * "midnight". Returns "HH:mm", or null when it isn't a time.
+ */
+export function parseTimeText(text: string): string | null {
+  const t = text.trim().toLowerCase().replace(/\./g, "");
+  if (!t) return null;
+  if (t === "noon") return "12:00";
+  if (t === "midnight") return "00:00";
+  const match = /^(\d{1,2})(?:[:h]?(\d{2}))?\s*(am|pm|a|p)?$/.exec(t);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = match[2] ? Number(match[2]) : 0;
+  const meridiem = match[3]?.[0];
+  if (minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiem === "a" && hour === 12) hour = 0;
+    else if (meridiem === "p" && hour !== 12) hour += 12;
+  } else if (hour > 23) return null;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/** "HH:mm" as it reads: "9:30 AM" (12-hour, the default) or "09:30" (24-hour). */
+export function formatTime(time: string, display: TimeDisplay = "12h"): string {
+  const match = /^(\d{2}):(\d{2})$/.exec(time);
+  if (!match) return "";
+  if (display === "24h") return `${match[1]}:${match[2]}`;
+  const hour = Number(match[1]);
+  return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * One end of a date value as it reads in a cell: the day, plus its time when the
+ * property includes time and the value carries one.
+ */
+export function formatDateAt(value: string, style: DateStyle | boolean = {}): string {
+  const st = typeof style === "boolean" ? { includeTime: style } : style;
+  const day = formatDate(value, st.date);
+  if (!day || !st.includeTime || st.show === "date") return day;
+  const time = timeOf(value);
+  if (!time) return day;
+  // "Time only" still names the day of a value that has no time.
+  if (st.show === "time") return formatTime(time, st.time);
+  return `${day} ${formatTime(time, st.time)}`;
+}
+
+/** A whole date value as text: "Mar 5", "Mar 5 9:30 AM → 11:00 AM", "Mar 5 → Mar 8". */
+export function formatDateValue(value: unknown, style: DateStyle | boolean = {}): string {
+  const st = typeof style === "boolean" ? { includeTime: style } : style;
+  const raw = (end: boolean): string => {
+    if (typeof value === "string") return end ? "" : value;
+    if (value && typeof value === "object") return String((end ? (value as DateValue).end : (value as DateValue).start) ?? "");
+    return "";
+  };
+  const start = raw(false);
+  const end = raw(true);
+  if (!dateStart(start)) return "";
+  const from = formatDateAt(start, st);
+  if (!dateStart(end)) return from;
+  const showsTime = st.includeTime && st.show !== "date";
+  // Same day with times: "Mar 5 9:30 AM → 11:00 AM".
+  if (showsTime && dateStart(end) === dateStart(start) && timeOf(end)) return `${from} → ${formatTime(timeOf(end), st.time)}`;
+  const to = formatDateAt(end, st);
+  // Ends that read the same ("Mar 5 → Mar 5", "2026 → 2026") show once.
+  return to === from ? from : `${from} → ${to}`;
 }
 
 export function formatDateTime(value: string): string {
@@ -1137,11 +1371,8 @@ export function cellText(row: DatabaseRow, input: Property): string {
       return fileValues(value).map((file) => file.name).join(", ");
     case "button":
       return "";
-    case "date": {
-      const start = dateStart(value);
-      const end = dateEnd(value);
-      return start ? (end ? `${formatDate(start)} → ${formatDate(end)}` : formatDate(start)) : "";
-    }
+    case "date":
+      return formatDateValue(value, dateStyleOf(property));
     case "createdTime":
     case "lastEdited":
       return typeof value === "string" ? formatDateTime(value) : "";
@@ -1338,7 +1569,8 @@ function compareValues(a: DatabaseRow, b: DatabaseRow, input: Property): number 
       return options.findIndex((o) => o.id === av) - options.findIndex((o) => o.id === bv);
     }
     case "date":
-      return dateStart(av).localeCompare(dateStart(bv));
+      // Day first, then the time of day (a plain day sorts before timed values on it).
+      return dateStart(av).localeCompare(dateStart(bv)) || (property.includeTime ? dateSortTime(av).localeCompare(dateSortTime(bv)) : 0);
     case "createdTime":
     case "lastEdited":
       return String(av).localeCompare(String(bv));

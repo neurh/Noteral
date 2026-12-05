@@ -87,8 +87,32 @@
 .db-menu-value { margin-left: auto; color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
 .db-menu-trail { color: var(--text-faint) !important; }
 .db-menu-value + .db-menu-trail { margin-left: 0; }
+.db-menu-value + .db-menu-check { flex: 0 0 14px; width: 14px; margin-left: 8px; }
 .db-menu-item > .db-menu-trail:only-of-type { margin-left: auto; }
 .db-menu-sep { height: 1px; background: var(--border); margin: 4px 3px; flex: 0 0 auto; }
+/* Date format menu: a live preview on top, then Show / Date / Time choices. */
+.db-datefmt .db-menu-item > .db-menu-text { flex: 1 1 auto; min-width: 0; }
+.db-datefmt .db-menu-value { max-width: 150px; font-variant-numeric: tabular-nums; }
+.db-datefmt-preview {
+  display: flex; flex-direction: column; gap: 2px; margin: 0 0 4px; padding: 8px 10px;
+  border-radius: 6px; background: var(--bg-hover); font-family: var(--font-ui);
+}
+.db-datefmt-preview-label { font-size: 10.5px; font-weight: 560; letter-spacing: 0.02em; color: var(--text-muted); text-transform: uppercase; }
+.db-datefmt-preview-value { font-size: 14px; font-weight: 560; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.db-datefmt-seg {
+  display: flex; gap: 2px; margin: 0 4px 4px; padding: 2px;
+  border-radius: 7px; background: var(--bg-hover);
+}
+.db-datefmt-seg > button {
+  flex: 1 1 0; min-width: 0; height: 26px; padding: 0 6px; border: 0; border-radius: 5px;
+  background: transparent; color: var(--text-muted); font: inherit; font-size: 12px; font-weight: 520;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.db-datefmt-seg > button:hover { color: var(--text); }
+.db-datefmt-seg > button.is-on { background: var(--bg-raised); color: var(--text); box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.06); }
+.db-datefmt-seg > button:focus-visible { outline: none; box-shadow: var(--focus); }
+.db-datefmt-preview + .db-menu-label { padding-top: 4px; }
+.db-datefmt-hint { margin: 6px 8px 4px; font-size: 11.5px; line-height: 1.4; color: var(--text-muted); }
 .db-menu-empty { padding: 8px; color: var(--text-muted); font-size: 12px; }
 .db-menu-item.is-open { background: var(--bg-hover); color: var(--text); }
 /* Property menu → "Edit options" side menu */
@@ -113,6 +137,8 @@
 .db-options-add { color: var(--text-muted); }
 .db-menu-pad { padding: 4px 4px 3px; display: flex; align-items: center; gap: 6px; }
 .db-toggle-row { justify-content: space-between; cursor: pointer; }
+.db-toggle-label { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.db-toggle-label > svg { flex: 0 0 auto; color: var(--text-muted); }
 
 .db-input {
   width: 100%; min-width: 0; height: 29px; padding: 0 8px;
@@ -521,6 +547,10 @@ button.db-switch::before { content: none; }
 .db-datepicker { display: flex; flex-direction: column; padding: 8px 8px 6px; gap: 6px; }
 .db-date-inputs { display: grid; grid-template-columns: 1fr; gap: 6px; }
 .db-date-inputs.is-range { grid-template-columns: 1fr 1fr; }
+.db-date-inputs.is-range.has-time { grid-template-columns: 1fr; }
+.db-date-field { display: flex; gap: 6px; min-width: 0; }
+.db-date-field > .db-input { flex: 1 1 auto; min-width: 0; }
+.db-date-field > .db-time-input { flex: 0 0 84px; font-variant-numeric: tabular-nums; }
 .db-cal-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 0 0 4px; }
 .db-cal-month { font-size: 12.5px; font-weight: 600; color: var(--text); }
 .db-cal-head > div { display: flex; align-items: center; gap: 2px; }
@@ -678,6 +708,7 @@ button.db-switch::before { content: none; }
 }
 .db-calendar-item-title { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .db-calendar-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-calendar-item-time { margin-left: auto; flex: 0 0 auto; padding-left: 4px; color: var(--text-muted); font-size: 0.92em; font-variant-numeric: tabular-nums; }
 /* With properties the entry grows into a small card: title, then one line per property. */
 .db-calendar-item.has-props {
   flex-direction: column; align-items: stretch; gap: 1px; height: auto; min-height: 24px; padding: 3px 6px 4px;
@@ -782,32 +813,79 @@ button.db-prop-name-icon:hover { border-color: var(--border-strong); background:
 /* --------------------------------------------------------------------------
    Row page: properties panel
    -------------------------------------------------------------------------- */
-.db-rowprops { display: flex; flex-direction: column; gap: 1px; margin: -6px 0 22px; padding-bottom: 14px; border-bottom: 1px solid var(--db-line); font-family: var(--font-ui); }
-.db-rowprops-source {
-  align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: 24px; margin: 0 0 6px -6px; padding: 0 6px;
-  border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 12px;
+/* Row page properties: tabs, then label/value lines. */
+.db-rowprops { display: flex; flex-direction: column; margin: -6px 0 22px; padding-bottom: 12px; border-bottom: 1px solid var(--db-line); font-family: var(--font-ui); }
+.db-rowprops-tabs {
+  display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0 0 6px; padding-bottom: 1px;
+  border-bottom: 1px solid var(--db-line); overflow-x: auto; scrollbar-width: none;
 }
-.db-rowprops-source:hover { background: var(--bg-hover); color: var(--text); }
-.db-rowprop { display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); align-items: start; gap: 6px; min-height: 34px; }
+.db-rowprops-tabs::-webkit-scrollbar { display: none; }
+.db-rowprops-tab {
+  position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; height: 30px; padding: 0 8px;
+  border: 0; border-radius: 5px 5px 0 0; background: transparent; color: var(--text-muted); font-size: 12.5px; white-space: nowrap; cursor: pointer;
+}
+.db-rowprops-tab:hover { color: var(--text); background: var(--bg-hover); }
+.db-rowprops-tab.is-active { color: var(--text); font-weight: 560; }
+.db-rowprops-tab.is-active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -2px; height: 2px; border-radius: 2px; background: var(--text); }
+.db-rowprops-tab.is-open { background: var(--bg-hover); }
+.db-rowprops-tab-caret { color: var(--text-faint); margin-right: -2px; }
+.db-rowprops-tab-icon { display: inline-grid; place-items: center; flex: 0 0 auto; margin-right: 2px; font-size: 13px; line-height: 1; }
+.db-rowprops-tab:not(.is-active) .db-rowprops-tab-icon { opacity: 0.85; }
+.db-rowprops-tab-noicon { color: var(--text-faint); }
+.db-rowprops-tab-add { flex: 0 0 auto; margin-left: 2px; color: var(--text-faint); }
+.db-rowprops-list { display: flex; flex-direction: column; gap: 1px; }
+.db-rowprops-list.is-reordering .db-rowprop-hide, .db-rowprops-list.is-reordering .db-rowprop-grip { visibility: hidden; }
+.db-rowprop {
+  position: relative; display: grid; grid-template-columns: minmax(120px, 170px) minmax(0, 1fr) 24px; align-items: start; gap: 6px; min-height: 34px; border-radius: 6px;
+}
+.db-rowprop.is-dragging { z-index: 2; background: var(--bg); box-shadow: var(--shadow-sm); opacity: 0.92; }
+.db-rowprop.is-drop-before::before, .db-rowprop.is-drop-after::before {
+  content: ""; position: absolute; left: 0; right: 0; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none;
+}
+.db-rowprop.is-drop-before::before { top: -1px; }
+.db-rowprop.is-drop-after::before { bottom: -1px; }
+.db-rowprop-label { position: relative; display: flex; align-items: center; min-width: 0; }
+/* The grip sits in the gutter left of the name, shown on hover. */
+.db-rowprop-grip {
+  position: absolute; left: -26px; top: 7px; display: grid; place-items: center; width: 18px; height: 20px; border-radius: 4px;
+  color: var(--text-faint); cursor: grab; opacity: 0; transition: opacity 120ms ease;
+}
+.db-rowprop-grip:hover { background: var(--bg-hover); color: var(--text-soft); }
+.db-rowprop:hover .db-rowprop-grip, .db-rowprop.is-menu-open .db-rowprop-grip { opacity: 1; }
 .db-rowprop-name {
-  display: flex; align-items: center; gap: 7px; min-width: 0; height: 32px; margin-left: -6px; padding: 0 6px;
-  border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 13px; text-align: left;
+  display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; height: 32px; margin-left: -6px; padding: 0 6px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 13px; text-align: left; cursor: pointer;
 }
-.db-rowprop-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-rowprop-name:hover { background: var(--bg-hover); color: var(--text-soft); }
+.db-rowprop-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-rowprop-name:hover, .db-rowprop.is-menu-open .db-rowprop-name { background: var(--bg-hover); color: var(--text-soft); }
+.db-rowprop.is-tucked .db-rowprop-name { color: var(--text-faint); }
+.db-rowprop-tucked-mark { flex: 0 0 auto; color: var(--text-faint); }
 .db-rowprop-value {
-  display: flex; align-items: center; min-width: 0; min-height: 32px; padding: 5px 8px; border-radius: 5px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; min-height: 32px; padding: 5px 8px; border-radius: 5px;
   font-size: 13.5px; color: var(--text); line-height: 20px;
 }
 .db-rowprop-value.is-editable { cursor: pointer; }
 .db-rowprop-value.is-editable:hover { background: var(--bg-hover); }
 .db-rowprop-value.is-editing { background: var(--bg-hover); }
+.db-rowprop-value:focus-visible { outline: none; box-shadow: var(--focus); }
 .db-rowprop-value .db-number { text-align: left; }
 .db-rowprop-value .db-text { white-space: normal; overflow-wrap: anywhere; }
 .db-rowprop-value:not(.is-editable) { color: var(--text-muted); font-size: 13px; }
+.db-rowprop.is-tucked .db-rowprop-value { opacity: 0.7; }
 .db-rowprop-empty { color: var(--text-faint); }
-.db-rowprops-add { align-self: flex-start; margin: 2px 0 0 -7px; height: 30px; font-size: 13px; color: var(--text-faint); }
-.db-rowprops-add:hover { color: var(--text-soft); }
+.db-rowprop-hide { align-self: center; color: var(--text-faint); opacity: 0; transition: opacity 120ms ease; }
+.db-rowprop:hover .db-rowprop-hide, .db-rowprop-hide:focus-visible { opacity: 1; }
+.db-rowprops-none { margin: 6px 0; font-size: 13px; color: var(--text-faint); }
+.db-rowprops-none.is-menu { margin: 4px 8px 6px; font-size: 12px; }
+.db-rowprops-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin: 2px 0 0 -7px; }
+.db-rowprops-add, .db-rowprops-tucked { height: 30px; font-size: 13px; color: var(--text-faint); }
+.db-rowprops-add:hover, .db-rowprops-tucked:hover { color: var(--text-soft); }
+.db-menu-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Touch screens have no hover: keep the hide button reachable, drop the grip. */
+@media (hover: none) {
+  .db-rowprop-hide { opacity: 1; }
+  .db-rowprop-grip { display: none; }
+}
 
 /* --------------------------------------------------------------------------
    New item menu
@@ -902,7 +980,7 @@ button.db-prop-name-icon:hover { border-color: var(--border-strong); background:
   .db-calendar-item.has-props { height: 22px; min-height: 0; padding: 0 4px; justify-content: center; }
 }
 @media (max-width: 720px) {
-  .db-rowprop { grid-template-columns: minmax(96px, 120px) minmax(0, 1fr); }
+  .db-rowprop { grid-template-columns: minmax(96px, 120px) minmax(0, 1fr) 24px; gap: 4px; }
   .folder-item { grid-template-columns: 28px minmax(0, 1fr) auto; }
   .folder-item-date { display: none; }
 }

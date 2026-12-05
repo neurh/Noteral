@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs, insertOrUpdateBlockForSlashMenu, type Block, type BlockNoteEditor } from "@blocknote/core";
 import { en as englishDictionary } from "@blocknote/core/locales";
 import { FilePanelExtension, SideMenuExtension, SyntaxHighlightingExtension } from "@blocknote/core/extensions";
@@ -78,6 +78,8 @@ import { readClipboardText } from "../lib/editorMenuActions";
 import { EditorFormattingToolbar, EditorLinkToolbar, formattingToolbarFloating, linkToolbarFloating } from "./EditorToolbars";
 import { openPageLink } from "../browser/open";
 import { pageFromState } from "../lib/pageSelectors";
+import { TitleEditor, type TitleEditorHandle } from "./TitleEditor";
+import { joinTitleParts, sameTitleMentions, titleMentionsOf, titleParts, withTitleMentions, type TitleMention, type TitleValue } from "../lib/titleMentions";
 
 const IconPickerDialog = lazy(() => import("./IconPickerDialog").then((module) => ({ default: module.IconPickerDialog })));
 const CoverPickerDialog = lazy(() => import("./CoverPickerDialog").then((module) => ({ default: module.CoverPickerDialog })));
@@ -207,6 +209,11 @@ function cleanTitle(title: string): string {
   return title.replace(/\s+/g, " ").trim().slice(0, 300).trim() || "Untitled";
 }
 
+/** The title and its mentions as they are saved (cleanTitle, with the chips moved to match). */
+function cleanTitleValue(title: string, mentions: TitleMention[]): TitleValue {
+  return joinTitleParts(titleParts(title, mentions));
+}
+
 /** Title of any page, read on demand so editors do not re-render on every save. */
 function titleOf(pageId: string): string | undefined {
   return pageFromState(useAppStore.getState(), pageId)?.title;
@@ -230,9 +237,18 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   const [coverOffset, setCoverOffset] = useState<CoverPosition>(() => coverPositionOf(page.cover));
   const [coverEditing, setCoverEditing] = useState(false);
   const [coverDragging, setCoverDragging] = useState(false);
-  const [title, setTitle] = useState(page.title);
+  // Page mentions in the title: where they stand in its text (see lib/titleMentions).
+  const savedData = useAppStore((state) => pageFromState(state, page.id)?.data);
+  const savedMentions = useMemo(() => titleMentionsOf(page.title, savedData), [page.title, savedData]);
+  // The value pushed into the title field. Typing does not set it: the field keeps
+  // its own text and reports it to titleRef/titleMentionsRef, so a keystroke never
+  // re-renders this whole page (and its editor). Each push is a new object, so the
+  // field takes it even when it repeats an earlier push.
+  const [titleValue, setTitleValue] = useState<TitleValue>(() => ({ text: page.title, mentions: savedMentions }));
+  // Re-renders when typing makes the title differ from the saved one, or match it again.
+  const [, rerenderDraft] = useReducer((n: number) => n + 1, 0);
   const ready = useRef(false);
-  const titleInputRef = useRef<HTMLTextAreaElement>(null);
+  const titleInputRef = useRef<TitleEditorHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageBodyRef = useRef<HTMLDivElement>(null);
   // The slash menu's block entries, read by the Blocks sidebar tab (set below, once the items exist).
@@ -347,19 +363,31 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   });
 
   // The typed title, mirrored for the save paths that run on close or quit.
-  const titleRef = useRef(title);
-  titleRef.current = title;
-  const titleStateRef = useRef({ pageId: page.id, saved: page.title, readOnly });
-  titleStateRef.current = { pageId: page.id, saved: page.title, readOnly };
+  const titleRef = useRef(titleValue.text);
+  const titleMentionsRef = useRef(titleValue.mentions);
+  /** Puts a title into the field (and the draft refs), replacing what is typed there. */
+  const pushTitle = (text: string, mentions: TitleMention[]) => {
+    titleRef.current = text;
+    titleMentionsRef.current = mentions;
+    setTitleValue({ text, mentions });
+  };
+  const titleStateRef = useRef({ pageId: page.id, saved: page.title, savedMentions, readOnly });
+  titleStateRef.current = { pageId: page.id, saved: page.title, savedMentions, readOnly };
   // Set when saving the typed title failed, so it is not overwritten by the old one.
   const failedTitleRef = useRef<string | null>(null);
   const shownPageRef = useRef(page.id);
 
   const flushTitle = useCallback(async (): Promise<boolean> => {
-    const { pageId, saved, readOnly: locked } = titleStateRef.current;
-    const clean = cleanTitle(titleRef.current);
-    if (locked || clean === cleanTitle(saved)) return true;
-    const ok = await useAppStore.getState().renamePage(pageId, clean);
+    const { pageId, saved, savedMentions: savedAt, readOnly: locked } = titleStateRef.current;
+    const next = cleanTitleValue(titleRef.current, titleMentionsRef.current);
+    const sameText = next.text === cleanTitle(saved);
+    const sameMentions = sameTitleMentions(next.mentions, savedAt);
+    if (locked || (sameText && sameMentions)) return true;
+    const store = useAppStore.getState();
+    // Both start now, so the title and its chips change together.
+    const data = sameMentions ? null : store.setPageData(pageId, withTitleMentions(pageFromState(store, pageId)?.data, next.mentions));
+    const ok = sameText ? true : await store.renamePage(pageId, next.text);
+    await data;
     failedTitleRef.current = ok ? null : titleRef.current;
     return ok;
   }, []);
@@ -368,17 +396,35 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     const samePage = shownPageRef.current === page.id;
     shownPageRef.current = page.id;
     if (samePage) {
-      const draft = cleanTitle(titleRef.current);
-      const editing = typeof document !== "undefined" && document.activeElement === titleInputRef.current;
+      const draft = cleanTitleValue(titleRef.current, titleMentionsRef.current);
+      const editing = !!titleInputRef.current?.hasFocus();
       // A rename from elsewhere must not wipe a title the user is typing or
       // one that failed to save.
-      if (draft !== cleanTitle(page.title) && (editing || failedTitleRef.current === titleRef.current)) return;
+      if (draft.text !== cleanTitle(page.title) && (editing || failedTitleRef.current === titleRef.current)) return;
     }
     failedTitleRef.current = null;
-    setTitle(page.title);
+    pushTitle(page.title, savedMentions);
+    // Only a new title (or page) resets the field; the chips follow below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page.id, page.title]);
 
-  const titleIsDraft = !readOnly && cleanTitle(title) !== cleanTitle(page.title);
+  // Chips changed elsewhere, or our own save landed: show the saved ones,
+  // unless the field is being typed in or holds a title not yet saved.
+  useEffect(() => {
+    if (titleInputRef.current?.hasFocus()) return;
+    if (cleanTitleValue(titleRef.current, titleMentionsRef.current).text !== cleanTitle(page.title)) return;
+    if (titleRef.current === page.title && sameTitleMentions(titleMentionsRef.current, savedMentions)) return;
+    pushTitle(page.title, savedMentions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedMentions]);
+
+  const isTitleDraft = (text: string, mentions: TitleMention[]) => {
+    const clean = cleanTitleValue(text, mentions);
+    return clean.text !== cleanTitle(page.title) || !sameTitleMentions(clean.mentions, savedMentions);
+  };
+  const titleIsDraft = !readOnly && isTitleDraft(titleRef.current, titleMentionsRef.current);
+  const renderedDraftRef = useRef(titleIsDraft);
+  renderedDraftRef.current = titleIsDraft;
   useEffect(() => {
     if (!titleIsDraft) return;
     return registerTitleDraft(page.id, flushTitle);
@@ -407,11 +453,15 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     liveLinks.set(page.id, pageLinksOfDoc(editor.prosemirrorState.doc as unknown as DocNode));
   }, [editor, page.id, setOutline, setLiveStats]);
 
+  // Whether this is the page the status bar and inspector follow. That changes without `active`
+  // changing too: focusing this pane, or closing the pane that was focused, makes this page the
+  // current one while it stays its own pane's tab (and stays mounted).
+  const isCurrentPage = useAppStore((state) => active && state.activePageId === page.id);
   useEffect(() => {
-    // `active` matters: the store only accepts stats for the active page, and
-    // switching tabs must refresh the shared status bar/inspector immediately.
+    // The store only accepts stats for the active page (and clears them when the active page
+    // changes), so switching tabs or panes must refresh the status bar/inspector immediately.
     publishStats();
-  }, [active, publishStats]);
+  }, [active, isCurrentPage, publishStats]);
 
   useEffect(() => () => {
     if (statsTimer.current) clearTimeout(statsTimer.current);
@@ -768,8 +818,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         const input = titleInputRef.current;
         if (!input) return;
         input.scrollIntoView({ behavior: "smooth", block: "center" });
-        input.focus();
-        input.select();
+        input.selectAll();
       },
       openImageViewer: kind !== "page" ? undefined : (blockId?: string) => openImageViewerRef.current(blockId),
     };
@@ -900,15 +949,14 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
         if (!editorBridge.has(page.id)) return;
         // Do not steal focus from the title field or an open dialog.
         const current = document.activeElement;
-        if (current && (current.tagName === "INPUT" || current.tagName === "TEXTAREA")) return;
+        if (current && (current.tagName === "INPUT" || current.tagName === "TEXTAREA" || titleInputRef.current?.hasFocus())) return;
         // A fresh, blank page starts by naming it; anything else resumes writing.
         const blocks = editor.document;
         const blank = blocks.length <= 1 && (!blocks[0] || (blocks[0].type === "paragraph" && !inlineText(blocks[0].content).trim()));
         const untitled = !page.title.trim() || page.title === "Untitled";
         const field = titleInputRef.current;
         if (blank && untitled && field) {
-          field.focus();
-          field.select();
+          field.selectAll();
           return;
         }
         editor.focus();
@@ -919,29 +967,13 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
 
   function commitTitle() {
     if (readOnly) {
-      setTitle(page.title);
+      pushTitle(page.title, savedMentions);
       return;
     }
-    const clean = cleanTitle(title);
-    titleRef.current = clean;
-    setTitle(clean);
+    const clean = cleanTitleValue(titleRef.current, titleMentionsRef.current);
+    pushTitle(clean.text, clean.mentions);
     void flushTitle();
   }
-
-  // The title wraps like a heading instead of clipping, so it is a textarea
-  // that grows with its content.
-  useLayoutEffect(() => {
-    const field = titleInputRef.current;
-    if (!field) return;
-    const fit = () => {
-      field.style.height = "auto";
-      field.style.height = `${field.scrollHeight}px`;
-    };
-    fit();
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
-    observer?.observe(field.parentElement ?? field);
-    return () => observer?.disconnect();
-  }, [title, kind]);
 
   /** Moves the caret from the title into the first line of the page body. */
   function enterBody() {
@@ -959,38 +991,26 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     return true;
   }
 
-  function handleTitleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
-    if (event.nativeEvent.isComposing) return;
-    const field = event.currentTarget;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commitTitle();
-      if (!enterBody()) field.blur();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      setTitle(page.title);
-      requestAnimationFrame(() => field.blur());
-    } else if (event.key === "ArrowDown" && !event.shiftKey) {
-      // Leave the title only from its last line, as a heading would.
-      const atEnd = field.selectionStart === field.value.length && field.selectionEnd === field.value.length;
-      if (atEnd && enterBody()) {
-        event.preventDefault();
-        commitTitle();
-      }
-    } else if (event.key === "Tab" && !event.shiftKey && kind === "page") {
-      if (enterBody()) {
-        event.preventDefault();
-        commitTitle();
-      }
-    }
+  // Keys in the title (TitleEditor keeps Enter, arrows and Escape for its "@" menu while it is open).
+  function titleEnter() {
+    commitTitle();
+    if (!enterBody()) titleInputRef.current?.blur();
+  }
+
+  function titleEscape() {
+    pushTitle(page.title, savedMentions);
+    requestAnimationFrame(() => titleInputRef.current?.blur());
+  }
+
+  /** ArrowDown from the end of the title, or Tab: on into the page body. */
+  function titleLeave() {
+    if (kind !== "page" || !enterBody()) return false;
+    commitTitle();
+    return true;
   }
 
   function focusTitleEnd() {
-    const field = titleInputRef.current;
-    if (!field) return;
-    field.focus();
-    const end = field.value.length;
-    field.setSelectionRange(end, end);
+    titleInputRef.current?.focusEnd();
   }
 
   /**
@@ -1470,19 +1490,26 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                 </div>
               ) : null}
               <div className="page-title-row">
-                <textarea
+                <TitleEditor
                   ref={titleInputRef}
+                  pageId={page.id}
                   className="page-title-input"
-                  value={title}
-                  rows={1}
-                  onChange={(event) => setTitle(event.target.value.replace(/[\r\n]+/g, " "))}
+                  value={titleValue}
+                  onChange={(next) => {
+                    titleRef.current = next.text;
+                    titleMentionsRef.current = next.mentions;
+                    if (!readOnly && isTitleDraft(next.text, next.mentions) !== renderedDraftRef.current) rerenderDraft();
+                  }}
                   onBlur={commitTitle}
-                  onKeyDown={handleTitleKeyDown}
+                  onEnter={titleEnter}
+                  onEscape={titleEscape}
+                  onArrowDownAtEnd={titleLeave}
+                  onTab={titleLeave}
                   readOnly={readOnly}
-                  title={readOnly ? "This page is locked. Unlock it from the page menu to rename it." : undefined}
-                  aria-label={kind === "database" ? "Collection name" : kind === "folder" ? "Folder name" : "Page title"}
+                  allowMentions={kind === "page"}
+                  tooltip={readOnly ? "This page is locked. Unlock it from the page menu to rename it." : undefined}
+                  ariaLabel={kind === "database" ? "Collection name" : kind === "folder" ? "Folder name" : "Page title"}
                   placeholder="Untitled"
-                  spellCheck={false}
                 />
               </div>
               {parentIsDatabase && kind === "page" ? <RowProperties databaseId={parentId} rowId={page.id} /> : null}

@@ -6,6 +6,7 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
   ArrowUp,
+  CalendarDays,
   Check,
   ChevronRight,
   Copy,
@@ -22,14 +23,23 @@ import {
   Trash2,
   WrapText,
 } from "lucide-react";
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { useContributions } from "../../lib/contributions";
 import { PageIcon } from "../PageIcon";
 import { OptionField } from "../PluginOptions";
 import { customConfig } from "./CustomCell";
 import {
   CELL_ALIGNS,
+  DATE_DISPLAYS,
+  DATE_SHOWS,
+  dateStyleOf,
+  formatDateValue,
+  withTime,
   NUMBER_FORMATS,
+  TIME_DISPLAYS,
+  formatDate,
+  formatTime,
+  toISODate,
   PROPERTY_TYPES,
   STATUS_GROUPS,
   TITLE_ID,
@@ -42,7 +52,9 @@ import {
   uid,
   type CellAlign,
   type DatabaseView,
+  type DateShow,
   type Property,
+  type TimeDisplay,
   type PropertyType,
   type SelectOption,
 } from "../../lib/database";
@@ -304,6 +316,8 @@ interface PropertyMenuProps {
   onInsert?: (side: "left" | "right") => void;
   /** Opens the view's filter editor with a new rule for this property. */
   onFilter?: (ruleId: string) => void;
+  /** Extra items for where the menu was opened (row pages add their visibility settings). */
+  extra?: ReactNode;
 }
 
 function optionCount(property: Property): string {
@@ -312,12 +326,12 @@ function optionCount(property: Property): string {
 }
 
 /** Column header / property menu: rename, type, sort, filter, hide, delete. */
-export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, onFilter }: PropertyMenuProps) {
+export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, onFilter, extra }: PropertyMenuProps) {
   const liveName = db.schema.properties.find((item) => item.id === property.id)?.name ?? property.name;
   // Until it's typed in, the name field follows the live name (a relation renames itself after its database).
   const [typed, setName] = useState<string | null>(null);
   const name = typed ?? liveName;
-  const [sub, setSub] = useState<{ kind: "type" | "format" | "display" | "options" | "align"; anchor: HTMLElement } | null>(null);
+  const [sub, setSub] = useState<{ kind: "type" | "format" | "display" | "options" | "align" | "dateFormat"; anchor: HTMLElement } | null>(null);
   // A new, empty formula opens straight into the editor.
   const [editFormula, setEditFormula] = useState(() => property.type === "formula" && !property.formula?.trim());
   const isTitle = property.id === TITLE_ID;
@@ -406,6 +420,13 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
         {property.type === "relation" ? <RelationSection db={db} property={property} /> : null}
         {property.type === "rollup" ? <RollupSection db={db} property={property} /> : null}
         {property.type === "button" ? <ButtonSection db={db} property={property} /> : null}
+        {property.type === "date" ? (
+          <button type="button" className="db-menu-item" onClick={(event) => setSub({ kind: "dateFormat", anchor: event.currentTarget })}>
+            <CalendarDays size={14} /> Date format
+            <span className="db-menu-value">{formatDateValue(dateSample(), dateStyleOf(liveType))}</span>
+            <ChevronRight size={14} className="db-menu-trail" />
+          </button>
+        ) : null}
         {property.type === "number" || numberRollup ? (
           <button type="button" className="db-menu-item" onClick={(event) => setSub({ kind: "format", anchor: event.currentTarget })}>
             <span className="db-menu-glyph">#</span> Number format
@@ -505,6 +526,7 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
             ) : null}
           </>
         ) : null}
+        {extra}
         {onInsert && !db.locked ? (
           <>
             <div className="db-menu-sep" />
@@ -615,6 +637,7 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
           </div>
         </Popover>
       ) : null}
+      {sub?.kind === "dateFormat" ? <DateFormatMenu db={db} property={liveType} anchor={sub.anchor} onClose={() => setSub(null)} /> : null}
       {sub?.kind === "format" ? (
         <Popover anchor={sub.anchor} onClose={() => setSub(null)} placement="right-start" width={210} label="Number format">
           <div className="db-menu">
@@ -645,4 +668,83 @@ export function PropertyMenu({ db, property, anchor, onClose, view, onInsert, on
 function AlignIcon({ align }: { align: CellAlign }) {
   const Icon = align === "center" ? AlignCenter : align === "right" ? AlignRight : AlignLeft;
   return <Icon size={14} />;
+}
+
+/** Today at 2:30 PM, the value the date format menu previews. */
+function dateSample(): string {
+  return withTime(toISODate(new Date()), "14:30");
+}
+
+/** How a date property reads in cells: what shows (with time), the day's format and the time's. Stays open while choosing. */
+function DateFormatMenu({ db, property, anchor, onClose }: { db: DatabaseApi; property: Property; anchor: HTMLElement; onClose: () => void }) {
+  const style = dateStyleOf(property);
+  const show = property.includeTime ? (style.show ?? "both") : "date";
+  const sample = dateSample();
+  const set = <K extends "dateShow" | "dateDisplay" | "timeDisplay">(key: K, value: NonNullable<Property[K]>, fallback: NonNullable<Property[K]>) =>
+    db.updateSchema((schema) => {
+      const target = schema.properties.find((p) => p.id === property.id);
+      if (!target) return;
+      if (value === fallback) delete target[key];
+      else target[key] = value;
+    });
+  const option = (key: string, name: string, preview: string, checked: boolean, onPick: () => void) => (
+    <button key={key} type="button" className="db-menu-item" role="menuitemradio" aria-checked={checked} onClick={onPick}>
+      <span className="db-menu-text">{name}</span>
+      <span className="db-menu-value">{preview}</span>
+      {checked ? <Check size={14} className="db-menu-check" /> : <span className="db-menu-check" aria-hidden />}
+    </button>
+  );
+  const segment = (label: string, items: { id: string; name: string; title?: string }[], current: string, onPick: (id: string) => void) => (
+    <div className="db-datefmt-seg" role="radiogroup" aria-label={label}>
+      {items.map((item) => (
+        <button key={item.id} type="button" role="radio" aria-checked={current === item.id} title={item.title} className={current === item.id ? "is-on" : ""} onClick={() => onPick(item.id)}>
+          {item.name}
+        </button>
+      ))}
+    </div>
+  );
+  return (
+    <Popover anchor={anchor} onClose={onClose} placement="right-start" width={280} label="Date format">
+      <div className="db-menu db-datefmt">
+        <div className="db-datefmt-preview" aria-live="polite">
+          <span className="db-datefmt-preview-label">Preview</span>
+          <span className="db-datefmt-preview-value">{formatDateValue(sample, style) || "—"}</span>
+        </div>
+        {property.includeTime ? (
+          <>
+            <div className="db-menu-label">Show</div>
+            {segment(
+              "Show",
+              DATE_SHOWS.map((item) => ({ id: item.id, name: item.short, title: `${item.name}: ${formatDateValue(sample, { ...style, show: item.id })}` })),
+              show,
+              (id) => set("dateShow", id as DateShow, "both"),
+            )}
+          </>
+        ) : null}
+        {show !== "time" ? (
+          <>
+            {property.includeTime ? <div className="db-menu-sep" /> : null}
+            <div className="db-menu-label">Date</div>
+            {DATE_DISPLAYS.map((item) =>
+              option(item.id, item.name, formatDate(sample, item.id), (style.date ?? "short") === item.id, () => set("dateDisplay", item.id, "short")),
+            )}
+          </>
+        ) : null}
+        {property.includeTime && show !== "date" ? (
+          <>
+            <div className="db-menu-sep" />
+            <div className="db-menu-label">Time</div>
+            {segment(
+              "Time",
+              TIME_DISPLAYS.map((item) => ({ id: item.id, name: `${item.name} · ${formatTime("14:30", item.id)}`, title: item.name })),
+              style.time ?? "12h",
+              (id) => set("timeDisplay", id as TimeDisplay, "12h"),
+            )}
+          </>
+        ) : (
+          !property.includeTime ? <p className="db-datefmt-hint">To show times, turn on Include time in a cell's date picker.</p> : null
+        )}
+      </div>
+    </Popover>
+  );
 }

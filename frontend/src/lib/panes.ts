@@ -386,3 +386,58 @@ export function restoreLayout(
   const max = maximizedPaneId && paneList(layout).length > 1 && findPane(layout, maximizedPaneId) ? maximizedPaneId : "";
   return { layout, focusedPaneId: pane.id, maximizedPaneId: max, activeTabId: focused?.activeTabId ?? "" };
 }
+
+/** A box inside the pane area, as fractions (0–1) of its width and height. */
+export interface PaneRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A divider between child `index` and `index + 1` of a split. */
+export interface SplitterPlacement {
+  splitId: string;
+  index: number;
+  dir: SplitDirection;
+  /** Where the divider line runs: x (row) or y (column) of the boundary, along the split's extent. */
+  rect: PaneRect;
+  /** The whole split, so a drag can turn pixels into a share of it. */
+  split: PaneRect;
+}
+
+/**
+ * Where every pane and divider of a layout goes, as fractions of the pane area. The pane area
+ * draws panes as siblings from this (keyed by pane id) instead of nesting them in split
+ * elements, so a pane keeps its editor when the tree around it changes shape: closing the other
+ * half of a split, or splitting it, used to remount the pane that stayed and everything in it.
+ */
+export function placeLayout(node: LayoutNode, rect: PaneRect = { x: 0, y: 0, w: 1, h: 1 }): { panes: Array<{ pane: PaneNode; rect: PaneRect }>; splitters: SplitterPlacement[] } {
+  if (node.type === "pane") return { panes: [{ pane: node, rect }], splitters: [] };
+  const panes: Array<{ pane: PaneNode; rect: PaneRect }> = [];
+  const splitters: SplitterPlacement[] = [];
+  const shares = node.children.map((_, index) => Math.max(0, node.sizes[index] ?? 0));
+  const total = shares.reduce((sum, share) => sum + share, 0);
+  const row = node.dir === "row";
+  let offset = 0;
+  node.children.forEach((child, index) => {
+    const share = total > 0 ? shares[index] / total : 1 / node.children.length;
+    const childRect: PaneRect = row
+      ? { x: rect.x + rect.w * offset, y: rect.y, w: rect.w * share, h: rect.h }
+      : { x: rect.x, y: rect.y + rect.h * offset, w: rect.w, h: rect.h * share };
+    if (index > 0) {
+      splitters.push({
+        splitId: node.id,
+        index: index - 1,
+        dir: node.dir,
+        rect: row ? { x: childRect.x, y: rect.y, w: 0, h: rect.h } : { x: rect.x, y: childRect.y, w: rect.w, h: 0 },
+        split: rect,
+      });
+    }
+    const placed = placeLayout(child, childRect);
+    panes.push(...placed.panes);
+    splitters.push(...placed.splitters);
+    offset += share;
+  });
+  return { panes, splitters };
+}

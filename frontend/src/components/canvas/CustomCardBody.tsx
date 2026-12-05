@@ -9,16 +9,23 @@ import type { CanvasNode } from "./canvasModel";
  * and saves with noteral.setData; each save is one undo step on the canvas.
  * When the type is gone (plugin removed or off) the card keeps its data and
  * shows a placeholder.
+ *
+ * Like any card it is selected, dragged and resized from anywhere on it: the
+ * view ignores the pointer (`is-idle`) until the card is opened for use
+ * (double-click or Enter, the canvas's "editing"), and clicking off it ends that.
  */
 export const CustomCardBody = memo(function CustomCardBody({
   node,
   canvasId,
   selected,
+  editing = false,
   onPatch,
 }: {
   node: CanvasNode;
   canvasId: string;
   selected: boolean;
+  /** Open for use: the view takes the pointer. */
+  editing?: boolean;
   onPatch?: (id: string, patch: Partial<CanvasNode>) => void;
 }) {
   const { cardTypeMap } = useContributions();
@@ -46,7 +53,7 @@ export const CustomCardBody = memo(function CustomCardBody({
     );
   }
   return (
-    <div className={`canvas-custom-card${selected ? "" : " is-idle"}`}>
+    <div className={`canvas-custom-card${editing ? " is-live" : " is-idle"}`}>
       <ViewFrame
         viewKey={`${def.key}#${canvasId}#${node.id}`}
         surface="card"

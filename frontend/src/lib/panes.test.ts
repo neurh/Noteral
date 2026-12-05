@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addTab,
+  placeLayout,
   applySplitDelta,
   createPane,
   findPane,
@@ -344,5 +345,42 @@ describe("removePane", () => {
   it("returns the node unchanged when the pane is missing", () => {
     const layout = createPane(["a"], "a");
     expect(removePane(layout, "nope")).toBe(layout);
+  });
+});
+
+describe("placeLayout", () => {
+  const left = { type: "pane" as const, id: "p1", tabs: ["a"], activeTabId: "a" };
+  const top = { type: "pane" as const, id: "p2", tabs: ["b"], activeTabId: "b" };
+  const bottom = { type: "pane" as const, id: "p3", tabs: ["c"], activeTabId: "c" };
+
+  it("gives a lone pane the whole area and no dividers", () => {
+    expect(placeLayout(left)).toEqual({ panes: [{ pane: left, rect: { x: 0, y: 0, w: 1, h: 1 } }], splitters: [] });
+  });
+
+  it("places nested splits by their shares, in pane order", () => {
+    const column = { type: "split" as const, id: "s2", dir: "column" as const, sizes: [0.25, 0.75], children: [top, bottom] };
+    const root = { type: "split" as const, id: "s1", dir: "row" as const, sizes: [0.4, 0.6], children: [left, column] };
+    const placed = placeLayout(root);
+    expect(placed.panes.map((item) => item.pane.id)).toEqual(paneList(root).map((pane) => pane.id));
+    const rects = Object.fromEntries(placed.panes.map((item) => [item.pane.id, item.rect]));
+    expect(rects.p1).toEqual({ x: 0, y: 0, w: 0.4, h: 1 });
+    expect(rects.p2.x).toBeCloseTo(0.4);
+    expect(rects.p2.w).toBeCloseTo(0.6);
+    expect(rects.p2.h).toBeCloseTo(0.25);
+    expect(rects.p3.y).toBeCloseTo(0.25);
+    expect(rects.p3.h).toBeCloseTo(0.75);
+    expect(placed.splitters).toHaveLength(2);
+    const [vertical, horizontal] = placed.splitters;
+    expect(vertical).toMatchObject({ splitId: "s1", index: 0, dir: "row", split: { x: 0, y: 0, w: 1, h: 1 } });
+    expect(vertical.rect.x).toBeCloseTo(0.4);
+    expect(horizontal).toMatchObject({ splitId: "s2", index: 0, dir: "column" });
+    expect(horizontal.rect.y).toBeCloseTo(0.25);
+    expect(horizontal.rect.x).toBeCloseTo(0.4);
+    expect(horizontal.split.w).toBeCloseTo(0.6);
+  });
+
+  it("splits evenly when the sizes are unusable", () => {
+    const root = { type: "split" as const, id: "s", dir: "row" as const, sizes: [0, 0], children: [left, top] };
+    expect(placeLayout(root).panes.map((item) => item.rect.w)).toEqual([0.5, 0.5]);
   });
 });

@@ -52,6 +52,18 @@ export interface NodeViewProps {
   canvasId?: string;
 }
 
+/**
+ * What a double-click landed on. Pressing a card captures the pointer on the board (to drag
+ * it), and the browser then aims the click and double-click at the board, not the card: so
+ * ask what is under the pointer, or a double-click on a card would add a new one on top.
+ */
+export function doubleClickTarget(event: { target: EventTarget | null; currentTarget: EventTarget | null; clientX: number; clientY: number }): HTMLElement {
+  const target = event.target as HTMLElement;
+  if (target !== event.currentTarget || typeof document.elementFromPoint !== "function") return target;
+  const hit = document.elementFromPoint(event.clientX, event.clientY);
+  return hit instanceof HTMLElement && (event.currentTarget as HTMLElement).contains(hit) ? hit : target;
+}
+
 /** Text, note and shape cards keep a size step: small, normal, large, huge. */
 const SIZE_CLASS = ["", "is-small", "", "is-large", "is-huge"];
 
@@ -123,7 +135,7 @@ function NodeBody({ node, editing, selected, onTextChange, onEndEdit, onPatch, c
     case "icon":
       return <IconBody node={node} />;
     case "custom":
-      return <CustomCardBody node={node} canvasId={canvasId ?? ""} selected={selected} onPatch={onPatch} />;
+      return <CustomCardBody node={node} canvasId={canvasId ?? ""} selected={selected || editing} editing={editing} onPatch={onPatch} />;
   }
 }
 
@@ -421,10 +433,12 @@ function CardEditor({ node, onTextChange, onEndEdit }: Pick<NodeViewProps, "node
     el.setSelectionRange(end, end);
   }, []);
   function grow(el: HTMLTextAreaElement): number | null {
-    // The textarea sits in world units, so its scroll height is too.
-    const chrome = node.type === "shape" ? 24 : 26;
-    const needed = el.scrollHeight + chrome;
-    return needed > node.height + 1 && node.type !== "shape" ? Math.ceil(needed) : null;
+    // The textarea fills the card, so its scroll height only passes its own height
+    // once the text no longer fits. Only then grow, in world units, by the reading
+    // padding (not the slimmer editing one) so the text still fits after editing.
+    if (node.type === "shape" || el.scrollHeight <= el.clientHeight + 1) return null;
+    const needed = Math.ceil(el.scrollHeight + 26);
+    return needed > node.height ? needed : null;
   }
   return (
     <div className="canvas-card-body is-editing">

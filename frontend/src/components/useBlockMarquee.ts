@@ -275,7 +275,8 @@ export function useBlockMarquee({ scrollRef, getView, isEditable, onClickBelow }
     const onDown = (event: MouseEvent) => {
       if (event.button !== 0 || event.defaultPrevented) return;
       const target = event.target as Element | null;
-      if (!target?.matches(BLANK_TARGETS)) return;
+      // The page title is a small ProseMirror editor of its own (TitleEditor): text, not page space.
+      if (!target?.matches(BLANK_TARGETS) || target.closest(".title-editor")) return;
       // Leave presses on the scrollbar to the browser.
       const rect = scroller.getBoundingClientRect();
       if (event.clientX >= rect.left + scroller.clientWidth || event.clientY >= rect.top + scroller.clientHeight) return;

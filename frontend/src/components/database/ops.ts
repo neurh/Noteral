@@ -137,6 +137,12 @@ export function changePropertyType(db: DatabaseApi, propertyId: string, type: Pr
   if (type !== "relation") delete to.relation;
   if (type !== "rollup") delete to.rollup;
   if (type !== "button") delete to.button;
+  if (type !== "date") {
+    delete to.includeTime;
+    delete to.dateDisplay;
+    delete to.timeDisplay;
+    delete to.dateShow;
+  }
   if (from.type === "rollup") {
     delete to.resultType;
     if (type !== "number") delete to.format;
@@ -166,6 +172,16 @@ export function changePropertyType(db: DatabaseApi, propertyId: string, type: Pr
     const next = convertValue(value, from, to);
     db.setValues(row.id, (values) => ({ ...values, [propertyId]: next }), { force: true });
   }
+}
+
+/** Turns a date property's time of day on or off. Stored times stay; they just stop showing. */
+export function setIncludeTime(db: DatabaseApi, propertyId: string, on: boolean) {
+  db.updateSchema((schema) => {
+    const property = schema.properties.find((p) => p.id === propertyId);
+    if (!property || property.type !== "date") return;
+    if (on) property.includeTime = true;
+    else delete property.includeTime;
+  });
 }
 
 export function updateView(db: DatabaseApi, viewId: string, change: (view: DatabaseView) => void) {

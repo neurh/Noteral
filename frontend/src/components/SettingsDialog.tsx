@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  ArrowUpRight,
+  Bug,
   Check,
   Copy,
   FolderInput,
   FolderOpen,
+  Github,
   Globe,
   HardDrive,
   Info,
@@ -13,6 +16,7 @@ import {
   Palette,
   Puzzle,
   RotateCcw,
+  ScrollText,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { defaultSettings, useAppStore } from "../store";
@@ -25,6 +29,16 @@ import { MarkdownExportRow } from "./MarkdownExportRow";
 import { CommandShortcuts } from "./CommandShortcuts";
 import "../styles/backups.css";
 import { customizations } from "../lib/customizations";
+import { openMarkdownLink } from "../lib/links";
+import { SDK_VERSION } from "../sdk-host/handlers";
+
+const REPO_URL = "https://github.com/neurh/Noteral";
+const ABOUT_LINKS = [
+  { href: REPO_URL, label: "GitHub", hint: "Source code, stars and discussions", icon: Github },
+  { href: `${REPO_URL}/releases`, label: "Release notes", hint: "What changed in each version", icon: ScrollText },
+  { href: `${REPO_URL}/issues/new`, label: "Report an issue", hint: "Found a bug or have an idea? Tell us", icon: Bug },
+  { href: "https://github.com/neurh/noteral-plugins", label: "Plugin hub", hint: "SDK, docs and community plugins", icon: Puzzle },
+];
 
 const sections = [
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -328,10 +342,24 @@ export function SettingsDialog() {
 
               <dl className="about-facts">
                 <div><dt>Platform</dt><dd>{platform === "linux" ? "Linux" : platform === "darwin" ? "macOS" : platform === "windows" ? "Windows" : platform || "—"}</dd></div>
-                <div><dt>Storage</dt><dd>SQLite + versioned BlockNote JSON</dd></div>
-                <div><dt>Plugin SDK</dt><dd>1.x · sandboxed</dd></div>
+                <div><dt>Plugin SDK</dt><dd>{SDK_VERSION} · sandboxed</dd></div>
+                <div><dt>License</dt><dd>MIT</dd></div>
                 <div><dt>Data folder</dt><dd className="about-path" title={bootstrap?.dataDir}>{bootstrap?.dataDir ?? "—"}</dd></div>
               </dl>
+
+              <h5 className="about-subhead">Project</h5>
+              <div className="about-links">
+                {ABOUT_LINKS.map(({ href, label, hint, icon: Icon }) => (
+                  <button type="button" key={href} className="about-link" onClick={() => openMarkdownLink(href)} title={href}>
+                    <span className="about-link-icon"><Icon size={15} /></span>
+                    <span className="about-link-copy">
+                      <strong>{label}</strong>
+                      <span>{hint}</span>
+                    </span>
+                    <ArrowUpRight size={13} className="about-link-arrow" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
 
               <div className="settings-callout">
                 <LockKeyhole size={16} />
@@ -348,6 +376,9 @@ export function SettingsDialog() {
                   onClick={() => void api.revealDataDir().catch((error) => notify(errorMessage(error), "error"))}
                 >
                   <FolderOpen size={14} /> Open data folder
+                </button>
+                <button type="button" className="secondary-button" onClick={() => void copyDataDir()} disabled={!bootstrap?.dataDir}>
+                  {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "Copied" : "Copy folder path"}
                 </button>
               </div>
             </SettingsPane>

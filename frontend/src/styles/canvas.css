@@ -290,6 +290,8 @@
 .canvas-node.type-shape .canvas-card-body.is-editing { justify-content: center; }
 .canvas-node.type-shape .canvas-card-input { height: auto; max-height: 100%; text-align: inherit; flex: 0 1 auto; }
 .canvas-card-body.is-editing { cursor: text; }
+/* While writing, the textarea fills the card edge to edge with only a few pixels of padding. */
+.canvas-node:not(.type-shape) .canvas-card-body.is-editing { padding: 4px 6px; }
 
 /* Markdown inside cards */
 .canvas-md { font-size: inherit; line-height: inherit; }
@@ -1491,7 +1493,13 @@
 
 .canvas-custom-card { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .canvas-custom-card iframe { display: block; width: 100%; height: 100%; border: 0; }
-/* Unselected plugin cards still take clicks inside (buttons), but drags start on the card edge. */
+/* A plugin card moves, resizes and selects like any card; its view takes the pointer only once
+   opened for use (double-click or Enter), with a ring to show it is live. */
+.canvas-custom-card.is-idle iframe { pointer-events: none; }
+.canvas-node.type-custom.is-editing {
+  outline: calc(2px / var(--canvas-zoom, 1)) solid var(--canvas-select);
+  outline-offset: calc(2px / var(--canvas-zoom, 1));
+}
 .canvas-custom-missing {
   display: grid;
   place-content: center;

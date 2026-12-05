@@ -455,18 +455,14 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   display: flex; flex-direction: column; flex: 1 1 auto;
   min-width: 0; min-height: 0; position: relative; background: var(--bg);
 }
-.pane-split { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.pane-split.is-row { flex-direction: row; }
-.pane-split.is-column { flex-direction: column; }
-.pane-split.is-dragging { user-select: none; }
-.pane-split-cell { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; }
+/* Panes and dividers are placed absolutely (Panes.tsx) so a pane survives the split tree changing shape. */
 .pane-splitter {
-  position: relative; z-index: 5; flex: 0 0 1px; background: var(--border);
+  position: absolute; z-index: 5; background: var(--border);
 }
 .pane-splitter::before { content: ""; position: absolute; }
-.pane-split.is-row > .pane-splitter::before { top: 0; bottom: 0; left: -4px; right: -4px; cursor: col-resize; }
-.pane-split.is-column > .pane-splitter::before { left: 0; right: 0; top: -4px; bottom: -4px; cursor: row-resize; }
-.pane-splitter:hover, .pane-split.is-dragging > .pane-splitter { background: var(--accent); }
+.pane-splitter.is-row::before { top: 0; bottom: 0; left: -4px; right: -4px; cursor: col-resize; }
+.pane-splitter.is-column::before { left: 0; right: 0; top: -4px; bottom: -4px; cursor: row-resize; }
+.pane-splitter:hover, .pane-splitter.is-dragging { background: var(--accent); }
 
 /* Each pane carries its own tab bar, shaped like the old window tab bar. */
 .pane-tabs {
@@ -1069,10 +1065,13 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   outline: none; -webkit-tap-highlight-color: transparent;
 }
 .noteral-editor .block-insert[data-side="after"] { --edge: 29px; }
-/* The resting mark: a short line as wide as the dot grid, a quiet echo of the guide. */
+/* The resting mark: a short line as wide as the dot grid, a quiet echo of the guide.
+   Drawn as a border, not a 2px background: borders snap to whole device
+   pixels, so at fractional zoom or display scaling the line above and the
+   line below the grip always come out the same thickness. */
 .noteral-editor .block-insert::before {
-  content: ""; grid-area: 1 / 1; width: 8px; height: 2px; border-radius: 1px;
-  background: currentColor; opacity: 0.6;
+  content: ""; grid-area: 1 / 1; width: 8px; height: 0; border-top: 2px solid currentColor; border-radius: 1px;
+  background: none; opacity: 0.6;
   transition: opacity 0.12s ease, width 0.14s ease;
 }
 .noteral-editor .bn-side-menu:has(.block-handle:hover) .block-insert::before { opacity: 0.85; }
@@ -1969,6 +1968,18 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 .about-facts dt { flex: 0 0 auto; color: var(--text-faint); }
 .about-facts dd { flex: 1; min-width: 0; margin: 0; color: var(--text-soft); text-align: right; }
 .about-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.about-subhead { margin: 20px 0 8px; color: var(--text-faint); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.about-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.about-link { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text-soft); font: inherit; text-align: left; cursor: pointer; transition: border-color 120ms ease, background-color 120ms ease; }
+.about-link:hover { border-color: var(--border-strong); background: var(--bg-raised); }
+.about-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.about-link-icon { flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; background: var(--bg-sunken); color: var(--text-muted); }
+.about-link:hover .about-link-icon { color: var(--text); }
+.about-link-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.about-link-copy strong { color: var(--text); font-size: 12px; font-weight: 590; }
+.about-link-copy span { overflow: hidden; color: var(--text-faint); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
+.about-link-arrow { flex: 0 0 auto; color: var(--text-faint); opacity: 0; transition: opacity 120ms ease; }
+.about-link:hover .about-link-arrow, .about-link:focus-visible .about-link-arrow { opacity: 1; }
 .about-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 16px; }
 .about-actions .secondary-button { height: 28px; padding: 0 9px; font-size: 11px; }
 
@@ -2650,6 +2661,7 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
   .command-shortcut-current, .command-shortcut-capture { grid-column: 1 / -1; justify-content: flex-start; }
   .about-version { align-self: flex-start; }
   .about-facts > div { gap: 12px; }
+  .about-links { grid-template-columns: minmax(0, 1fr); }
   .about-actions .secondary-button { height: 29px; }
 }
 

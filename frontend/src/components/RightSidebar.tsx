@@ -21,7 +21,7 @@ import { SidebarStack, type SidebarTabMeta } from "./SidebarStack";
 import { LocalGraph } from "./graph";
 import { PageIcon } from "./PageIcon";
 import { ViewFrame } from "./ViewFrame";
-import { pageFromState } from "../lib/pageSelectors";
+import { pageFromState, selectActiveKind } from "../lib/pageSelectors";
 
 const BUILTIN_ICONS: Record<string, typeof List> = { outline: List, blocks: Blocks, graph: Waypoints, backlinks: Link2, info: SlidersHorizontal, assistant: MessagesSquare };
 
@@ -38,6 +38,14 @@ function tabMeta(key: string, contributed: Map<string, SidebarTabContribution>):
   return { key, title, owner: tab?.owner.name, icon: <PageIcon value={tab?.icon ?? ""} size={15} fallback={letter} /> };
 }
 
+/** Whether a built-in inspector tab exists for the open item's kind ("" when nothing is open). */
+export function tabExistsFor(key: string, kind: string): boolean {
+  if (key === "graph") return kind === "page";
+  if (key === "blocks") return kind === "page" || kind === "canvas";
+  if (key === "outline" || key === "backlinks") return kind !== "canvas";
+  return true;
+}
+
 /**
  * Every tab either sidebar can show (page tabs, inspector tabs, plugin tabs), with titles,
  * icons and bodies. Both sidebars use it, so any tab can be moved or shown on either side.
@@ -45,14 +53,12 @@ function tabMeta(key: string, contributed: Map<string, SidebarTabContribution>):
 export function useSidebarCatalog() {
   const snapshot = useContributions();
   const contributed = useMemo(() => new Map(snapshot.sidebarTabs.map((tab) => [tab.key, tab])), [snapshot.sidebarTabs]);
-  // The Blocks and Graph tabs only exist while a page (something with an editor) is open.
-  const onPage = useAppStore((state) => {
-    const doc = state.documents[state.activePageId];
-    return Boolean(doc) && (doc.kind || "page") === "page";
-  });
+  // The Blocks and Graph tabs only exist while a page (something with an editor) is open. A
+  // canvas has its own Blocks tab (the cards it can add) and no Outline or Links tabs.
+  const kind = useAppStore(selectActiveKind);
   const available = useMemo(
-    () => [...LEFT_SIDEBAR_TABS, ...availableTabs(snapshot.sidebarTabs.map((tab) => tab.key)).filter((key) => (key !== "blocks" && key !== "graph") || onPage)],
-    [snapshot.sidebarTabs, onPage],
+    () => [...LEFT_SIDEBAR_TABS, ...availableTabs(snapshot.sidebarTabs.map((tab) => tab.key)).filter((key) => tabExistsFor(key, kind))],
+    [snapshot.sidebarTabs, kind],
   );
   const meta = useCallback((key: string) => tabMeta(key, contributed), [contributed]);
   const renderBody = useCallback((key: string) => <TabBody tabKey={key} contribution={contributed.get(key)} />, [contributed]);

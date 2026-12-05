@@ -15,6 +15,7 @@ import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
 import { TEMPLATES_FOLDER_TITLE, dailyNoteTemplate, fillTemplateDoc, findTemplatesFolder, isBlankDocument, isTemplate, templatePageTitle, templateValues } from "./lib/templates";
 import { isPageReadOnly, withPageReadOnly } from "./lib/pageProperties";
+import { hasTitleMentions, keepTitleMentions, retitleMentions, withTitleMentions } from "./lib/titleMentions";
 import { pageFromState, trashedFromState } from "./lib/pageSelectors";
 import { sameOrder, siblingsInOrder, sortedSiblingIds, type PageSortBy } from "./lib/pageSort";
 import { JOURNAL_FOLDER_TITLE, addDays, adjacentDailyNote, dailyNoteInsertBefore, dailyNoteTitle, findDailyNote, findJournalFolder, isDailyNote } from "./lib/dailyNotes";
@@ -753,6 +754,29 @@ function clearRetry(pageId: string) {
 const titleDrafts = new Map<string, Set<() => Promise<boolean>>>();
 /** Renames sent to the backend and not yet answered, by page. */
 const renamesInFlight = new Map<string, Promise<boolean>>();
+/** Pages being retitled because a page their title mentions was renamed: that goes one level only. */
+const followingRenames = new Set<string>();
+
+/**
+ * A title that mentions a page is written with that page's title
+ * (lib/titleMentions), so a rename rewrites the titles that mention it.
+ * Locked pages keep their saved title (their chip still shows the new name).
+ */
+async function retitleMentioning(get: () => AppState, renamedId: string, newTitle: string) {
+  if (followingRenames.has(renamedId)) return;
+  const pages = get().pages.filter((page) => page.id !== renamedId && !page.deletedAt && hasTitleMentions(page.data) && !isPageReadOnly(page.data));
+  for (const page of pages) {
+    const next = retitleMentions(page.title, page.data, renamedId, newTitle);
+    if (!next) continue;
+    followingRenames.add(page.id);
+    try {
+      const data = withTitleMentions(page.data, next.mentions);
+      await Promise.all([data !== page.data ? get().setPageData(page.id, data) : undefined, get().renamePage(page.id, next.text)]);
+    } finally {
+      followingRenames.delete(page.id);
+    }
+  }
+}
 
 /** Registers a typed-but-unsaved title for a page. Returns the unregister function. */
 export function registerTitleDraft(pageId: string, flush: () => Promise<boolean>): () => void {
@@ -1689,9 +1713,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     return metas;
   },
 
-  setPageData: async (pageId, data) => {
+  setPageData: async (pageId, rawData) => {
     const workspaceId = get().workspace?.id;
     const previous = get().pages.find((item) => item.id === pageId);
+    // Writers that rebuild the data from their own part keep the title's mentions.
+    const data = previous ? keepTitleMentions(previous.data, rawData) : rawData;
     if (!workspaceId || !previous || previous.data === data) return;
     const version = (dataVersions.get(pageId) ?? 0) + 1;
     dataVersions.set(pageId, version);
@@ -1835,13 +1861,15 @@ export const useAppStore = create<AppState>((set, get) => ({
         const meta = await api.renamePage(workspaceId, pageId, clean);
         if (get().workspace?.id !== workspaceId) return true;
         set((state) => ({
-          pages: state.pages.map((item) => (item.id === pageId ? meta : item)),
+          // A rename does not change the data; ours may be newer (a write still on its way).
+          pages: state.pages.map((item) => (item.id === pageId ? { ...meta, data: item.data } : item)),
           documents: state.documents[pageId]
             ? { ...state.documents, [pageId]: { ...state.documents[pageId], title: meta.title } }
             : state.documents,
           recent: state.recent.map((item) => (item.id === pageId ? { ...item, title: meta.title } : item)),
         }));
         if (get().activePageId === pageId) void get().refreshBacklinks();
+        void retitleMentioning(get, pageId, meta.title);
         return true;
       } catch (error) {
         // Put the saved title back so the typed one still reads as unsaved

@@ -70,8 +70,11 @@ export function formulaInput(row: DatabaseRow, property: Property): FormulaValue
     case "multiSelect":
       return (Array.isArray(value) ? value : []).map((id) => optionById(property, id)?.name ?? "").filter(Boolean);
     case "date": {
+      // Timed values ("YYYY-MM-DDTHH:mm", local) keep their time when the property shows it.
       const start = dateStart(value);
-      return start ? toDate(start) : null;
+      if (!start) return null;
+      const raw = typeof value === "string" ? value : String((value as { start?: string }).start ?? "");
+      return toDate(property.includeTime && raw.length > 10 ? raw : start);
     }
     case "createdTime":
     case "lastEdited":

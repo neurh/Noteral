@@ -258,7 +258,7 @@ export function renderAppearance(raw: Appearance | undefined): string {
     parts.push(
       [
         ".app-body { padding: 0; gap: 0; }",
-        ".left-panel, .center-column, .right-sidebar { border-radius: 0; border-width: 1px 0 0 0; }",
+        ".left-panel, .center-column, .right-sidebar { border-radius: 0; border-width: 1px 0; }",
         ".right-sidebar { border-left-width: 1px; }",
         ".center-column { border-left: 1px solid var(--border); }",
       ].join("\n"),

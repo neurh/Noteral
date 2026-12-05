@@ -3,6 +3,11 @@ import { useMemo, useState } from "react";
 import {
   dateEnd,
   dateStart,
+  formatTime,
+  type TimeDisplay,
+  timeOf,
+  toDateValue,
+  withTime,
   localDateOf,
   parseISODate,
   propertyById,
@@ -77,6 +82,11 @@ export function CalendarView({ db, view, rows, onAddRow, onOpenSettings }: Calen
         guard += 1;
       }
     }
+    // Timed entries read in time order within their day.
+    if (property.type === "date" && property.includeTime) {
+      const at = (row: DatabaseRow) => timeOf(toDateValue(row.values[property.id])?.start ?? "");
+      for (const list of map.values()) list.sort((a, b) => at(a).localeCompare(at(b)));
+    }
     return map;
   }, [rows, property, days]);
 
@@ -102,8 +112,11 @@ export function CalendarView({ db, view, rows, onAddRow, onOpenSettings }: Calen
     const start = dateStart(raw);
     const end = dateEnd(raw);
     if (start === day) return;
-    const value = end && start ? { start: day, end: addDays(day, daysBetween(start, end)) } : { start: day };
-    db.setValue(rowId, property.id, value);
+    // Moving keeps each end's time of day.
+    const value = toDateValue(raw);
+    const startAt = withTime(day, timeOf(value?.start ?? ""));
+    const next = end && start ? { start: startAt, end: withTime(addDays(day, daysBetween(start, end)), timeOf(value?.end ?? "")) } : { start: startAt };
+    db.setValue(rowId, property.id, next);
   }
 
   return (
@@ -175,6 +188,7 @@ export function CalendarView({ db, view, rows, onAddRow, onOpenSettings }: Calen
                     view={view}
                     row={row}
                     dateProperty={property.id}
+                    time={property.type === "date" && property.includeTime ? startTimeOn(row.values[property.id], key, property.timeDisplay) : ""}
                     draggable={editable}
                     dragging={dragRow === row.id}
                     onDragStart={() => setDragRow(row.id)}
@@ -199,6 +213,8 @@ interface CalendarItemProps {
   view: DatabaseView;
   row: DatabaseRow;
   dateProperty: string;
+  /** The entry's start time when it starts on this day and its property includes time. */
+  time: string;
   draggable: boolean;
   dragging: boolean;
   onDragStart: () => void;
@@ -206,7 +222,13 @@ interface CalendarItemProps {
 }
 
 /** One page on a day: its title, then the view's visible properties (the date itself is implied by the day). */
-function CalendarItem({ db, view, row, dateProperty, draggable, dragging, onDragStart, onDragEnd }: CalendarItemProps) {
+/** "9:30 AM" when a timed date value starts on `day`, else "". */
+function startTimeOn(raw: unknown, day: string, display?: TimeDisplay): string {
+  const start = toDateValue(raw)?.start ?? "";
+  return dateStart(start) === day ? formatTime(timeOf(start), display) : "";
+}
+
+function CalendarItem({ db, view, row, dateProperty, time, draggable, dragging, onDragStart, onDragEnd }: CalendarItemProps) {
   // Calendar entries are small: they show values but no empty slots (fill those from the page or another view).
   const properties = useCardLines(db, view, row, dateProperty).filled;
   return (
@@ -235,6 +257,7 @@ function CalendarItem({ db, view, row, dateProperty, draggable, dragging, onDrag
       <span className="db-calendar-item-title">
         {row.meta.icon ? <PageIcon value={row.meta.icon} size={12} /> : null}
         <span className="db-calendar-item-name">{row.meta.title || "Untitled"}</span>
+        {time ? <span className="db-calendar-item-time">{time}</span> : null}
       </span>
       {properties.map((p) => (
         <CardProperty key={p.id} as="span" db={db} row={row} property={p} className={`db-calendar-prop type-${p.type}`} checkboxName editorWidth={220} />

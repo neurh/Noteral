@@ -3,13 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   TITLE_ID,
   cellValue,
-  dateEnd,
-  dateStart,
   formatDate,
   formatDateTime,
+  formatDateValue,
+  dateStyleOf,
   formatNumber,
   normalizeUrl,
   optionById,
+  toDateValue,
   type DatabaseRow,
   type DateValue,
   type Property,
@@ -26,6 +27,7 @@ import { Popover } from "./Popover";
 import { ButtonCell, RelationPicker, RelationValue, RollupValue } from "./RelationCells";
 import { CustomCellDisplay, CustomViewEditor, customTypeOf } from "./CustomCell";
 import { FilesEditor, FilesValue } from "./FileCells";
+import { setIncludeTime } from "./ops";
 
 /** For "custom" properties: the built-in editor its value type uses (none when the type has its own view). */
 function customValueEditor(property: Property): Property | null {
@@ -122,10 +124,8 @@ export function CellDisplay({ property, row, compact, db, onEdit }: { property: 
     case "number":
       return <NumberValue property={property} value={value} />;
     case "date": {
-      const start = dateStart(value);
-      if (!start) return null;
-      const end = dateEnd(value);
-      return <span className="db-text">{end ? `${formatDate(start)} → ${formatDate(end)}` : formatDate(start)}</span>;
+      const text = formatDateValue(value, dateStyleOf(property));
+      return text ? <span className="db-text">{text}</span> : null;
     }
     case "createdTime":
     case "lastEdited":
@@ -320,11 +320,15 @@ export function CellEditor(props: CellEditorProps) {
   }
   if (property.type === "date") {
     const value = cellValue(row, property);
-    const start = dateStart(value);
-    const current: DateValue | null = start ? { start, ...(dateEnd(value) ? { end: dateEnd(value) } : {}) } : null;
+    const current = toDateValue(value);
     return (
-      <Popover anchor={anchor} onClose={onClose} placement="bottom-start" width={268} className="is-panel" label={`Edit ${property.name}`}>
-        <DatePicker value={current} onChange={(next) => db.setValue(row.id, property.id, next ?? undefined)} />
+      <Popover anchor={anchor} onClose={onClose} placement="bottom-start" width={property.includeTime ? 284 : 268} className="is-panel" label={`Edit ${property.name}`}>
+        <DatePicker
+          value={current}
+          includeTime={!!property.includeTime}
+          onIncludeTimeChange={db.locked ? undefined : (on) => setIncludeTime(db, property.id, on)}
+          onChange={(next) => db.setValue(row.id, property.id, next ?? undefined)}
+        />
       </Popover>
     );
   }

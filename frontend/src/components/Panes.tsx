@@ -1,15 +1,18 @@
-import { Fragment, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type {
+  CSSProperties,
   DragEvent as ReactDragEvent,
   PointerEvent as ReactPointerEvent,
+  RefObject,
 } from "react";
 import { hasTabDrag, readTabDrag } from "../lib/dragTab";
 import {
   paneList,
-  type LayoutNode,
+  placeLayout,
   type PaneDropZone,
   type PaneNode,
-  type SplitNode,
+  type PaneRect,
+  type SplitterPlacement,
 } from "../lib/panes";
 import { isVirtualTab, useAppStore } from "../store";
 import { EditorStack } from "./EditorStack";
@@ -19,108 +22,133 @@ import { TabStrip } from "./TabStrip";
 /** How close to an edge a tab has to be dropped to split instead of move. */
 const EDGE_ZONE = 0.32;
 
+/** A length along one axis: a share of the pane area plus a pixel nudge. */
+function at(share: number, px = 0): string {
+  const percent = `${+(share * 100).toFixed(4)}%`;
+  return px ? `calc(${percent} + ${px}px)` : percent;
+}
+
+/** A pane's edge that is not the area's edge has a 1px divider on it; the pane starts past it. */
+function edge(value: number): number {
+  return value > 1e-6 ? 1 : 0;
+}
+
+function paneStyle(rect: PaneRect): CSSProperties {
+  const left = edge(rect.x);
+  const top = edge(rect.y);
+  return {
+    position: "absolute",
+    display: "flex",
+    minWidth: 0,
+    minHeight: 0,
+    left: at(rect.x, left),
+    top: at(rect.y, top),
+    width: at(rect.w, -left),
+    height: at(rect.h, -top),
+  };
+}
+
+const SOLO_RECT: PaneRect = { x: 0, y: 0, w: 1, h: 1 };
+
 /**
- * The pane tree of the main panel. Every leaf is a real editor pane with its
- * own tab bar; split nodes lay panes out in rows/columns with draggable
- * splitters between them.
+ * The panes of the main panel. Every leaf of the layout tree is a real editor pane with its own
+ * tab bar; splits lay them out in rows/columns with draggable dividers between them.
+ *
+ * Panes are drawn side by side as children of one element, keyed by pane id, and placed from
+ * the tree (`placeLayout`) instead of being nested inside split elements. Closing the other
+ * half of a split, splitting a pane or maximizing one changes the tree around a pane, and with
+ * nesting React had to throw that pane away and build it again (its editor, page header, tab
+ * strip and scroll position), which showed as the whole pane flashing.
  */
 export function Panes() {
   const layout = useAppStore((state) => state.layout);
   const maximizedPaneId = useAppStore((state) => state.maximizedPaneId);
   const focusMode = useAppStore((state) => state.focusMode);
   const focusedPaneId = useAppStore((state) => state.focusedPaneId);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const placed = useMemo(() => placeLayout(layout), [layout]);
   // Focus mode shows the focused pane alone without touching the saved
   // maximized pane, so leaving it restores the split exactly as it was.
-  const soloId = maximizedPaneId || (focusMode ? focusedPaneId : "");
+  const requestedSolo = maximizedPaneId || (focusMode ? focusedPaneId : "");
+  const soloId = requestedSolo && placed.panes.some((item) => item.pane.id === requestedSolo) ? requestedSolo : "";
 
-  if (soloId) {
-    const pane = paneList(layout).find((item) => item.id === soloId);
-    if (pane) {
-      // Same key as in the tree, so a lone pane keeps its editor (cursor,
-      // undo history) when focus mode turns on or off.
-      return (
-        <div className="panes-root">
-          <PaneView key={pane.id} pane={pane} />
-        </div>
-      );
-    }
-  }
-
-  return <div className="panes-root">{renderNode(layout)}</div>;
+  return (
+    <div className="panes-root" ref={rootRef}>
+      {placed.panes.map(({ pane, rect }) => {
+        // The other panes stay mounted (hidden) while one is shown alone, so they come back as
+        // they were rather than being rebuilt.
+        const hidden = Boolean(soloId) && pane.id !== soloId;
+        const style = paneStyle(soloId ? SOLO_RECT : rect);
+        if (hidden) style.display = "none";
+        return (
+          <div key={pane.id} className="pane-slot" style={style}>
+            <PaneView pane={pane} />
+          </div>
+        );
+      })}
+      {soloId ? null : placed.splitters.map((splitter) => <Splitter key={`${splitter.splitId}:${splitter.index}`} splitter={splitter} rootRef={rootRef} />)}
+    </div>
+  );
 }
 
-function renderNode(node: LayoutNode) {
-  if (node.type === "pane") return <PaneView key={node.id} pane={node} />;
-  return <SplitView key={node.id} split={node} />;
-}
-
-function SplitView({ split }: { split: SplitNode }) {
+function Splitter({ splitter, rootRef }: { splitter: SplitterPlacement; rootRef: RefObject<HTMLDivElement | null> }) {
   const resizeSplit = useAppStore((state) => state.resizeSplit);
   const resetSplit = useAppStore((state) => state.resetSplit);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const dragIndex = useRef<number | null>(null);
+  const dragging = useRef(false);
   const lastPosition = useRef(0);
-  const [dragging, setDragging] = useState(false);
+  const [active, setActive] = useState(false);
+  const row = splitter.dir === "row";
+  const axis = row ? "clientX" : "clientY";
+  const { rect } = splitter;
 
-  const axis = split.dir === "row" ? "clientX" : "clientY";
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>, index: number) => {
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragIndex.current = index;
+    dragging.current = true;
     lastPosition.current = event[axis];
-    setDragging(true);
+    setActive(true);
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const index = dragIndex.current;
-    if (index === null) return;
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const total = split.dir === "row" ? rect.width : rect.height;
+    if (!dragging.current) return;
+    const area = rootRef.current?.getBoundingClientRect();
+    if (!area) return;
+    // The split's size in pixels: its share of the pane area.
+    const total = row ? area.width * splitter.split.w : area.height * splitter.split.h;
     if (!total) return;
     const current = event[axis];
     const delta = (current - lastPosition.current) / total;
     lastPosition.current = current;
-    if (delta) resizeSplit(split.id, index, delta);
+    if (delta) resizeSplit(splitter.splitId, splitter.index, delta);
   };
 
   const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragIndex.current === null) return;
-    dragIndex.current = null;
-    setDragging(false);
+    if (!dragging.current) return;
+    dragging.current = false;
+    setActive(false);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
 
+  const style: CSSProperties = row
+    ? { position: "absolute", left: at(rect.x), top: at(rect.y, edge(rect.y)), width: 1, height: at(rect.h, -edge(rect.y)) }
+    : { position: "absolute", top: at(rect.y), left: at(rect.x, edge(rect.x)), height: 1, width: at(rect.w, -edge(rect.x)) };
+
   return (
     <div
-      ref={rootRef}
-      className={`pane-split is-${split.dir}${dragging ? " is-dragging" : ""}`}
-    >
-      {split.children.map((child, index) => (
-        <Fragment key={child.id}>
-          {index > 0 ? (
-            <div
-              className="pane-splitter"
-              role="separator"
-              aria-orientation={split.dir === "row" ? "vertical" : "horizontal"}
-              title="Drag to resize · double-click to reset"
-              onPointerDown={(event) => onPointerDown(event, index - 1)}
-              onPointerMove={onPointerMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onLostPointerCapture={endDrag}
-              onDoubleClick={() => resetSplit(split.id)}
-            />
-          ) : null}
-          <div className="pane-split-cell" style={{ flexGrow: split.sizes[index] }}>
-            {renderNode(child)}
-          </div>
-        </Fragment>
-      ))}
-    </div>
+      className={`pane-splitter is-${splitter.dir}${active ? " is-dragging" : ""}`}
+      style={style}
+      role="separator"
+      aria-orientation={row ? "vertical" : "horizontal"}
+      title="Drag to resize · double-click to reset"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
+      onDoubleClick={() => resetSplit(splitter.splitId)}
+    />
   );
 }
 
