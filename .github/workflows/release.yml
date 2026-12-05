@@ -62,7 +62,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: frontend/package-lock.json }
       - name: Install GTK 3 and WebKitGTK 4.1
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev file desktop-file-utils
       - name: Install wails3
         run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
       - name: Build frontend
@@ -90,6 +90,27 @@ jobs:
           mv ./*.deb "noteral-linux-${{ matrix.arch }}.deb"
           mv ./*.rpm "noteral-linux-${{ matrix.arch }}.rpm"
           ls -la
+      - name: AppImage
+        run: |
+          set -eu
+          # wails3 bundles GTK 3, WebKitGTK and its helper processes with
+          # linuxdeploy (built natively on each runner's arch). The icon's
+          # name must match Icon= in the .desktop file.
+          mkdir -p appimage-src appimage-build
+          cp bin/noteral appimage-src/noteral
+          cp build/appicon.png appimage-src/noteral.png
+          cp build/linux/noteral.desktop appimage-src/noteral.desktop
+          wails3 generate appimage -binary appimage-src/noteral -icon appimage-src/noteral.png \
+            -desktopfile appimage-src/noteral.desktop -outputdir dist -builddir appimage-build
+          out="$(ls dist/*.AppImage)"
+          test "$(echo "$out" | wc -l)" = 1
+          mv "$out" "dist/noteral-linux-${{ matrix.arch }}.AppImage"
+          chmod +x "dist/noteral-linux-${{ matrix.arch }}.AppImage"
+          # Smoke test: the bundle unpacks and carries the app and WebKit.
+          (cd appimage-build && "../dist/noteral-linux-${{ matrix.arch }}.AppImage" --appimage-extract >/dev/null)
+          test -x appimage-build/squashfs-root/usr/bin/noteral
+          find appimage-build/squashfs-root -name 'WebKitWebProcess' | grep -q .
+          ls -la dist
       - uses: actions/upload-artifact@v5
         with:
           name: linux-${{ matrix.arch }}
@@ -97,6 +118,7 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
+            dist/*.AppImage
           if-no-files-found: error
 
   macos:
@@ -259,7 +281,7 @@ jobs:
           irm https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.ps1 | iex
           \`\`\`
 
-          Or download a file below: \`.exe\` setup for Windows, \`.zip\` for macOS, \`.deb\` / \`.rpm\` / \`.tar.gz\` for Linux.
+          Or download a file below: \`.exe\` setup for Windows, \`.zip\` for macOS, \`.AppImage\` / \`.deb\` / \`.rpm\` / \`.tar.gz\` for Linux.
           EOF
           gh release create "${GITHUB_REF_NAME}" artifacts/* --title "Noteral ${VERSION}" --notes-file notes.md --verify-tag
 
