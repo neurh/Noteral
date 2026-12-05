@@ -1,4 +1,4 @@
-import { ExternalLink, FileText, ImageOff, Link2, Lock, Play, Square } from "lucide-react";
+import { Ellipsis, ExternalLink, FileText, ImageOff, Link2, Lock, Play, Square } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Favicon } from "../../browser/WebTabIcon";
 import { openMarkdownLink } from "../../lib/links";
@@ -11,7 +11,7 @@ import { KindIcon } from "../KindIcon";
 import { PageIcon } from "../PageIcon";
 import { DatabaseCard, FolderCard, PageBlocks } from "./CanvasPageContent";
 import { CustomCardBody } from "./CustomCardBody";
-import { canvasToMarkdown, embedOf, hostOf, parseCanvas, strokePath, toneClass, toneVars, type CanvasNode, type Side } from "./canvasModel";
+import { canvasToMarkdown, embedOf, taskProgress, hostOf, parseCanvas, strokePath, toneClass, toneVars, type CanvasNode, type Side } from "./canvasModel";
 
 function titleOf(pageId: string): string {
   return useAppStore.getState().pages.find((page) => page.id === pageId)?.title ?? "";
@@ -120,6 +120,8 @@ function NodeBody({ node, editing, selected, onTextChange, onEndEdit, onPatch, c
       return <GroupBody node={node} editing={editing} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
     case "draw":
       return <DrawBody node={node} />;
+    case "icon":
+      return <IconBody node={node} />;
     case "custom":
       return <CustomCardBody node={node} canvasId={canvasId ?? ""} selected={selected} onPatch={onPatch} />;
   }
@@ -153,9 +155,20 @@ function TextBody({ node, editing, onTextChange, onEndEdit }: Pick<NodeViewProps
       </div>
     );
   }
+  const tasks = node.type === "shape" ? null : taskProgress(text);
   return (
     <div className="canvas-card-body canvas-scroll">
-      <Markdown source={text} className="canvas-md" onLink={openMarkdownLink} images />
+      <Markdown source={text} className={`canvas-md${node.locked ? "" : " has-live-tasks"}`} onLink={openMarkdownLink} images />
+      {tasks && tasks.total > 1 ? (
+        <div className={`canvas-task-progress${tasks.done === tasks.total ? " is-complete" : ""}`} title={`${tasks.done} of ${tasks.total} done`}>
+          <span className="canvas-task-bar" aria-hidden="true">
+            <span style={{ width: `${Math.round((tasks.done / tasks.total) * 100)}%` }} />
+          </span>
+          <span className="canvas-task-count">
+            {tasks.done}/{tasks.total}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -369,6 +382,19 @@ function PageBody({ node, onPatch }: { node: CanvasNode; onPatch?: NodeViewProps
   );
 }
 
+/** An icon sticker: an emoji or icon that scales with its card, with an optional caption. */
+function IconBody({ node }: { node: CanvasNode }) {
+  const caption = node.label?.trim();
+  // The glyph fills the card's shorter side, minus the caption's line.
+  const glyph = Math.max(14, Math.round(Math.min(node.width, node.height - (caption ? 22 : 0)) * 0.78));
+  return (
+    <div className="canvas-icon-body">
+      <PageIcon value={node.icon} size={glyph} className="canvas-icon-glyph" fallback={<span className="canvas-muted">Icon</span>} />
+      {caption ? <span className="canvas-icon-caption">{caption}</span> : null}
+    </div>
+  );
+}
+
 function ImageBody({ node }: { node: CanvasNode }) {
   const [failed, setFailed] = useState(false);
   if (!node.url || failed) {
@@ -413,7 +439,7 @@ function LinkBody({ node }: { node: CanvasNode }) {
   );
 }
 
-const PROVIDER_NAMES: Record<string, string> = { youtube: "YouTube", vimeo: "Vimeo", loom: "Loom", spotify: "Spotify", figma: "Figma" };
+export const PROVIDER_NAMES: Record<string, string> = { youtube: "YouTube", vimeo: "Vimeo", loom: "Loom", spotify: "Spotify", figma: "Figma" };
 
 /**
  * A video, track or design file playing inside the card.
@@ -531,13 +557,18 @@ function EmbedBody({ node, selected }: { node: CanvasNode; selected: boolean }) 
         ) : null}
         <button
           type="button"
-          className="canvas-icon-button"
-          title={`Open in ${PROVIDER_NAMES[info.provider]}`}
-          aria-label={`Open in ${PROVIDER_NAMES[info.provider]}`}
+          className="canvas-icon-button canvas-embed-menu"
+          title="More"
+          aria-label="Card menu"
+          aria-haspopup="menu"
           onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => openMarkdownLink(url)}
+          onClick={(event) => {
+            // The canvas's own card menu, opened under the button.
+            const box = event.currentTarget.getBoundingClientRect();
+            event.currentTarget.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left, clientY: box.bottom + 4 }));
+          }}
         >
-          <ExternalLink size={13} />
+          <Ellipsis size={14} />
         </button>
       </div>
       <div className="canvas-embed-player">

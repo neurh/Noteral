@@ -21,6 +21,7 @@ function fakeCanvas(pageId = "canvas-1") {
   let doc: CanvasDoc = { type: "canvas", version: 1, nodes: [], edges: [] };
   const steps: CanvasDoc[] = [];
   const revealed: string[][] = [];
+  const selected: string[] = [];
   let seq = 0;
   const host = {
     pageId,
@@ -29,12 +30,13 @@ function fakeCanvas(pageId = "canvas-1") {
       steps.push(doc);
       doc = change(doc);
     },
+    selection: () => selected,
     reveal: (ids: string[]) => revealed.push(ids),
     freeSpot: () => ({ x: 100, y: 50 }),
     makeNode: (type: CanvasNode["type"], at: { x: number; y: number }, extra: Partial<CanvasNode> = {}): CanvasNode => ({ id: `n${++seq}`, type, x: at.x, y: at.y, width: 10, height: 10, ...extra }),
   };
   const unregister = registerCanvasHost(host);
-  return { host, steps, revealed, unregister, doc: () => doc };
+  return { host, steps, revealed, selected, unregister, doc: () => doc };
 }
 
 beforeEach(() => {
@@ -112,6 +114,38 @@ describe("canvas SDK", () => {
       expect(canvas.doc().nodes.map((node) => node.id)).toEqual([counter.id, text.id]);
       expect(canvas.doc().edges).toEqual([]);
       await expect(call("canvas.removeCards", { ids: ["gone"] })).rejects.toThrow(/Not on/);
+    } finally {
+      canvas.unregister();
+    }
+  });
+
+  it("builds a mind map in one step, grows existing cards and reports the selection", async () => {
+    const canvas = fakeCanvas();
+    try {
+      const [idea] = await call("canvas.addCards", { cards: [{ type: "note", text: "Idea" }] });
+      canvas.selected.push(idea, "gone");
+      expect((await call("canvas.read", {})).selected).toEqual([idea]);
+      const steps = canvas.steps.length;
+      const result = await call("canvas.build", {
+        layout: "mindmap",
+        cards: [
+          { key: "root", kind: "card", text: "## Launch" },
+          { key: "a", text: "Beta list", parent: "root", color: "#ff8800" },
+          { key: "b", kind: "todo", text: "Write post\nRecord demo", parent: "root" },
+          { key: "c", text: "More on the idea", parent: idea },
+        ],
+        updates: [{ id: idea, text: "Big idea" }],
+      });
+      expect(canvas.steps.length).toBe(steps + 1);
+      expect(result).toMatchObject({ added: 4, updated: 1, linked: 3 });
+      const doc = canvas.doc();
+      expect(doc.nodes.find((n) => n.id === result.ids.a)?.color).toBe("#ff8800");
+      expect(doc.nodes.find((n) => n.id === result.ids.b)?.text).toBe("- [ ] Write post\n- [ ] Record demo");
+      expect(doc.nodes.find((n) => n.id === idea)?.text).toBe("Big idea");
+      expect(doc.edges.some((e) => e.fromNode === idea && e.toNode === result.ids.c)).toBe(true);
+      expect(canvas.revealed[canvas.revealed.length - 1]).toEqual(expect.arrayContaining([result.ids.root, idea]));
+      await expect(call("canvas.build", { updates: [{ id: "nope", text: "x" }] })).rejects.toThrow(/nope/);
+      await expect(call("canvas.build", {})).rejects.toThrow(/Nothing to build/);
     } finally {
       canvas.unregister();
     }

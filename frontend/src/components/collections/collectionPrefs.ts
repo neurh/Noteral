@@ -50,6 +50,13 @@ export const COLLECTION_SPECS: Record<Collection, CollectionSpec> = {
   pages: { views: ["list", "cards", "table"], sorts: PAGE_SORTS, groups: PAGE_GROUPS, facetLabel: "Kind", defaults: { view: "list", sort: "recent", group: "when" } },
   folders: { views: ["cards", "list", "table"], sorts: PARENT_SORTS, groups: PAGE_GROUPS.slice(0, 3), facetLabel: "Kind", defaults: { view: "cards", sort: "title", group: "none" } },
   databases: { views: ["cards", "list", "table"], sorts: PARENT_SORTS, groups: PAGE_GROUPS.slice(0, 3), facetLabel: "Kind", defaults: { view: "cards", sort: "recent", group: "none" } },
+  canvases: {
+    views: ["cards", "list", "table"],
+    sorts: [...PAGE_SORTS, { value: "count", label: "Most cards" }],
+    groups: PAGE_GROUPS.slice(0, 3),
+    facetLabel: "Kind",
+    defaults: { view: "cards", sort: "recent", group: "none" },
+  },
   templates: { views: ["cards", "list"], sorts: PAGE_SORTS, groups: PAGE_GROUPS.slice(0, 1), facetLabel: "Kind", defaults: { view: "cards", sort: "title", group: "none" } },
   journal: { views: ["calendar", "list", "table"], sorts: [{ value: "recent", label: "Newest day" }, { value: "oldest", label: "Oldest day" }], groups: [{ value: "none", label: "No grouping" }, { value: "when", label: "Day" }], facetLabel: "Kind", defaults: { view: "calendar", sort: "recent", group: "none" } },
   tasks: {
@@ -66,6 +73,7 @@ export const COLLECTION_SPECS: Record<Collection, CollectionSpec> = {
     facetLabel: "Use",
     defaults: { view: "cloud", sort: "count", group: "none" },
   },
+  notes: { views: ["cards", "list", "table"], sorts: ITEM_SORTS, groups: itemGroups("Card type"), facetLabel: "Card type", defaults: { view: "cards", sort: "recent", group: "none" } },
   images: { views: ["gallery", "grid", "list"], sorts: ITEM_SORTS, groups: itemGroups("File type"), facetLabel: "Type", defaults: { view: "gallery", sort: "recent", group: "none" } },
   files: { views: ["list", "grid", "table"], sorts: ITEM_SORTS, groups: itemGroups("File type"), facetLabel: "Type", defaults: { view: "list", sort: "recent", group: "facet" } },
   links: { views: ["list", "cards", "table"], sorts: ITEM_SORTS, groups: itemGroups("Site"), facetLabel: "Site", defaults: { view: "list", sort: "recent", group: "none" } },

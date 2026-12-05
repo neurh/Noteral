@@ -6,6 +6,8 @@
 /* Each collection has a quiet hue, used for its icon tile only. */
 .c-pages, .c-folders, .c-templates { --col-hue: var(--text-soft); }
 .c-databases { --col-hue: #4f6f8f; }
+.c-canvases { --col-hue: #3f7f62; }
+.c-notes { --col-hue: #a07a1c; }
 .c-journal { --col-hue: var(--accent); }
 .c-tasks { --col-hue: var(--success); }
 .c-tags { --col-hue: var(--warning); }
@@ -16,6 +18,8 @@
 .c-math { --col-hue: #8a4f72; }
 .c-blocks { --col-hue: #9a6a28; }
 [data-theme="dark"] .c-databases { --col-hue: #8fb0d4; }
+[data-theme="dark"] .c-canvases { --col-hue: #86c7a6; }
+[data-theme="dark"] .c-notes { --col-hue: #e2bf62; }
 [data-theme="dark"] .c-images { --col-hue: #8cb2e3; }
 [data-theme="dark"] .c-files { --col-hue: #b99ad8; }
 [data-theme="dark"] .c-links { --col-hue: #74c2bd; }
@@ -267,6 +271,23 @@ mark { background: color-mix(in srgb, var(--warning) 22%, transparent); color: i
 .col-link-domain { color: var(--text-soft); flex: 0 0 auto; }
 .col-link-rest { color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; }
 .col-link-card-site { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-muted); }
+
+/* canvas notes: painted like the canvas paints them (styles/canvas.css) */
+.col-note-card.is-tinted {
+  background: color-mix(in srgb, var(--tone-bg) 88%, var(--bg-raised));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-fg) 22%, var(--border)), var(--shadow-sm);
+}
+.col-note-card.is-tinted:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-fg) 38%, var(--border)), var(--shadow-md); }
+.col-note-card.is-tinted .col-card-title { color: color-mix(in srgb, var(--tone-fg) 55%, var(--text)); }
+.col-note-card.is-tinted .col-card-text { color: color-mix(in srgb, var(--tone-fg) 40%, var(--text-muted)); }
+.col-note-card .col-card-title { font-family: var(--font-reading); }
+.col-note-text { white-space: pre-line; -webkit-line-clamp: 5; }
+.col-note-kind { flex: 0 0 auto; }
+.col-note-swatch { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px; color: var(--text-muted); }
+.col-note-swatch.is-tinted {
+  background: var(--tone-bg); color: color-mix(in srgb, var(--tone-fg) 80%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-fg) 22%, transparent);
+}
 
 /* code */
 .col-code-head { display: flex; align-items: center; gap: 8px; min-height: 26px; }

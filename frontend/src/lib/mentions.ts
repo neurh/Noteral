@@ -2,6 +2,7 @@ import type { MentionSnippet, PageMention } from "./api";
 import { editorBridge } from "./editorBridge";
 import { useAppStore } from "../store";
 import { pageFromState, trashedFromState } from "./pageSelectors";
+import { waitForCanvasHost } from "../components/canvas/canvasBridge";
 
 /** "2 mentions" — shown when a page mentions more often than the snippets listed. */
 export function moreMentionsLabel(mention: Pick<PageMention, "count" | "snippets">): string {
@@ -55,12 +56,38 @@ export function scrollToBlockWhenReady(pageId: string, blockId: string, timeoutM
 export async function openPageAtBlock(selectPage: (pageId: string) => Promise<unknown> | unknown, pageId: string, blockId?: string): Promise<void> {
   await selectPage(pageId);
   if (!blockId) return;
+  if (pageFromState(useAppStore.getState(), pageId)?.kind === "canvas") {
+    const found = await revealCanvasCard(pageId, blockId);
+    if (found === false) {
+      const state = useAppStore.getState();
+      state.notify(`That card is no longer on “${pageFromState(state, pageId)?.title.trim() || "Untitled"}”.`, "info");
+    }
+    return;
+  }
   const found = await scrollToBlockWhenReady(pageId, blockId);
   // No editor at all (a database, or the open failed) is not a missing block.
   if (found || !editorBridge.get(pageId)) return;
   const state = useAppStore.getState();
   const title = pageFromState(state, pageId)?.title.trim() || "Untitled";
   state.notify(`That block is no longer on “${title}”.`, "info");
+}
+
+/**
+ * Brings a card on a canvas into view and selects it, once the canvas is up.
+ * On a block id, a canvas page means a card id (the Library, search). Resolves
+ * null when the canvas never opened and false when the card is gone.
+ */
+export async function revealCanvasCard(pageId: string, cardId: string, timeoutMs = 4000): Promise<boolean | null> {
+  const host = await waitForCanvasHost(pageId, timeoutMs);
+  if (!host) return null;
+  const has = () => host.read().nodes.some((node) => node.id === cardId);
+  if (!has()) return false;
+  host.reveal([cardId]);
+  // A canvas that has just mounted measures its pane a frame later and frames
+  // its cards then; centering again afterwards keeps the card in view.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  if (has()) host.reveal([cardId]);
+  return true;
 }
 
 /** Why a linked page cannot be opened, for tooltips and messages. */

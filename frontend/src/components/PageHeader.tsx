@@ -1,7 +1,8 @@
 import { ContributedMenuItems } from "./ContributedMenuItems";
 import { parseNodeData } from "./CustomNodeView";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, AtSign, Check, ChevronRight, Copy, CornerLeftUp, Download, FolderInput, Link2, FilePlus2, History, LayoutTemplate, Lock, Maximize2, MoreHorizontal, Pencil, Printer, Star, Trash2, Wallpaper } from "lucide-react";
+import { ArrowLeft, ArrowRight, AtSign, Check, ChevronRight, ClipboardCopy, Copy, CornerLeftUp, Download, FolderInput, Link2, FilePlus2, History, LayoutTemplate, Lock, Maximize2, MoreHorizontal, Palette, PanelTopClose, PanelTopOpen, Pencil, Presentation, Printer, Star, Trash2, Upload, Wallpaper } from "lucide-react";
+import { canvasHost, type CanvasCommand } from "./canvas/canvasBridge";
 import { isPageReadOnly, pageAliases, withPageAliases } from "../lib/pageProperties";
 import { dialogs } from "../lib/dialogs";
 import { isTemplate } from "../lib/templates";
@@ -78,7 +79,10 @@ export function PageHeader({ pageId }: { pageId?: string }) {
   const setPageReadOnly = useAppStore((state) => state.setPageReadOnly);
   const setPageData = useAppStore((state) => state.setPageData);
   const locked = !!page && page.kind === "page" && isPageReadOnly(page.data);
+  const isCanvas = page?.kind === "canvas";
   const [menuOpen, setMenuOpen] = useState(false);
+  // Read when the menu opens (the menu re-renders then).
+  const uiHidden = isCanvas && menuOpen ? !!canvasHost(page.id)?.uiHidden?.() : false;
   const aliases = page ? pageAliases(page.data) : [];
   const aliasesLabel = aliases.length ? aliases.join(", ") : "Other names that find and link this page";
 
@@ -148,6 +152,13 @@ export function PageHeader({ pageId }: { pageId?: string }) {
     setMenuOpen(false);
     if (!headerId) return;
     editorBridge.get(headerId)?.focusTitle();
+  }
+
+  /** Runs a canvas's own command; panels it opens sit under this menu's button. */
+  function canvasCommand(name: CanvasCommand) {
+    setMenuOpen(false);
+    const box = menuAnchor.current?.getBoundingClientRect();
+    canvasHost(page?.id)?.command?.(name, box ? { x: box.right - 268, y: box.bottom + 4 } : undefined);
   }
 
   async function exportPage(kind: "json" | "markdown" | "html") {
@@ -284,9 +295,11 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void toggleFavorite(page.id); }}>
                     <Star size={14} /> {favorite ? "Remove favorite" : "Add favorite"}
                   </button>
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void createPage(page.id); }}>
-                    <FilePlus2 size={14} /> New child page
-                  </button>
+                  {!isCanvas ? (
+                    <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void createPage(page.id); }}>
+                      <FilePlus2 size={14} /> New child page
+                    </button>
+                  ) : null}
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void duplicatePage(page.id); }}>
                     <Copy size={14} /> Duplicate
                   </button>
@@ -300,15 +313,27 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                     </button>
                   ) : null}
                   <div className="menu-separator" />
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={fullWidth}
-                    onClick={() => updateSettings({ fullWidth: !fullWidth })}
-                  >
-                    <Maximize2 size={14} /> Full width
-                    <span className="menu-check" aria-hidden="true">{fullWidth ? <Check size={13} /> : null}</span>
-                  </button>
+                  {isCanvas ? (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("style")}><Palette size={14} /> Canvas style…</button>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("template")}><LayoutTemplate size={14} /> Insert template…</button>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("present")}><Presentation size={14} /> Present</button>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("toggle-ui")}>
+                        {uiHidden ? <PanelTopOpen size={14} /> : <PanelTopClose size={14} />} {uiHidden ? "Show toolbars" : "Hide toolbars"}
+                        <span className="menu-check menu-keys">Ctrl+.</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={fullWidth}
+                      onClick={() => updateSettings({ fullWidth: !fullWidth })}
+                    >
+                      <Maximize2 size={14} /> Full width
+                      <span className="menu-check" aria-hidden="true">{fullWidth ? <Check size={13} /> : null}</span>
+                    </button>
+                  )}
                   {page.kind === "page" ? (
                     <button
                       type="button"
@@ -342,7 +367,7 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                       <span className="menu-check" aria-hidden="true">{locked ? <Check size={13} /> : null}</span>
                     </button>
                   ) : null}
-                  {page.kind !== "custom" ? (
+                  {page.kind !== "custom" && !isCanvas ? (
                     <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setBackgroundOpen(true); }}>
                       <Wallpaper size={14} /> Background…
                     </button>
@@ -353,8 +378,18 @@ export function PageHeader({ pageId }: { pageId?: string }) {
                     </button>
                   ) : null}
                   <div className="menu-separator" />
-                  <button type="button" role="menuitem" onClick={() => void exportPage("markdown")}><Download size={14} /> Export Markdown</button>
-                  <button type="button" role="menuitem" onClick={() => void exportPage("json")}><Download size={14} /> Export JSON</button>
+                  {isCanvas ? (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("copy-markdown")}><ClipboardCopy size={14} /> Copy as Markdown</button>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("export")}><Download size={14} /> Export as JSON Canvas…</button>
+                      <button type="button" role="menuitem" onClick={() => canvasCommand("import")}><Upload size={14} /> Import JSON Canvas…</button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" role="menuitem" onClick={() => void exportPage("markdown")}><Download size={14} /> Export Markdown</button>
+                      <button type="button" role="menuitem" onClick={() => void exportPage("json")}><Download size={14} /> Export JSON</button>
+                    </>
+                  )}
                   {kindOf(page) === "page" ? (
                     <>
                       <button type="button" role="menuitem" onClick={() => void exportPage("html")}><Download size={14} /> Export HTML</button>

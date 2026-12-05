@@ -43,7 +43,7 @@ const (
 	sdkMajorMin = 1
 	sdkMajorMax = 2
 	// SDKVersion is the newest plugin SDK this host implements.
-	SDKVersion = "2.3.2"
+	SDKVersion = "2.3.3"
 )
 
 // ManifestFile and LegacyManifestFile are the two accepted manifest names. New

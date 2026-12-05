@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import katex from "katex";
 import {
   ArrowUpRight,
@@ -12,10 +12,12 @@ import {
   Mail,
   Music,
   Shapes,
+  StickyNote,
+  Type,
 } from "lucide-react";
 import type { PageMeta } from "../../lib/api";
 import type { Entry } from "../../lib/collections";
-import { domainOf, locationOf, taskDueText } from "../../lib/collections";
+import { countText, domainOf, locationOf, taskDueText } from "../../lib/collections";
 import { relativeTime, formatDate } from "../../lib/format";
 import { CODE_THEMES, createNoteralHighlighter } from "../../lib/codeHighlighter";
 import { dueBucket } from "../../lib/taskDates";
@@ -107,6 +109,8 @@ function EntryIcon({ entry, size = 15 }: { entry: Entry; size?: number }) {
       return item.url?.toLowerCase().startsWith("mailto:") ? <Mail size={size} /> : <Globe size={size} />;
     case "custom":
       return <Shapes size={size} />;
+    case "note":
+      return item.detail === "text" ? <Type size={size} /> : <StickyNote size={size} />;
     default:
       return <File size={size} />;
   }
@@ -178,7 +182,7 @@ export const PageRow = memo(function PageRow({ entry, ctx }: { entry: Entry; ctx
         </span>
         {path ? <span className="col-row-path">{path}</span> : null}
       </span>
-      {entry.count != null ? <span className="col-pill">{entry.count === 1 ? "1 page" : `${entry.count} pages`}</span> : null}
+      {entry.count != null ? <span className="col-pill">{countText(entry)}</span> : null}
       {entry.facet !== "Page" && entry.facet !== "Folder" && entry.facet !== "Collection" && entry.facet !== "Daily note" ? <span className="col-tag-chip">{entry.facet}</span> : null}
       <time className="col-row-time" dateTime={entry.page?.updatedAt} title={`Edited ${formatDate(entry.page?.updatedAt)}`}>
         {relativeTime(entry.page?.updatedAt)}
@@ -199,7 +203,7 @@ export const PageCard = memo(function PageCard({ entry, ctx }: { entry: Entry; c
       </span>
       <span className="col-card-path">{path || "Top level"}</span>
       <span className="col-card-foot">
-        {entry.count != null ? <span>{entry.count === 1 ? "1 page" : `${entry.count} pages`}</span> : <span>{entry.facet}</span>}
+        {entry.count != null ? <span>{countText(entry)}</span> : <span>{entry.facet}</span>}
         <time dateTime={entry.page?.updatedAt}>{relativeTime(entry.page?.updatedAt)}</time>
       </span>
     </div>
@@ -429,6 +433,7 @@ export const LinkRow = memo(function LinkRow({ entry, ctx }: { entry: Entry; ctx
         <span className="col-row-title">
           <Highlight text={entry.title} query={ctx.query} />
           {entry.item?.kind === "bookmark" ? <span className="col-mini-chip">Bookmark</span> : null}
+          {entry.item?.kind === "link" && entry.item.detail ? <span className="col-mini-chip">{entry.item.detail}</span> : null}
         </span>
         <span className="col-link-url">
           <span className="col-link-domain">{domain}</span>
@@ -631,6 +636,75 @@ export const BlockCard = memo(function BlockCard({ entry, ctx }: { entry: Entry;
       {text ? <span className="col-card-text col-mono">{text.slice(0, 240)}</span> : null}
       <span className="col-card-foot">
         <SourcePage entry={entry} ctx={ctx} />
+      </span>
+    </div>
+  );
+});
+
+// ---------------------------------------------------------------- canvas notes
+
+const NOTE_TONES = new Set(["default", "gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
+
+/**
+ * A note's colors, the way the canvas paints it: a sticky note is yellow
+ * unless recolored, a text card is plain unless it has a color.
+ */
+function noteTone(entry: Entry): { className: string; style?: CSSProperties } {
+  const color = entry.item?.color ?? "";
+  const sticky = entry.item?.detail !== "text";
+  if (/^#[0-9a-f]{3,8}$/i.test(color)) return { className: " is-tinted", style: { "--tone-bg": `color-mix(in srgb, ${color} 26%, var(--bg-raised))`, "--tone-fg": color } as CSSProperties };
+  if (NOTE_TONES.has(color)) return { className: ` is-tinted tone-${color}` };
+  return { className: sticky ? " is-tinted tone-yellow" : "" };
+}
+
+/** The note's text after its first line (the first line is the title). */
+function noteBody(entry: Entry): string {
+  const lines = (entry.item?.text ?? "").split("\n");
+  return (lines[0]?.trim() === entry.title ? lines.slice(1) : lines).join("\n").trim();
+}
+
+export const NoteRow = memo(function NoteRow({ entry, ctx }: { entry: Entry; ctx: ItemContext }) {
+  const tone = noteTone(entry);
+  const body = noteBody(entry);
+  return (
+    <div className="col-row" {...rowProps(entry, ctx)}>
+      <span className={`col-row-icon col-note-swatch${tone.className}`} style={tone.style} aria-hidden="true">
+        <EntryIcon entry={entry} size={13} />
+      </span>
+      <span className="col-row-main">
+        <span className="col-row-title">
+          <Highlight text={entry.title} query={ctx.query} />
+        </span>
+        {body ? (
+          <span className="col-row-path">
+            <Highlight text={body.replace(/\n+/g, " · ").slice(0, 160)} query={ctx.query} />
+          </span>
+        ) : null}
+      </span>
+      <SourcePage entry={entry} ctx={ctx} />
+      <span className="col-row-actions">
+        <CopyButton text={entry.item?.text ?? ""} what="note text" ctx={ctx} />
+      </span>
+    </div>
+  );
+});
+
+export const NoteCard = memo(function NoteCard({ entry, ctx }: { entry: Entry; ctx: ItemContext }) {
+  const tone = noteTone(entry);
+  const body = noteBody(entry);
+  return (
+    <div className={`col-card col-note-card${tone.className}`} style={tone.style} {...rowProps(entry, ctx)}>
+      <span className="col-card-title">
+        <Highlight text={entry.title} query={ctx.query} />
+      </span>
+      {body ? (
+        <span className="col-card-text col-note-text">
+          <Highlight text={body.slice(0, 400)} query={ctx.query} />
+        </span>
+      ) : null}
+      <span className="col-card-foot">
+        <SourcePage entry={entry} ctx={ctx} />
+        <span className="col-note-kind">{entry.facet}</span>
       </span>
     </div>
   );

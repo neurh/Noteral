@@ -86,7 +86,7 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
-export const SDK_VERSION = "2.3.2";
+export const SDK_VERSION = "2.3.3";
 
 /** Things only a running plugin frame can do (status items, panels, styles). */
 export interface PluginSurface {

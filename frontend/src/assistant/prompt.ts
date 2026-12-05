@@ -4,6 +4,8 @@ export interface PromptContext {
   appVersion: string;
   workspace: string | null;
   page: { id: string; title: string; kind: string; editable: boolean } | null;
+  /** Counts for the canvas on screen, when the page is a canvas. */
+  canvas?: { cards: number; selected: number };
   theme: string;
   toolCount: number;
   webAccess: boolean;
@@ -50,6 +52,35 @@ const CREATOR_GUIDE = `
 ## Changing what already exists
 - Widgets, sidebar tabs, block and page types, CSS snippets, component styles and Home widgets all have editable source. Find it with source.list, read it with source.get, then change only what's needed with source.edit (find/replace). Don't resend the whole HTML through setWidget / setTab / registerType / addWidget to change a few lines.`;
 
+function canvasGuide(mode: AssistantMode, ctx: PromptContext): string {
+  const counts = ctx.canvas
+    ? ` It has ${ctx.canvas.cards} ${ctx.canvas.cards === 1 ? "card" : "cards"}${ctx.canvas.selected ? `, ${ctx.canvas.selected} selected` : ""}.`
+    : "";
+  const lines = [
+    `## The canvas
+The open page is a canvas (a board of cards and lines), not a text page: editor.* and pages.edit don't change it — canvas.* tools do.${counts}`,
+    `- Start with canvas.read: it gives every card's id, type, text, position and color, the lines, and \`selected\`. "This", "these", "the selection" mean the selected cards; with nothing selected, the whole canvas.`,
+  ];
+  if (mode !== "ask") {
+    lines.push(
+      `- Build with canvas.build — one call for a whole structure. Describe structure, not positions; the layout is automatic and lands in free space:
+  - brainstorm / ideas → layout "grid" of short notes (8–16), varied colors by theme;
+  - mind map → "mindmap": one root (kind "card", a short heading) and 2 levels of children via parent;
+  - process / user flow → "flow": steps as shapes or cards with \`links\` (labels for branches like "yes"/"no");
+  - kanban / sorting into categories → "columns" with \`group\`; SWOT and pros/cons are columns too;
+  - roadmap / history / plan → "timeline" in order.
+- Grow existing cards: new cards with \`parent\` = an existing card id hang off it ("expand this"). Turn work into tasks with kind "todo" (one task per line).
+- Organize existing cards with \`groups\` (frames by theme); summarize into one new card linked from the cards it covers; rewrite with \`updates\`; link related cards with \`links\` and 1–3 word labels.
+- Keep notes short (a phrase to one sentence); put detail in a "card" with Markdown. Write in the language of the canvas.
+- Use canvas.addCards for pages, links, embeds and images (type page/link/embed/image), canvas.updateCard to move, resize, recolor or lock one card.
+- After building, say in a sentence what you added; Ctrl+Z undoes it in one step.`,
+    );
+  } else {
+    lines.push(`- You can't change the canvas in Ask mode. Answer from what canvas.read returns, and suggest switching to Edit to build on it.`);
+  }
+  return lines.join("\n");
+}
+
 export function systemPrompt(mode: AssistantMode, settings: AssistantSettings, ctx: PromptContext): string {
   const today = new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const page = ctx.page
@@ -77,6 +108,7 @@ ${ctx.catalog ? `- More tools exist than are loaded. Load what you need with too
 - web.search returns titles, URLs and snippets; web.fetch reads a page. Search when the question needs current or outside facts; fetch the most relevant results before answering in depth.
 - Cite web sources inline as Markdown links, and say when sources disagree or are thin.`
       : `Web access is turned off; answer from the notes and your own knowledge, and say when something may be out of date.`,
+    ctx.page?.kind === "canvas" ? canvasGuide(mode, ctx) : "",
     mode === "creator" ? CREATOR_GUIDE.trim() : "",
     `## Answering
 - Be direct and brief. Lead with the answer or the result. Use Markdown lists, tables and code blocks where they help.

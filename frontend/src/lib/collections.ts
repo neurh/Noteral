@@ -30,8 +30,10 @@ export interface Entry {
   /** `text` is for display (without the date); `raw` is the task as written. */
   task?: { checked: boolean; text: string; raw: string; due: string };
   tag?: TagInfo;
-  /** Count shown with the entry (pages inside, tag uses). */
+  /** Count shown with the entry (pages inside, tag uses, canvas cards). */
   count?: number;
+  /** What `count` counts, singular ("page" when unset). */
+  countUnit?: string;
 }
 
 export type SortKey = "recent" | "oldest" | "title" | "page" | "count" | "due";
@@ -46,6 +48,7 @@ export interface CollectionSource {
 }
 
 const ITEM_KINDS: Partial<Record<Collection, readonly string[]>> = {
+  notes: ["note"],
   images: ["image"],
   files: ["file", "pdf", "video", "audio"],
   links: ["link", "bookmark"],
@@ -68,7 +71,14 @@ export function domainOf(url: string): string {
   }
 }
 
-const KIND_FACET: Record<string, string> = { page: "Page", folder: "Folder", database: "Collection", custom: "Custom page" };
+const KIND_FACET: Record<string, string> = { page: "Page", folder: "Folder", database: "Collection", canvas: "Canvas", custom: "Custom page" };
+
+/** "3 pages", "1 card": an entry's count with its unit. */
+export function countText(entry: Pick<Entry, "count" | "countUnit">): string {
+  const n = entry.count ?? 0;
+  const unit = entry.countUnit ?? "page";
+  return `${n.toLocaleString()} ${unit}${n === 1 ? "" : "s"}`;
+}
 
 export function buildEntries(collection: Collection, source: CollectionSource): Entry[] {
   const byId = new Map(source.pages.map((page) => [page.id, page]));
@@ -96,6 +106,15 @@ export function buildEntries(collection: Collection, source: CollectionSource): 
       return live.filter((page) => page.kind === "folder").map((page) => ({ ...pageEntry(page), count: kids.get(page.id) ?? 0 }));
     case "databases":
       return live.filter((page) => page.kind === "database").map((page) => ({ ...pageEntry(page), count: kids.get(page.id) ?? 0 }));
+    case "canvases": {
+      // The Library scan carries each canvas's card count; until it is in,
+      // canvases are listed without one.
+      const cards = new Map<string, number>();
+      for (const item of source.items ?? []) if (item.kind === "canvas") cards.set(item.pageId, Number(item.detail) || 0);
+      return live
+        .filter((page) => page.kind === "canvas")
+        .map((page) => ({ ...pageEntry(page), count: source.items ? (cards.get(page.id) ?? 0) : undefined, countUnit: "card" }));
+    }
     case "templates":
       return live.filter((page) => isTemplate(source.pages, page)).map((page) => pageEntry(page));
     case "journal":
@@ -195,6 +214,8 @@ function itemTitle(item: LibraryItem): string {
       return item.text ?? "Equation";
     case "custom":
       return item.title || prettyKind(item.detail ?? "") || "Custom block";
+    case "note":
+      return item.title?.trim() || firstLine(item.text ?? "") || "Empty note";
     default:
       return item.title?.trim() || "Untitled file";
   }
@@ -211,6 +232,8 @@ function itemFacet(item: LibraryItem): string {
       return prettyKind(item.detail ?? "") || "Custom";
     case "math":
       return "Equation";
+    case "note":
+      return item.detail === "text" ? "Text card" : "Sticky note";
     case "image":
       return item.detail ? item.detail.toUpperCase() : "Image";
     case "video":

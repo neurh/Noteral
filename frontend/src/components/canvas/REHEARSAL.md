@@ -133,3 +133,28 @@ stays put; with the card unselected (shield), wheel over the video still pans.
 - Verified in the desktop build under Xvfb with real clicks: one click played
   the video (frames differ 4 s apart); wheel over the engaged player left the
   canvas still; after moving away and back, the same wheel panned the canvas.
+
+## Round 8 — style menu, background image, AI, to-dos, icons, hide UI
+
+- Style menu: one scrollbar (popover max-height, inner panel unclipped).
+- Canvas background image: upload or link, fit (cover/contain/tile) and dim;
+  stored under `url` so asset URLs hydrate like other images.
+- Card editors: no focus outline while writing.
+- Page actions menu on a canvas: no Full width/Background/New child/page
+  exports; instead Canvas style…, Insert template…, Present, Hide toolbars
+  (Ctrl+.), Copy as Markdown, Export/Import JSON Canvas.
+- AI: no separate panel. The toolbar ✦ button, selection bar, card menu and
+  `I` open a short menu (Ask…, Create: brainstorm, mind map, flowchart, board,
+  timeline, SWOT; This canvas: summarize, organize, connections, next steps).
+  Each sends to the sidebar assistant, which now has `canvas.read`
+  (with `selected`) and `canvas.build` (structure in, tidy layout out, one
+  undo step) loaded on canvas pages.
+- To-dos: clicking a checkbox ticks it (one undo step); cards with 2+ tasks
+  show a progress bar (3/5). Toolbar "Add a to-do list".
+- Icon stickers: emoji or Lucide icon with an optional caption; double-click
+  or "Change icon…" opens the icon picker.
+- Hide toolbars: Ctrl+. or menus; a faint "Show toolbars" pill bottom-right.
+- Embed head: the open-in-provider icon is now a ⋯ menu button that opens the
+  card menu ("Open in YouTube", "Copy link", …).
+- Checked at 1440×900 and 390×844 (server build, Playwright): no page errors;
+  tick → 3/5; Ctrl+. hides header/toolbar/zoom; menus fit at 390.

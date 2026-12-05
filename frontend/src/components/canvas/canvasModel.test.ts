@@ -22,6 +22,8 @@ import {
   simplifyStroke,
   snapToOthers,
   strokeNode,
+  taskProgress,
+  toggleTask,
   toJsonCanvas,
   urlIn,
   withGroupContents,
@@ -216,5 +218,22 @@ describe("strokes and history", () => {
   it("recognizes pasted links", () => {
     expect(urlIn(" https://example.com/x ")).toBe("https://example.com/x");
     expect(urlIn("see https://example.com")).toBeNull();
+  });
+});
+
+describe("tasks", () => {
+  it("ticks the nth task and skips code blocks", () => {
+    const text = "**To do**\n- [ ] one\n```\n- [ ] not a task\n```\n- [x] two\n  * [ ] three";
+    expect(toggleTask(text, 0)).toBe(text.replace("- [ ] one", "- [x] one"));
+    expect(toggleTask(text, 1)).toBe(text.replace("- [x] two", "- [ ] two"));
+    expect(toggleTask(text, 2)).toBe(text.replace("* [ ] three", "* [x] three"));
+    expect(toggleTask(text, 3)).toBeNull();
+    expect(taskProgress(text)).toEqual({ done: 1, total: 3 });
+  });
+
+  it("keeps icon stickers through parse", () => {
+    const doc = parseCanvas(JSON.stringify({ nodes: [{ id: "a", type: "icon", x: 0, y: 0, width: 96, height: 96, icon: "emoji:🚀", label: "Launch" }], edges: [] }));
+    expect(doc.nodes[0]).toMatchObject({ type: "icon", icon: "emoji:🚀", label: "Launch" });
+    expect(canvasToMarkdown(doc)).toContain("🚀 Launch");
   });
 });

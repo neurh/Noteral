@@ -19,6 +19,8 @@ import { COLLECTION_ICONS } from "./CollectionIcon";
 import {
   BlockCard,
   BlockRow,
+  NoteCard,
+  NoteRow,
   CodeCard,
   CodeRow,
   FileRow,
@@ -50,7 +52,7 @@ import "../../styles/collections.css";
 
 const FIRST_BATCH = 120;
 const NEXT_BATCH = 240;
-const PAGE_COLLECTIONS: readonly Collection[] = ["pages", "folders", "databases", "templates", "journal"];
+const PAGE_COLLECTIONS: readonly Collection[] = ["pages", "folders", "databases", "canvases", "templates", "journal"];
 
 export function CollectionView({ tabId }: { tabId: string }) {
   const collection = collectionOf(tabId);
@@ -415,10 +417,12 @@ function countLabel(collection: Collection, n: number): string {
     pages: ["page", "pages"],
     folders: ["folder", "folders"],
     databases: ["collection", "collections"],
+    canvases: ["canvas", "canvases"],
     templates: ["template", "templates"],
     journal: ["daily note", "daily notes"],
     tasks: ["task", "tasks"],
     tags: ["tag", "tags"],
+    notes: ["note", "notes"],
     images: ["image", "images"],
     files: ["file", "files"],
     links: ["link", "links"],
@@ -466,7 +470,8 @@ function EntryLayout({
   if (view === "table") {
     const kind = PAGE_COLLECTIONS.includes(collection) ? "pages" : collection === "tasks" ? "tasks" : collection === "tags" ? "tags" : "items";
     let columns = tableColumns(kind, ctx.pages, ctx, facetLabel);
-    if (kind === "pages" && collection !== "folders" && collection !== "databases") columns = columns.filter((c) => c.key !== "count");
+    if (kind === "pages" && collection !== "folders" && collection !== "databases" && collection !== "canvases") columns = columns.filter((c) => c.key !== "count");
+    if (collection === "canvases") columns = columns.map((c) => (c.key === "count" ? { ...c, label: "Cards" } : c));
     if (kind === "pages" && collection !== "pages") columns = columns.filter((c) => c.key !== "kind");
     return (
       <div className="col-table-wrap">
@@ -533,6 +538,8 @@ function EntryLayout({
       return layout(entries.map((e) => (cards ? <MathCard key={e.key} entry={e} ctx={ctx} /> : <MathRow key={e.key} entry={e} ctx={ctx} />)));
     case "blocks":
       return layout(entries.map((e) => (cards ? <BlockCard key={e.key} entry={e} ctx={ctx} /> : <BlockRow key={e.key} entry={e} ctx={ctx} />)));
+    case "notes":
+      return layout(entries.map((e) => (cards ? <NoteCard key={e.key} entry={e} ctx={ctx} /> : <NoteRow key={e.key} entry={e} ctx={ctx} />)));
     default:
       return layout(entries.map((e) => (cards ? <PageCard key={e.key} entry={e} ctx={ctx} /> : <PageRow key={e.key} entry={e} ctx={ctx} />)));
   }
@@ -588,10 +595,12 @@ const EMPTY_TEXT: Record<Collection, string> = {
   pages: "Pages you write show up here.",
   folders: "Make a folder in the page tree to keep pages together.",
   databases: "Create a collection to keep pages in a table with properties and views.",
+  canvases: "Choose New, then Canvas, to lay out cards, notes and links on a board.",
   templates: "Put pages in a top-level “Templates” folder to start new pages from them.",
   journal: "Open today’s daily note to start your journal.",
   tasks: "Type [] on any page to add a to-do. Every one shows up here.",
   tags: "Write #something on a page to tag it.",
+  notes: "Add a sticky note or a text card to a canvas and it shows up here.",
   images: "Paste or drop a picture on a page and it shows up here.",
   files: "Drop files, PDFs, video or audio on a page and they show up here.",
   links: "Links you paste or write on pages show up here.",

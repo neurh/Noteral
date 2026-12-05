@@ -62,6 +62,9 @@ const CORE_CONTENT = [
 ];
 const CORE_APP = ["source.edit", "appearance.get", "appearance.setTokens", "appearance.addCss", "plugins.list", "plugins.getSource", "plugins.edit", "plugins.docs"];
 
+/** Sent up front, like core tools, while the user is on a canvas. */
+export const CANVAS_TOOLS = ["canvas.read", "canvas.build", "canvas.addCards", "canvas.updateCard", "canvas.connect"] as const;
+
 export const CORE_TOOLS: Record<AssistantMode, readonly string[]> = {
   ask: CORE_READ,
   edit: [...CORE_READ, ...CORE_CONTENT],
@@ -93,6 +96,7 @@ const GROUP_INFO: Record<string, string> = {
   blocks: "custom block types (HTML) and inserting them",
   nodes: "custom page types (full-page HTML views)",
   home: "Home views, widgets (incl. HTML), backgrounds",
+  canvas: "canvas boards: read cards, build mind maps/flows/columns/timelines, add, update, connect, remove cards, custom card types",
   views: "messages to HTML views",
   plugins: "install, test, edit, logs, enable/disable plugins; plugins.docs = plugin guide + full API reference",
   source: "read/patch the text of anything built",
@@ -143,18 +147,18 @@ function toDef(method: MethodSpec): ToolDef {
  * The tools sent for one step of a chat: the mode's core set plus whatever the chat has
  * loaded, and tools.load while anything is left to load. `loaded: "all"` sends everything.
  */
-export function chatToolDefs(mode: AssistantMode, settings: Pick<AssistantSettings, "webAccess">, loaded: readonly string[] | "all"): ToolDef[] {
+export function chatToolDefs(mode: AssistantMode, settings: Pick<AssistantSettings, "webAccess">, loaded: readonly string[] | "all", extra: readonly string[] = []): ToolDef[] {
   const all = methodsFor(mode, settings);
   if (loaded === "all") return all.map(toDef);
-  const keep = new Set([...CORE_TOOLS[mode], ...loaded]);
+  const keep = new Set([...CORE_TOOLS[mode], ...extra, ...loaded]);
   const defs = all.filter((method) => keep.has(method.name)).map(toDef);
   if (defs.length < all.length) defs.push(loadToolDef());
   return defs;
 }
 
 /** Compact catalog of the tools not yet loaded, for the system prompt. */
-export function toolCatalog(mode: AssistantMode, settings: Pick<AssistantSettings, "webAccess">, loaded: readonly string[]): string {
-  const keep = new Set([...CORE_TOOLS[mode], ...loaded]);
+export function toolCatalog(mode: AssistantMode, settings: Pick<AssistantSettings, "webAccess">, loaded: readonly string[], extra: readonly string[] = []): string {
+  const keep = new Set([...CORE_TOOLS[mode], ...extra, ...loaded]);
   const groups = new Map<string, string[]>();
   for (const method of methodsFor(mode, settings)) {
     if (keep.has(method.name)) continue;

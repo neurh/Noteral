@@ -5,16 +5,24 @@
  */
 import type { CanvasDoc, CanvasNode } from "./canvasModel";
 
+export type CanvasCommand = "style" | "present" | "toggle-ui" | "template" | "copy-markdown" | "export" | "import" | "fit";
+
 export interface CanvasHost {
   pageId: string;
   /** The current document, including unsaved edits. */
   read: () => CanvasDoc;
   /** Replaces the document with `change(doc)` as one undoable step. */
   apply: (change: (doc: CanvasDoc) => CanvasDoc) => void;
+  /** The ids of the selected cards. */
+  selection: () => string[];
   /** Selects these cards and moves the view to them. */
   reveal: (ids: string[]) => void;
   /** Where a new card of this size fits near the middle of the view, in world units. */
   freeSpot: (width: number, height: number) => { x: number; y: number };
+  /** Runs one of the canvas's own commands (the page actions menu uses these). `anchor` places a panel it opens. */
+  command?: (name: CanvasCommand, anchor?: { x: number; y: number }) => void;
+  /** Whether the toolbars are hidden (Ctrl+.). */
+  uiHidden?: () => boolean;
   /** Builds a card with the editor's defaults (id, size, position). */
   makeNode: (type: CanvasNode["type"], at: { x: number; y: number }, extra?: Partial<CanvasNode>) => CanvasNode;
 }

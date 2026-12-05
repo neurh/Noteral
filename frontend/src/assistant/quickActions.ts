@@ -4,6 +4,8 @@
  * the "assistant" menu slot.
  */
 import { contributedMenuEntries } from "../components/ContributedMenuItems";
+import { CANVAS_AI_ACTIONS } from "../components/canvas/canvasAi";
+import { canvasHost } from "../components/canvas/canvasBridge";
 import type { PopupMenuItem } from "../lib/popups";
 import { useAppStore } from "../store";
 import { useComposer } from "./Composer";
@@ -46,18 +48,49 @@ export function draftInAssistant(text: string, mode?: AssistantMode, mentions: M
   focusComposer();
 }
 
+/** Icons (lucide names) for the canvas actions, shared by this menu and the canvas's AI menu. */
+export const CANVAS_AI_ICONS: Record<string, string> = {
+  brainstorm: "lightbulb",
+  mindmap: "network",
+  flow: "workflow",
+  kanban: "columns-3",
+  timeline: "chart-gantt",
+  swot: "grid-2x2",
+  "summarize-all": "align-left",
+  "organize-all": "frame",
+  "connect-all": "waypoints",
+  "next-all": "list-todo",
+};
+
+const canvasHasCards = (pageId: string) => (canvasHost(pageId)?.read().nodes.length ?? 0) > 0;
+
+/** The top-bar menu's section for a canvas: board-wide actions and topic starters. */
+function canvasItems(empty: boolean): PopupMenuItem[] {
+  const board = CANVAS_AI_ACTIONS.filter((action) => !action.selection && !action.draft);
+  const make = CANVAS_AI_ACTIONS.filter((action) => action.draft);
+  return [
+    { type: "header", label: "This canvas" },
+    ...board.map((action): PopupMenuItem => ({ id: `canvas-${action.id}`, label: action.label, icon: CANVAS_AI_ICONS[action.id], disabled: empty, run: () => sendToAssistant(action.prompt, "edit") })),
+    { type: "separator" },
+    { type: "header", label: "Make on the canvas" },
+    ...make.map((action): PopupMenuItem => ({ id: `canvas-${action.id}`, label: action.label, icon: CANVAS_AI_ICONS[action.id], run: () => draftInAssistant(action.prompt, "edit") })),
+  ];
+}
+
 export function assistantQuickActions(): PopupMenuItem[] {
   const state = useAppStore.getState();
   const page = state.pages.find((item) => item.id === state.activePageId);
-  const onPage = Boolean(page && page.kind !== "database" && page.kind !== "folder");
+  const onCanvas = page?.kind === "canvas";
+  const onPage = Boolean(page && page.kind !== "database" && page.kind !== "folder" && !onCanvas);
   const onDatabase = page?.kind === "database";
   const items: PopupMenuItem[] = [
     { id: "new", label: "New chat", icon: "square-pen", run: () => {
       useAssistant.getState().newChat();
       toggleAssistant(true);
     } },
-    { id: "ask", label: "Ask about this page…", icon: "message-circle-question", disabled: !page, run: () => draftInAssistant("About this page: ") },
+    { id: "ask", label: onCanvas ? "Ask about this canvas…" : "Ask about this page…", icon: "message-circle-question", disabled: !page, run: () => draftInAssistant(onCanvas ? "About the open canvas: " : "About this page: ", onCanvas ? "edit" : undefined) },
     { type: "separator" },
+    ...(onCanvas ? [...canvasItems(!canvasHasCards(page.id)), { type: "separator" } as PopupMenuItem] : []),
     { type: "header", label: "This page" },
     { id: "summarize", label: "Summarize", icon: "align-left", disabled: !onPage, run: () => sendToAssistant("Summarize the open page in a few short bullet points.") },
     { id: "todos", label: "Pull out action items", icon: "list-todo", disabled: !onPage, run: () => sendToAssistant("List every action item in the open page as a checklist, with owners and dates when they're mentioned.") },

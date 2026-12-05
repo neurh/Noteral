@@ -2197,7 +2197,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     name: "canvas.read",
     summary: "Read a canvas: its cards and the lines between them.",
     details:
-      "Without pageId, reads the canvas used most recently (it must be open). With pageId, opens that canvas if needed. Includes unsaved edits. Positions and sizes are in canvas units; x/y is the card's top-left corner.",
+      "Without pageId, reads the canvas used most recently (it must be open). With pageId, opens that canvas if needed. Includes unsaved edits. Positions and sizes are in canvas units; x/y is the card's top-left corner. `selected` lists the ids of the cards the user has selected: when the user says \"these\" or \"the selection\", it means those.",
     permission: "pages.read",
     tier: "read",
     params: s.obj({ pageId: s.str("Canvas page id. Defaults to the canvas used most recently.") }),
@@ -2208,7 +2208,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     name: "canvas.addCards",
     summary: "Add cards to a canvas.",
     details:
-      "Each card is { type, … }: text, note and shape take text (Markdown); page takes pageId; link, embed and image take url; group takes label; custom takes cardType (from canvas.listCardTypes) and data (defaults to the type's defaultData). Omitted x/y = a free spot near the middle of the view; omitted size = the kind's default. Adding is one undo step. Returns the new card ids in order.",
+      "Each card is { type, … }: text, note and shape take text (Markdown); page takes pageId; link, embed and image take url; group takes label; icon takes icon (an emoji sticker or a Lucide icon, label = caption); custom takes cardType (from canvas.listCardTypes) and data (defaults to the type's defaultData). Omitted x/y = a free spot near the middle of the view; omitted size = the kind's default. Adding is one undo step. Returns the new card ids in order.",
     permission: "canvas",
     tier: "content",
     params: s.obj(
@@ -2218,12 +2218,13 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
           "Cards to add.",
           s.obj(
             {
-              type: s.str("Card kind.", { enum: ["text", "note", "shape", "page", "link", "embed", "image", "group", "custom"] }),
+              type: s.str("Card kind.", { enum: ["text", "note", "shape", "page", "link", "embed", "image", "group", "custom", "icon"] }),
               text: s.str("Markdown (text, note, shape).", { maxLength: 20_000 }),
               title: s.str("Title (link, embed, image).", { maxLength: 300 }),
               url: s.str("URL (link, embed, image).", { maxLength: 2000 }),
               pageId: s.str("Page shown (page cards)."),
-              label: s.str("Group label.", { maxLength: 200 }),
+              label: s.str("Group label, or an icon card's caption.", { maxLength: 200 }),
+              icon: s.str("Icon cards: \"emoji:🚀\" or \"lucide:rocket\" (optionally \":#rrggbb\").", { maxLength: 300 }),
               color: s.str("A tone (gray, brown, orange, yellow, green, blue, purple, pink, red) or #rrggbb.", { maxLength: 20 }),
               x: s.num("Left edge in canvas units."),
               y: s.num("Top edge in canvas units."),
@@ -2244,10 +2245,59 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     example: `const [a, b] = await app.canvas.addCards({\n  cards: [\n    { type: "note", text: "Idea", color: "yellow" },\n    { type: "custom", cardType: "acme.counter", data: { label: "Votes", value: 0 } },\n  ],\n});\nawait app.canvas.connect({ from: a, to: b, label: "counts" });`,
   },
   {
+    name: "canvas.build",
+    summary: "Build on a canvas in one step: new cards laid out as a mind map, flow, grid, columns or timeline, with lines, rewrites and frames.",
+    details:
+      "The best way to add more than one card. Describe structure, not positions: the canvas lays cards out tidily in free space and never on top of existing work. " +
+      "Each new card has your own `key`. `parent` (a new card's key, or an existing card's id from canvas.read) hangs a card off another with a line: children of an existing card are placed beside it. " +
+      "Layouts: mindmap (one root with parent links, branches split left and right), flow (steps linked with `links`, laid out by depth), grid, columns (cards with `group` = column label, each column framed), timeline (in order, linked automatically). " +
+      "Kinds: note (sticky, yellow unless colored), card (Markdown text card), shape, todo (each line becomes a checkbox task). " +
+      "`updates` rewrites existing text cards (locked cards are left alone). `groups` frames existing cards side by side under a label, moving them (organizing). " +
+      "`links` connect any mix of new keys and existing ids. All of it is one undo step; the new and changed cards are selected and shown. Returns each new key's card id.",
+    permission: "canvas",
+    tier: "content",
+    params: s.obj(
+      {
+        pageId: s.str("Canvas page id. Defaults to the canvas used most recently."),
+        layout: s.str("How new cards are arranged.", { enum: ["mindmap", "flow", "grid", "columns", "timeline"], default: "grid" }),
+        cards: s.arr(
+          "New cards.",
+          s.obj(
+            {
+              key: s.str("Your short name for this card (unique in the call).", { maxLength: 40 }),
+              kind: s.str("Card kind.", { enum: ["note", "card", "shape", "todo"], default: "note" }),
+              text: s.str("Markdown. Keep notes short (under ~25 words); a card can hold a heading and bullets.", { maxLength: 20_000 }),
+              color: s.str("A tone (gray, brown, orange, yellow, green, blue, purple, pink, red) or #rrggbb.", { maxLength: 20 }),
+              parent: s.str("Key of a new card, or id of an existing card, this one hangs off (drawn as a line).", { maxLength: 40 }),
+              group: s.str("Column label, for layout columns.", { maxLength: 80 }),
+            },
+            ["text"],
+          ),
+          80,
+        ),
+        links: s.arr(
+          "Extra lines between cards (new keys or existing ids).",
+          s.obj({ from: s.str("Key or id the line starts at.", { maxLength: 40 }), to: s.str("Key or id it points to.", { maxLength: 40 }), label: s.str("1–3 words on the line.", { maxLength: 60 }) }, ["from", "to"]),
+          200,
+        ),
+        updates: s.arr("New text for existing cards.", s.obj({ id: s.str("Existing card id.", { maxLength: 40 }), text: s.str("The card's new Markdown text.", { maxLength: 20_000 }) }, ["id", "text"]), 100),
+        groups: s.arr(
+          "Frames around existing cards, placed side by side.",
+          s.obj({ label: s.str("Frame label.", { maxLength: 80 }), cards: s.arr("Existing card ids.", s.str("Card id.", { maxLength: 40 }), 200), color: s.str("A tone.", { maxLength: 20 }) }, ["label", "cards"]),
+          20,
+        ),
+        select: s.bool("Select what changed and move the view to it.", { default: true }),
+      },
+      [],
+    ),
+    returns: "CanvasBuildResult",
+    example: `await app.canvas.build({\n  layout: "mindmap",\n  cards: [\n    { key: "root", kind: "card", text: "## Launch" },\n    { key: "a", text: "Beta list", parent: "root" },\n    { key: "b", text: "Press kit", parent: "root", color: "blue" },\n    { key: "c", kind: "todo", text: "Write post\\nRecord demo", parent: "b" },\n  ],\n});`,
+  },
+  {
     name: "canvas.updateCard",
     summary: "Change a card on a canvas: text, position, size, color, data or lock.",
     details:
-      "Only the given fields change. `data` replaces a custom card's data (a card view can do the same with noteral.setData). An empty string clears text, title, url, label or color. One undo step.",
+      "Only the given fields change. `data` replaces a custom card's data (a card view can do the same with noteral.setData). An empty string clears text, title, url, label or color. `icon` changes an icon card's icon. One undo step.",
     permission: "canvas",
     tier: "content",
     params: s.obj(
@@ -2259,7 +2309,8 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
             text: s.str("Markdown (text, note, shape).", { maxLength: 20_000 }),
             title: s.str("Title.", { maxLength: 300 }),
             url: s.str("URL.", { maxLength: 2000 }),
-            label: s.str("Group label.", { maxLength: 200 }),
+            label: s.str("Group label, or an icon card's caption.", { maxLength: 200 }),
+            icon: s.str("Icon cards: the new icon, \"emoji:🚀\" or \"lucide:rocket\".", { maxLength: 300 }),
             color: s.str("A tone or #rrggbb; \"\" for the default.", { maxLength: 20 }),
             x: s.num("Left edge."),
             y: s.num("Top edge."),

@@ -11,9 +11,9 @@ import "../../styles/collections.css";
 // how many there are. Each opens a tab that lists all of them.
 
 const SECTIONS: { title: string; items: Collection[] }[] = [
-  { title: "Pages", items: ["pages", "folders", "databases", "templates", "journal"] },
+  { title: "Pages", items: ["pages", "folders", "databases", "canvases", "templates", "journal"] },
   { title: "Work", items: ["tasks", "tags"] },
-  { title: "On your pages", items: ["images", "files", "links", "code", "math", "blocks"] },
+  { title: "On your pages", items: ["notes", "images", "files", "links", "code", "math", "blocks"] },
 ];
 
 export function CollectionsPanel() {

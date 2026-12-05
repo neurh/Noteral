@@ -252,11 +252,14 @@ export interface LibraryIndex {
 
 /**
  * LibraryItem is one thing written on a page that the Library collects:
- * an image, a file, a link, a code block, an equation or a plugin block.
+ * an image, a file, a link, a code block, an equation, a plugin block or a
+ * canvas note. On a canvas, BlockID is the card's id.
  */
 export interface LibraryItem {
     /**
-     * Kind is image, video, audio, file, pdf, link, bookmark, code, math or custom.
+     * Kind is image, video, audio, file, pdf, link, bookmark, code, math,
+     * custom, note (a canvas sticky note or text card) or canvas (one per
+     * canvas page, with its card count in Detail).
      */
     "kind": string;
     "pageId": string;
@@ -279,9 +282,16 @@ export interface LibraryItem {
     "text"?: string;
 
     /**
-     * Detail is the code language, the custom block kind or the file type.
+     * Detail is the code language, the custom block kind, the file type, an
+     * embed's service (YouTube…), a note's card type (note or text) or a
+     * canvas's card count.
      */
     "detail"?: string;
+
+    /**
+     * Color is a canvas note's color: a tone name or "#rrggbb".
+     */
+    "color"?: string;
 }
 
 export interface LinkEdge {

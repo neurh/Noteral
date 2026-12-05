@@ -1,12 +1,17 @@
-import type { CSSProperties, ReactNode } from "react";
-import { RotateCcw } from "lucide-react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { ImagePlus, Link2, RotateCcw, X } from "lucide-react";
+import { COVER_IMAGES } from "../../lib/covers";
 import { ToneSwatches } from "./CanvasChrome";
 import {
   CARD_STYLES,
   CORNERS,
+  DEFAULT_IMAGE_DIM,
   FONTS,
+  IMAGE_FITS,
   PATTERNS,
+  cleanImageSource,
   isHexColor,
+  type CanvasBackdrop,
   type CanvasStyle,
   type CardFont,
   type EdgePathKind,
@@ -83,14 +88,155 @@ function Segmented<T extends string | number>({
   );
 }
 
+/** Same look, whatever picture is behind it (presets keep the picture). */
 function sameStyle(a: CanvasStyle, b: CanvasStyle): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CanvasStyle>;
+  keys.delete("backdrop");
   for (const key of keys) if ((a[key] ?? undefined) !== (b[key] ?? undefined)) return false;
   return true;
 }
 
-/** The board's look: color, pattern, cards, corners, type and links. */
-export function CanvasStylePanel({ style, onChange, onReplace }: { style: CanvasStyle; onChange: (patch: Partial<CanvasStyle>) => void; onReplace: (style: CanvasStyle) => void }) {
+/** Built-in pictures offered first; the rest of the covers follow on "More". */
+const BACKDROP_COVERS = COVER_IMAGES.map((cover) => ({ id: cover.id, name: cover.name, url: `/covers/${cover.id.replace(/^image-/, "")}.webp` }));
+const FIT_NAMES: Record<(typeof IMAGE_FITS)[number], string> = { fill: "Fill", fit: "Fit", tile: "Tile" };
+
+/** The picture behind the board. Tiles move and scale with the board; fill and fit stay put. */
+export function BoardBackdrop({ backdrop, view }: { backdrop: CanvasBackdrop; view: { x: number; y: number; zoom: number } }) {
+  const fit = backdrop.fit ?? "fill";
+  const vars: Record<string, string | number> = {
+    backgroundImage: `url("${backdrop.url}")`,
+    "--backdrop-dim": (backdrop.dim ?? DEFAULT_IMAGE_DIM) / 100,
+  };
+  if (fit === "tile") {
+    vars.backgroundSize = `${Math.round(520 * view.zoom)}px auto`;
+    vars.backgroundPosition = `${Math.round(view.x)}px ${Math.round(view.y)}px`;
+  }
+  return <div className={`canvas-backdrop fit-${fit}`} style={vars as CSSProperties} aria-hidden="true" />;
+}
+
+function BackdropPicker({ backdrop, onChange, onUpload }: { backdrop: CanvasBackdrop | undefined; onChange: (backdrop: CanvasBackdrop | undefined) => void; onUpload: () => void }) {
+  const [more, setMore] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [link, setLink] = useState("");
+  const [error, setError] = useState("");
+  const covers = more ? BACKDROP_COVERS : BACKDROP_COVERS.slice(0, 10);
+  const pick = (url: string) => onChange({ ...(backdrop ?? {}), url });
+  const applyLink = () => {
+    const url = cleanImageSource(link);
+    if (!url || url.startsWith("/")) {
+      setError("Paste a web address that starts with https://");
+      return;
+    }
+    pick(url);
+    setLinking(false);
+    setLink("");
+    setError("");
+  };
+  return (
+    <>
+      <div className="db-menu-label db-menu-label-row">
+        <span>Picture</span>
+        {backdrop ? (
+          <button type="button" className="canvas-mini-link" onClick={() => onChange(undefined)}>
+            <X size={12} /> Remove
+          </button>
+        ) : null}
+      </div>
+      <div className="canvas-backdrop-grid" role="radiogroup" aria-label="Background picture">
+        <button type="button" className="canvas-backdrop-tile is-action" title="Upload a picture" aria-label="Upload a picture" onClick={onUpload}>
+          <ImagePlus size={15} />
+        </button>
+        <button
+          type="button"
+          className={`canvas-backdrop-tile is-action${linking ? " is-active" : ""}`}
+          title="Picture from a web address"
+          aria-label="Picture from a web address"
+          aria-expanded={linking}
+          onClick={() => (setLinking((v) => !v), setError(""))}
+        >
+          <Link2 size={15} />
+        </button>
+        {backdrop && !BACKDROP_COVERS.some((cover) => cover.url === backdrop.url) ? (
+          <button type="button" role="radio" aria-checked="true" className="canvas-backdrop-tile is-active" title="Your picture" aria-label="Your picture" style={{ backgroundImage: `url("${backdrop.url}")` }} />
+        ) : null}
+        {covers.map((cover) => (
+          <button
+            key={cover.id}
+            type="button"
+            role="radio"
+            aria-checked={backdrop?.url === cover.url}
+            className={`canvas-backdrop-tile${backdrop?.url === cover.url ? " is-active" : ""}`}
+            title={cover.name}
+            aria-label={cover.name}
+            style={{ backgroundImage: `url("${cover.url}")` }}
+            onClick={() => pick(cover.url)}
+          />
+        ))}
+      </div>
+      <button type="button" className="canvas-mini-link canvas-backdrop-more" onClick={() => setMore((v) => !v)}>
+        {more ? "Fewer pictures" : `All ${BACKDROP_COVERS.length} pictures`}
+      </button>
+      {linking ? (
+        <form
+          className="canvas-backdrop-link"
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyLink();
+          }}
+        >
+          <input
+            className="canvas-hex-input"
+            value={link}
+            autoFocus
+            placeholder="https://…/picture.jpg"
+            aria-label="Picture address"
+            aria-invalid={!!error}
+            onChange={(event) => (setLink(event.target.value), setError(""))}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setLinking(false);
+              }
+            }}
+          />
+          <button type="submit" className="canvas-text-button">Use</button>
+          {error ? <span className="canvas-backdrop-error" role="alert">{error}</span> : null}
+        </form>
+      ) : null}
+      {backdrop ? (
+        <>
+          <Segmented label="Picture fit" value={backdrop.fit ?? "fill"} options={IMAGE_FITS.map((value) => ({ value, label: FIT_NAMES[value], title: value === "tile" ? "Repeats and moves with the board" : value === "fit" ? "Shows the whole picture" : "Covers the window" }))} onPick={(fit) => onChange({ ...backdrop, fit })} />
+          <label className="canvas-range-row">
+            <span>Fade</span>
+            <input
+              type="range"
+              min={0}
+              max={90}
+              step={5}
+              value={backdrop.dim ?? DEFAULT_IMAGE_DIM}
+              aria-label="Fade the picture"
+              onChange={(event) => onChange({ ...backdrop, dim: Number(event.target.value) })}
+            />
+            <output>{backdrop.dim ?? DEFAULT_IMAGE_DIM}%</output>
+          </label>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** The board's look: color, picture, pattern, cards, corners, type and links. */
+export function CanvasStylePanel({
+  style,
+  onChange,
+  onReplace,
+  onUploadBackdrop,
+}: {
+  style: CanvasStyle;
+  onChange: (patch: Partial<CanvasStyle>) => void;
+  onReplace: (style: CanvasStyle) => void;
+  onUploadBackdrop: () => void;
+}) {
   return (
     <div className="db-menu canvas-style-panel">
       <div className="db-menu-label">Looks</div>
@@ -104,7 +250,7 @@ export function CanvasStylePanel({ style, onChange, onReplace }: { style: Canvas
               type="button"
               className={`canvas-style-preset${active ? " is-active" : ""}`}
               aria-pressed={active}
-              onClick={() => onReplace(preset.style)}
+              onClick={() => onReplace(style.backdrop ? { ...preset.style, backdrop: style.backdrop } : preset.style)}
             >
               <span className={`canvas-style-sample ${className}`} style={vars} aria-hidden="true">
                 <i />
@@ -118,6 +264,7 @@ export function CanvasStylePanel({ style, onChange, onReplace }: { style: Canvas
       <div className="db-menu-sep" />
       <div className="db-menu-label">Background</div>
       <ToneSwatches value={style.background ?? "default"} onPick={(background) => onChange({ background })} />
+      <BackdropPicker backdrop={style.backdrop} onChange={(backdrop) => onChange({ backdrop })} onUpload={onUploadBackdrop} />
       <Segmented
         label="Pattern"
         value={style.pattern ?? "dots"}

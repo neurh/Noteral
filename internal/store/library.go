@@ -10,9 +10,12 @@ import (
 )
 
 // LibraryItem is one thing written on a page that the Library collects:
-// an image, a file, a link, a code block, an equation or a plugin block.
+// an image, a file, a link, a code block, an equation, a plugin block or a
+// canvas note. On a canvas, BlockID is the card's id.
 type LibraryItem struct {
-	// Kind is image, video, audio, file, pdf, link, bookmark, code, math or custom.
+	// Kind is image, video, audio, file, pdf, link, bookmark, code, math,
+	// custom, note (a canvas sticky note or text card) or canvas (one per
+	// canvas page, with its card count in Detail).
 	Kind    string `json:"kind"`
 	PageID  string `json:"pageId"`
 	BlockID string `json:"blockId"`
@@ -23,8 +26,12 @@ type LibraryItem struct {
 	// Text is the code, the equation's TeX, the bookmark description or a
 	// plugin block's data, cut to a preview.
 	Text string `json:"text,omitempty"`
-	// Detail is the code language, the custom block kind or the file type.
+	// Detail is the code language, the custom block kind, the file type, an
+	// embed's service (YouTube…), a note's card type (note or text) or a
+	// canvas's card count.
 	Detail string `json:"detail,omitempty"`
+	// Color is a canvas note's color: a tone name or "#rrggbb".
+	Color string `json:"color,omitempty"`
 }
 
 // LibraryIndex is everything the Library collects from the pages' text.
@@ -40,7 +47,7 @@ const (
 )
 
 // ListLibrary walks every live page and collects its images, files, links,
-// code blocks, equations and plugin blocks, in page order.
+// code blocks, equations and plugin blocks (and a canvas's cards), in page order.
 func (s *Store) ListLibrary(workspaceID string) (LibraryIndex, error) {
 	out := LibraryIndex{Items: []LibraryItem{}}
 	ws, err := s.workspace(workspaceID)
@@ -79,10 +86,6 @@ var libraryFileKinds = map[string]string{"image": "image", "video": "video", "au
 // collectLibrary calls add for each collected item of one document; add
 // returns false to stop.
 func collectLibrary(docJSON, pageID, assetPrefix string, add func(LibraryItem) bool) {
-	blocks, err := blocknote.Parse(docJSON)
-	if err != nil {
-		return
-	}
 	stopped := false
 	emit := func(item LibraryItem) {
 		if stopped {
@@ -94,6 +97,14 @@ func collectLibrary(docJSON, pageID, assetPrefix string, add func(LibraryItem) b
 		if !add(item) {
 			stopped = true
 		}
+	}
+	// A canvas body is an object; a page body is a block array.
+	if strings.HasPrefix(strings.TrimSpace(docJSON), "{") && collectCanvasLibrary(docJSON, assetPrefix, emit) {
+		return
+	}
+	blocks, err := blocknote.Parse(docJSON)
+	if err != nil {
+		return
 	}
 
 	// Links in a block's text: one item per address and block.

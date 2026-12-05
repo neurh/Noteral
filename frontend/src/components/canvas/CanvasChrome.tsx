@@ -41,6 +41,7 @@ import {
   Replace,
   SendToBack,
   Paintbrush,
+  Sparkles,
   Spline,
   Square,
   StickyNote,
@@ -48,6 +49,8 @@ import {
   Type,
   Undo2,
   X,
+  ListTodo,
+  Smile,
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Popover } from "../database/Popover";
@@ -106,10 +109,13 @@ interface ToolBarProps {
   onAddPage: () => void;
   onAddImage: () => void;
   onAddLink: (anchor: HTMLElement) => void;
+  onAddTodo?: () => void;
+  onAddIcon?: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
+  onAi?: (anchor: HTMLElement) => void;
 }
 
 const SHAPE_ICONS: Record<ShapeKind, typeof Square> = { rect: Square, rounded: RectangleHorizontal, ellipse: Circle, diamond: Diamond };
@@ -157,6 +163,16 @@ export function ToolBar(props: ToolBarProps) {
       </div>
       {tool === "draw" || tool === "eraser" ? button("eraser", "Eraser", "E", <Eraser size={17} />) : null}
       <span className="canvas-toolbar-sep" />
+      {props.onAddTodo ? (
+        <button type="button" className="canvas-tool" title="Add a to-do list" aria-label="Add a to-do list" onClick={props.onAddTodo}>
+          <ListTodo size={17} />
+        </button>
+      ) : null}
+      {props.onAddIcon ? (
+        <button type="button" className="canvas-tool canvas-hide-compact" title="Add an icon or emoji" aria-label="Add an icon or emoji" onClick={props.onAddIcon}>
+          <Smile size={17} />
+        </button>
+      ) : null}
       <button type="button" className="canvas-tool" title="Add a page" aria-label="Add a page" onClick={props.onAddPage}>
         <FileText size={17} />
       </button>
@@ -166,6 +182,14 @@ export function ToolBar(props: ToolBarProps) {
       <button type="button" className="canvas-tool" title="Add a link" aria-label="Add a link" onClick={(event) => props.onAddLink(event.currentTarget)}>
         <Link2 size={17} />
       </button>
+      {props.onAi ? (
+        <>
+          <span className="canvas-toolbar-sep" />
+          <button type="button" className="canvas-tool canvas-tool-ai" title="AI (I)" aria-label="AI" onClick={(event) => props.onAi!(event.currentTarget)}>
+            <Sparkles size={17} />
+          </button>
+        </>
+      ) : null}
       <span className="canvas-toolbar-sep canvas-hide-compact" />
       <button type="button" className="canvas-tool canvas-hide-compact" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!props.canUndo} onClick={props.onUndo}>
         <Undo2 size={17} />
@@ -550,6 +574,7 @@ export interface SelectionActions {
   edgeLabel: () => void;
   edgeReverse: () => void;
   cardStyle: (patch: { font?: CardFont | null; border?: CardBorder | null; fill?: CardFill | null }) => void;
+  ai?: (anchor: HTMLElement) => void;
 }
 
 interface SelectionBarProps {
@@ -664,6 +689,11 @@ export function SelectionBar({ doc, nodes, edge, view, screen, actions }: Select
           onClick={() => actions.lock(!locked)}
         >
           {locked ? <Lock size={15} /> : <LockOpen size={15} />}
+        </button>
+      ) : null}
+      {nodes.length && actions.ai ? (
+        <button type="button" className="canvas-icon-button canvas-tool-ai" title="Ask AI about the selection (I)" aria-label="Ask AI" onClick={(event) => actions.ai!(event.currentTarget)}>
+          <Sparkles size={15} />
         </button>
       ) : null}
       <span className="canvas-toolbar-sep" />

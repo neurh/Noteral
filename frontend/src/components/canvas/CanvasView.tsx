@@ -17,6 +17,9 @@ import {
   Ellipsis,
   Scissors,
   Shapes,
+  PanelTopClose,
+  PanelTopOpen,
+  Sparkles,
   SquareDashedMousePointer,
   StickyNote,
   Trash2,
@@ -48,10 +51,14 @@ import { KindIcon } from "../KindIcon";
 import { PageIcon } from "../PageIcon";
 import { PagePickerDialog } from "../PagePickerDialog";
 import { FindBar, MenuItem, Minimap, SelectionBar, ToneSwatches, ToolBar, ZoomBar, type SelectionActions, type Tool } from "./CanvasChrome";
-import { registerCanvasHost, touchCanvasHost } from "./canvasBridge";
-import { NodeView } from "./CanvasNodes";
+import { registerCanvasHost, touchCanvasHost, type CanvasCommand } from "./canvasBridge";
+import { CANVAS_AI_ACTIONS, type CanvasAiAction } from "./canvasAi";
+import { AlignLeft, ChartGantt, CircleHelp, Grid2x2, Lightbulb, ListTodo, MessageSquare, Network, PenLine, Columns3, Smile, Waypoints, Workflow } from "lucide-react";
+import { draftInAssistant, sendToAssistant } from "../../assistant/quickActions";
+import { toggleAssistant } from "../../assistant/open";
+import { NodeView, PROVIDER_NAMES } from "./CanvasNodes";
 import { TEMPLATES, placeTemplate, templateSize, type CanvasTemplate } from "./canvasTemplates";
-import { CanvasStylePanel, canvasStyleProps } from "./CanvasStylePanel";
+import { BoardBackdrop, CanvasStylePanel, canvasStyleProps } from "./CanvasStylePanel";
 import {
   CANVAS_MIME,
   DEFAULT_SIZE,
@@ -123,6 +130,7 @@ import {
   type Side,
   type CardColor,
   type Viewport,
+  toggleTask,
 } from "./canvasModel";
 
 // ---------------------------------------------------------------------------
@@ -132,6 +140,8 @@ interface Prefs {
   grid: boolean;
   snap: boolean;
   minimap: boolean;
+  /** Toolbars, zoom and header hidden: just the board. Ctrl+. toggles. */
+  hideUi: boolean;
 }
 
 const PREFS_KEY = "noteral:canvas-prefs";
@@ -140,9 +150,9 @@ const VIEW_KEY = (pageId: string) => `noteral:canvas-view:${pageId}`;
 function readPrefs(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
-    return { grid: raw.grid !== false, snap: raw.snap === true, minimap: raw.minimap === true };
+    return { grid: raw.grid !== false, snap: raw.snap === true, minimap: raw.minimap === true, hideUi: raw.hideUi === true };
   } catch {
-    return { grid: true, snap: false, minimap: false };
+    return { grid: true, snap: false, minimap: false, hideUi: false };
   }
 }
 
@@ -225,6 +235,34 @@ interface FindState {
 
 const TEXT_TYPES = new Set<NodeType>(["text", "note", "shape"]);
 const CREATE_TOOLS: Partial<Record<Tool, NodeType>> = { text: "text", note: "note", shape: "shape", group: "group" };
+const AI_ICONS: Record<string, typeof Sparkles> = {
+  brainstorm: Lightbulb,
+  mindmap: Network,
+  flow: Workflow,
+  kanban: Columns3,
+  timeline: ChartGantt,
+  swot: Grid2x2,
+  "summarize-all": AlignLeft,
+  "organize-all": Frame,
+  "connect-all": Waypoints,
+  "next-all": ListTodo,
+  expand: Network,
+  summarize: AlignLeft,
+  organize: Frame,
+  todo: ListTodo,
+  rewrite: PenLine,
+  connect: Waypoints,
+  questions: CircleHelp,
+};
+
+function AiIcon({ id }: { id: string }) {
+  const Icon = AI_ICONS[id] ?? Sparkles;
+  return <Icon size={15} />;
+}
+
+/** A new to-do card's text: the caret lands after the first box. */
+const TODO_STARTER = "**To do**\n- [ ] ";
+
 const TOOL_KEYS: Record<string, Tool> = { v: "select", h: "hand", t: "text", n: "note", r: "shape", p: "draw", e: "eraser", f: "group", c: "connect" };
 
 function isTyping(target: EventTarget | null): boolean {
@@ -344,6 +382,8 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   const viewRef = useRef(view);
   const placedView = useRef(readView(page.id) !== null);
   const [prefs, setPrefs] = useState(readPrefs);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
 
   // Interaction
   const [tool, setTool] = useState<Tool>("select");
@@ -367,9 +407,14 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   const pointerWorld = useRef<Point | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [headerMenu, setHeaderMenu] = useState<HTMLElement | null>(null);
-  const [stylePanel, setStylePanel] = useState<HTMLElement | null>(null);
-  const [iconPicker, setIconPicker] = useState(false);
+  const [stylePanel, setStylePanel] = useState<HTMLElement | Point | null>(null);
+  /** The icon picker: for the canvas page itself, a new icon sticker, or a sticker's icon. */
+  /** Editing an icon sticker's caption. */
+  const [caption, setCaption] = useState<{ id: string; anchor: Point; draft: string } | null>(null);
+  const [iconPicker, setIconPicker] = useState<null | { for: "page" } | { for: "add"; at: Point | null } | { for: "node"; id: string }>(null);
   const [templateMenu, setTemplateMenu] = useState<{ anchor: HTMLElement | Point; at: Point | null } | null>(null);
+  /** The AI menu (toolbar, selection bar, card menu or I): requests for the sidebar assistant. */
+  const [aiMenu, setAiMenu] = useState<{ anchor: HTMLElement | DOMRect | Point; above?: boolean } | null>(null);
   /** Presenting: the slide on screen. Slides are the canvas's groups in reading order. */
   const [present, setPresent] = useState<number | null>(null);
   const presentRef = useRef<number | null>(null);
@@ -380,6 +425,8 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   const [find, setFind] = useState<FindState>({ open: false, query: "", replace: null, index: 0, focusKey: 0 });
   const fileInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
+  const backdropInput = useRef<HTMLInputElement>(null);
+  const setCanvasStyleRef = useRef<(style: CanvasStyle) => void>(() => {});
   const pendingImageAt = useRef<Point | null>(null);
   const [title, setTitle] = useState(page.title);
 
@@ -749,6 +796,21 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     [addNodes, makeNode, notify, page.id, workspaceId],
   );
 
+  const uploadBackdrop = useCallback(
+    async (file: File) => {
+      if (!workspaceId || !file.type.startsWith("image/")) return;
+      try {
+        const asset = await api.saveAsset(workspaceId, page.id, file.name || "background.png", await fileToBase64(file));
+        if (!asset?.url) return;
+        const style = docRef.current.style ?? {};
+        setCanvasStyleRef.current({ ...style, backdrop: { ...(style.backdrop ?? {}), url: asset.url } });
+      } catch (error) {
+        notify(`Couldn't use ${file.name || "the picture"}: ${error instanceof Error ? error.message : String(error)}`, "error");
+      }
+    },
+    [notify, page.id, workspaceId],
+  );
+
   const placeClipAt = useCallback(
     (clip: Clip, at: Point | null) => {
       const box = unionRect(clip.nodes.map(rectOf));
@@ -970,6 +1032,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     },
     [commit],
   );
+  setCanvasStyleRef.current = setCanvasStyle;
 
   /** Switches a web address between a link card and an inline player. */
   const convertLink = useCallback(
@@ -1061,6 +1124,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
           if ("fill" in patch) next.fill = patch.fill ?? undefined;
           return next;
         }),
+      ai: (anchor) => setAiMenu({ anchor }),
       edgeReverse: () => {
         const id = selectedEdgeRef.current;
         const current = docRef.current.edges.find((e) => e.id === id);
@@ -1141,6 +1205,8 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   // ---------------------------------------------------------------------------
   // Outside access (plugins, the assistant): the same history as the user's edits
 
+  /** The page actions menu's canvas commands; set after they are defined, below. */
+  const commandsRef = useRef<(name: CanvasCommand, anchor?: Point) => void>(() => undefined);
   const hostFns = useRef({ commit, makeNode, freeSpot, reveal, setSelection, viewCenter });
   hostFns.current = { commit, makeNode, freeSpot, reveal, setSelection, viewCenter };
   useEffect(
@@ -1148,6 +1214,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
       registerCanvasHost({
         pageId: page.id,
         read: () => docRef.current,
+        selection: () => [...selectionRef.current],
         apply: (change) => {
           const before = docRef.current;
           const next = change(before);
@@ -1162,6 +1229,8 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         },
         freeSpot: (width, height) => hostFns.current.freeSpot(hostFns.current.viewCenter(), { width, height }),
         makeNode: (type, at, extra) => hostFns.current.makeNode(type, at, extra),
+        command: (name, anchor) => commandsRef.current(name, anchor),
+        uiHidden: () => prefsRef.current.hideUi,
       }),
     [page.id],
   );
@@ -1309,6 +1378,20 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     if (event.button !== 0) return;
     // Links in Markdown open; they do not start a drag.
     if (target.closest("a[href]") && !event.shiftKey) return;
+    // A task's checkbox ticks it, without selecting or dragging the card.
+    const check = target.closest<HTMLElement>(".md-check");
+    const checkNode = check?.closest<HTMLElement>("[data-node-id]");
+    if (check && checkNode && tool === "select" && !event.shiftKey) {
+      const node = nodeById(docRef.current, checkNode.dataset.nodeId!);
+      const index = [...checkNode.querySelectorAll(".md-check")].indexOf(check);
+      const text = node && TEXT_TYPES.has(node.type) && !node.locked ? toggleTask(node.text ?? "", index) : null;
+      if (node && text !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        commit({ ...docRef.current, nodes: docRef.current.nodes.map((n) => (n.id === node.id ? { ...n, text } : n)) });
+        return;
+      }
+    }
 
     if (tool === "draw") {
       gesture.current = { kind: "draw", points: [[world.x, world.y]] };
@@ -1701,7 +1784,9 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         }
       } else {
         if (TEXT_TYPES.has(node.type)) startEdit(node.id);
-        else openNode(node);
+        else if (node.type === "icon") {
+          if (!node.locked) setIconPicker({ for: "node", id: node.id });
+        } else openNode(node);
         return;
       }
     }
@@ -1779,6 +1864,22 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   // ---------------------------------------------------------------------------
   // Keyboard
 
+  /** Opens the AI menu from the keyboard or a card menu, above the toolbar's AI button. */
+  const openAi = (at?: Point) => {
+    if (at) return setAiMenu({ anchor: at });
+    const button = surfaceRef.current?.closest(".canvas-pane")?.querySelector<HTMLElement>(".canvas-toolbar .canvas-tool-ai");
+    if (button) setAiMenu({ anchor: button, above: true });
+    else toggleAssistant(true);
+  };
+
+  /** Sends a canvas request to the sidebar assistant (or prefills it when it needs a topic). */
+  const runAiAction = (action: CanvasAiAction) => {
+    setAiMenu(null);
+    touchCanvasHost(page.id);
+    if (action.draft) draftInAssistant(action.prompt, "edit");
+    else sendToAssistant(action.prompt, "edit");
+  };
+
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (isTyping(event.target)) return;
     const key = event.key;
@@ -1827,6 +1928,9 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         handled();
         const locked = ids.every((id) => nodeById(docRef.current, id)?.locked);
         patchSelection({ locked: locked ? undefined : true });
+      } else if (key === "." || event.code === "Period" || key === "\\") {
+        handled();
+        updatePrefs({ hideUi: !prefs.hideUi });
       } else if (key === "0") {
         handled();
         zoomBy(1 / viewRef.current.zoom);
@@ -1917,6 +2021,11 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     if (key === "-") {
       handled();
       zoomBy(1 / 1.2);
+      return;
+    }
+    if (!event.shiftKey && lower === "i") {
+      handled();
+      openAi();
       return;
     }
     if (!event.shiftKey && TOOL_KEYS[lower]) {
@@ -2068,6 +2177,18 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     }
   }, [notify]);
 
+  commandsRef.current = (name, anchor) => {
+    const at = anchor ?? { x: screenRef.current.width / 2, y: 80 };
+    if (name === "style") setStylePanel(at);
+    else if (name === "present") startPresenting();
+    else if (name === "toggle-ui") updatePrefs({ hideUi: !prefsRef.current.hideUi });
+    else if (name === "template") setTemplateMenu({ anchor: at, at: null });
+    else if (name === "copy-markdown") void copyMarkdown();
+    else if (name === "export") void exportCanvas();
+    else if (name === "import") importInput.current?.click();
+    else if (name === "fit") fitAll();
+  };
+
   const commitTitle = useCallback(async () => {
     const next = title.trim();
     if (next === (meta?.title ?? page.title)) return;
@@ -2120,12 +2241,13 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   return (
     <div
       ref={rootRef}
-      className={`page-pane canvas-pane${active ? " active" : ""}${present !== null ? " is-presenting" : ""} ${boardStyle.className}`}
+      className={`page-pane canvas-pane${active ? " active" : ""}${present !== null ? " is-presenting" : ""}${prefs.hideUi && present === null ? " is-ui-hidden" : ""} ${boardStyle.className}`}
       style={boardStyle.vars}
       aria-hidden={!active}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
     >
+      {doc.style?.backdrop ? <BoardBackdrop backdrop={doc.style.backdrop} view={view} /> : null}
       <div
         ref={surfaceRef}
         className={`canvas-surface${dropping ? " is-dropping" : ""}${prefs.grid ? " has-grid" : ""} tool-${tool}`}
@@ -2243,7 +2365,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
       </div>
 
       <div className="canvas-ui canvas-header">
-        <button type="button" className="canvas-header-icon" title="Change icon" aria-label="Change canvas icon" onClick={() => setIconPicker(true)} disabled={!meta}>
+        <button type="button" className="canvas-header-icon" title="Change icon" aria-label="Change canvas icon" onClick={() => setIconPicker({ for: "page" })} disabled={!meta}>
           {meta ? <PageIcon value={meta.icon} size={16} fallback={<KindIcon page={meta} size={16} />} /> : null}
         </button>
         <input
@@ -2304,8 +2426,17 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         canRedo={historyRef.current.canRedo}
         onUndo={undo}
         onRedo={redo}
+        onAddTodo={() => addNodes([makeNode("text", null, { text: TODO_STARTER }, { width: 260, height: 150 })], { edit: true })}
+        onAddIcon={() => setIconPicker({ for: "add", at: null })}
+        onAi={(anchorEl) => setAiMenu({ anchor: anchorEl, above: true })}
       />
 
+      {prefs.hideUi && present === null ? (
+        <button type="button" className="canvas-show-ui" title="Show toolbars (Ctrl+.)" onClick={() => updatePrefs({ hideUi: false })}>
+          <PanelTopOpen size={14} aria-hidden />
+          <span>Show toolbars</span>
+        </button>
+      ) : null}
       <ZoomBar zoom={view.zoom} minimap={prefs.minimap} onMinimap={() => updatePrefs({ minimap: !prefs.minimap })} onZoom={(factor) => zoomBy(factor)} onReset={() => zoomBy(1 / viewRef.current.zoom)} onFit={fitAll} />
       {prefs.minimap && screen.width > 560 ? (
         <Minimap doc={doc} view={view} screen={screen} onCenter={(world) => setView((v) => ({ ...v, x: screen.width / 2 - world.x * v.zoom, y: screen.height / 2 - world.y * v.zoom }))} />
@@ -2344,6 +2475,17 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         }}
       />
       <input
+        ref={backdropInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void uploadBackdrop(file);
+        }}
+      />
+      <input
         ref={importInput}
         type="file"
         accept=".canvas,.json,application/json"
@@ -2360,6 +2502,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
           <div className="db-menu" role="menu">
             <MenuItem icon={<Grid3x3 size={15} />} label={prefs.grid ? "Hide dot grid" : "Show dot grid"} onClick={() => updatePrefs({ grid: !prefs.grid })} />
             <MenuItem icon={<Magnet size={15} />} label={prefs.snap ? "Stop snapping to grid" : "Snap to grid"} onClick={() => updatePrefs({ snap: !prefs.snap })} />
+            <MenuItem icon={<PanelTopClose size={15} />} label="Hide toolbars" keys="Ctrl+." onClick={() => (setHeaderMenu(null), updatePrefs({ hideUi: true }))} />
             <MenuItem icon={<Maximize size={15} />} label="Zoom to fit" keys="Shift+1" onClick={() => (fitAll(), setHeaderMenu(null))} />
             <MenuItem icon={<Presentation size={15} />} label="Present" disabled={!doc.nodes.length} onClick={() => (setHeaderMenu(null), startPresenting())} />
             {cardTypes.length ? <div className="db-menu-sep" /> : null}
@@ -2392,6 +2535,59 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         </Popover>
       ) : null}
 
+      {aiMenu ? (
+        <Popover anchor={aiMenu.anchor} onClose={() => setAiMenu(null)} width={248} label="AI" placement={aiMenu.above ? "top-start" : "bottom-start"}>
+          <div className="db-menu" role="menu">
+            <MenuItem
+              icon={<MessageSquare size={15} />}
+              label={selection.size ? "Ask about the selection…" : "Ask about this canvas…"}
+              onClick={() => {
+                setAiMenu(null);
+                touchCanvasHost(page.id);
+                draftInAssistant(selection.size ? "About the selected cards on the canvas: " : "About the open canvas: ", "edit");
+              }}
+            />
+            <div className="db-menu-sep" />
+            <div className="db-menu-label">{selection.size ? `${selection.size} selected ${selection.size === 1 ? "card" : "cards"}` : "Create"}</div>
+            {CANVAS_AI_ACTIONS.filter((action) => action.selection === selection.size > 0 && (selection.size > 0 || action.draft)).map((action) => (
+              <MenuItem key={action.id} icon={<AiIcon id={action.id} />} label={action.label} onClick={() => runAiAction(action)} />
+            ))}
+            {!selection.size ? (
+              <>
+                <div className="db-menu-label">This canvas</div>
+                {CANVAS_AI_ACTIONS.filter((action) => !action.selection && !action.draft).map((action) => (
+                  <MenuItem key={action.id} icon={<AiIcon id={action.id} />} label={action.label} disabled={!doc.nodes.length} onClick={() => runAiAction(action)} />
+                ))}
+              </>
+            ) : null}
+          </div>
+        </Popover>
+      ) : null}
+      {caption ? (
+        <Popover anchor={caption.anchor} onClose={() => setCaption(null)} width={240} label="Caption" placement="bottom-start">
+          <form
+            className="db-menu canvas-caption-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const label = caption.draft.trim();
+              setCaption(null);
+              commit({ ...docRef.current, nodes: docRef.current.nodes.map((n) => (n.id === caption.id ? { ...n, label: label || undefined } : n)) });
+              surfaceRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            <input
+              className="db-input"
+              autoFocus
+              value={caption.draft}
+              maxLength={200}
+              placeholder="Caption under the icon"
+              aria-label="Caption"
+              onChange={(event) => setCaption({ ...caption, draft: event.target.value })}
+              onKeyDown={(event) => event.stopPropagation()}
+            />
+          </form>
+        </Popover>
+      ) : null}
       {templateMenu ? (
         <Popover anchor={templateMenu.anchor} onClose={() => setTemplateMenu(null)} width={300} label="Templates" placement="bottom-start">
           <div className="db-menu" role="menu">
@@ -2441,8 +2637,13 @@ export function CanvasView({ page, active }: CanvasViewProps) {
       ) : null}
 
       {stylePanel ? (
-        <Popover anchor={stylePanel} onClose={() => setStylePanel(null)} width={268} label="Canvas style" placement="bottom-start">
-          <CanvasStylePanel style={doc.style ?? {}} onChange={(patch) => setCanvasStyle({ ...(docRef.current.style ?? {}), ...patch })} onReplace={setCanvasStyle} />
+        <Popover anchor={stylePanel} onClose={() => setStylePanel(null)} width={268} label="Canvas style" placement="bottom-start" className="canvas-style-popover">
+          <CanvasStylePanel
+            style={doc.style ?? {}}
+            onChange={(patch) => setCanvasStyle({ ...(docRef.current.style ?? {}), ...patch })}
+            onReplace={setCanvasStyle}
+            onUploadBackdrop={() => backdropInput.current?.click()}
+          />
         </Popover>
       ) : null}
 
@@ -2452,12 +2653,19 @@ export function CanvasView({ page, active }: CanvasViewProps) {
             open
             workspaceId={workspaceId}
             pageId={meta.id}
-            current={meta.icon}
-            subtitle="Shown in the sidebar, tabs and links to this canvas."
-            onClose={() => setIconPicker(false)}
+            current={iconPicker.for === "page" ? meta.icon : iconPicker.for === "node" ? (nodeById(doc, iconPicker.id)?.icon ?? "") : ""}
+            subtitle={iconPicker.for === "page" ? "Shown in the sidebar, tabs and links to this canvas." : "A sticker on the canvas. Resize it like any card."}
+            onClose={() => setIconPicker(null)}
             onPick={(value) => {
-              setIconPicker(false);
-              void setPageAppearance(meta.id, value, meta.cover);
+              const pick = iconPicker;
+              setIconPicker(null);
+              if (pick.for === "page") void setPageAppearance(meta.id, value, meta.cover);
+              else if (!value) return;
+              else if (pick.for === "add") addNodes([makeNode("icon", pick.at, { icon: value })], { select: true });
+              else {
+                const current = nodeById(docRef.current, pick.id);
+                if (current) commit({ ...docRef.current, nodes: docRef.current.nodes.map((n) => (n.id === pick.id ? { ...n, icon: value } : n)) });
+              }
             }}
           />
         </Suspense>
@@ -2480,11 +2688,53 @@ export function CanvasView({ page, active }: CanvasViewProps) {
                 {TEXT_TYPES.has(menuNode.type) && !menuNode.locked ? <MenuItem icon={<PencilLine size={15} />} label="Edit" keys="Enter" onClick={runCommand(() => startEdit(menuNode.id))} /> : null}
                 {menuNode.type === "group" && !menuNode.locked ? <MenuItem icon={<PencilLine size={15} />} label="Rename group" keys="Enter" onClick={runCommand(() => startEdit(menuNode.id))} /> : null}
                 {menuNode.type === "page" ? <MenuItem icon={<ExternalLink size={15} />} label="Open page" keys="Enter" onClick={runCommand(() => openNode(menuNode))} /> : null}
-                {menuNode.type === "link" || menuNode.type === "embed" ? <MenuItem icon={<ExternalLink size={15} />} label="Open link" keys="Enter" onClick={runCommand(() => openNode(menuNode))} /> : null}
+                {menuNode.type === "link" || menuNode.type === "embed" ? (
+                  <>
+                    <MenuItem
+                      icon={<ExternalLink size={15} />}
+                      label={menuNode.type === "embed" && embedOf(menuNode.url)?.provider ? `Open in ${PROVIDER_NAMES[embedOf(menuNode.url)!.provider]}` : "Open link"}
+                      keys="Enter"
+                      onClick={runCommand(() => openNode(menuNode))}
+                    />
+                    <MenuItem
+                      icon={<ClipboardCopy size={15} />}
+                      label="Copy link"
+                      onClick={runCommand(() => {
+                        void navigator.clipboard
+                          ?.writeText(menuNode.url ?? "")
+                          .then(() => notify("Link copied.", "success"))
+                          .catch(() => notify("Couldn't copy the link.", "error"));
+                      })}
+                    />
+                  </>
+                ) : null}
                 {menuNode.type === "link" && embedOf(menuNode.url) ? (
                   <MenuItem icon={<PlaySquare size={15} />} label="Show as player" onClick={runCommand(() => convertLink(menuNode.id, "embed"))} />
                 ) : null}
                 {menuNode.type === "embed" ? <MenuItem icon={<Link2 size={15} />} label="Show as link card" onClick={runCommand(() => convertLink(menuNode.id, "link"))} /> : null}
+                <MenuItem
+                  icon={<Sparkles size={15} />}
+                  label="AI…"
+                  keys="I"
+                  onClick={() => {
+                    closeMenu();
+                    openAi({ x: menu.x, y: menu.y });
+                  }}
+                />
+                {menuNode.type === "icon" && !menuNode.locked ? (
+                  <>
+                    <MenuItem icon={<Smile size={15} />} label="Change icon…" onClick={runCommand(() => setIconPicker({ for: "node", id: menuNode.id }))} />
+                    <MenuItem
+                      icon={<Type size={15} />}
+                      label={menuNode.label ? "Edit caption…" : "Add caption…"}
+                      onClick={() => {
+                        const at = { x: menu.x, y: menu.y };
+                        closeMenu();
+                        setCaption({ id: menuNode.id, anchor: at, draft: menuNode.label ?? "" });
+                      }}
+                    />
+                  </>
+                ) : null}
                 {selection.size === 1 && menuNode.type !== "draw" ? <MenuItem icon={<Type size={15} />} label="Add connected card" keys="Tab" onClick={runCommand(() => addConnectedCard(menuNode.id))} /> : null}
                 <div className="db-menu-sep" />
                 <MenuItem icon={<Scissors size={15} />} label="Cut" keys="Ctrl+X" onClick={clipboardCommand("cut")} />
@@ -2510,8 +2760,19 @@ export function CanvasView({ page, active }: CanvasViewProps) {
               <>
                 <MenuItem icon={<Type size={15} />} label="Add card" keys="T" onClick={runCommand(() => addNodes([makeNode("text", menu.world)], { edit: true }))} />
                 <MenuItem icon={<StickyNote size={15} />} label="Add sticky note" keys="N" onClick={runCommand(() => addNodes([makeNode("note", menu.world)], { edit: true }))} />
+                <MenuItem icon={<ListTodo size={15} />} label="Add to-do list" onClick={runCommand(() => addNodes([makeNode("text", menu.world, { text: TODO_STARTER }, { width: 260, height: 150 })], { edit: true }))} />
+                <MenuItem icon={<Smile size={15} />} label="Add icon or emoji…" onClick={runCommand(() => setIconPicker({ for: "add", at: menu.world }))} />
                 <MenuItem icon={<Shapes size={15} />} label="Add shape" keys="R" onClick={runCommand(() => addNodes([makeNode("shape", menu.world)], { edit: true }))} />
                 <MenuItem icon={<Frame size={15} />} label="Add group" keys="F" onClick={runCommand(() => addNodes([makeNode("group", menu.world)], { edit: true }))} />
+                <MenuItem
+                  icon={<Sparkles size={15} />}
+                  label="AI…"
+                  keys="I"
+                  onClick={() => {
+                    closeMenu();
+                    openAi({ x: menu.x, y: menu.y });
+                  }}
+                />
                 <div className="db-menu-sep" />
                 <MenuItem icon={<FileText size={15} />} label="Add page…" onClick={runCommand(() => setPicker({ at: menu.world }))} />
                 <MenuItem
@@ -2559,6 +2820,12 @@ export function CanvasView({ page, active }: CanvasViewProps) {
                 <MenuItem icon={<SquareDashedMousePointer size={15} />} label="Select all" keys="Ctrl+A" disabled={!doc.nodes.length} onClick={runCommand(() => setSelection(doc.nodes.map((n) => n.id)))} />
                 <MenuItem icon={<Maximize size={15} />} label="Zoom to fit" keys="Shift+1" onClick={runCommand(fitAll)} />
                 <MenuItem icon={<Grid3x3 size={15} />} label={prefs.grid ? "Hide dot grid" : "Show dot grid"} onClick={runCommand(() => updatePrefs({ grid: !prefs.grid }))} />
+                <MenuItem
+                  icon={prefs.hideUi ? <PanelTopOpen size={15} /> : <PanelTopClose size={15} />}
+                  label={prefs.hideUi ? "Show toolbars" : "Hide toolbars"}
+                  keys="Ctrl+."
+                  onClick={runCommand(() => updatePrefs({ hideUi: !prefs.hideUi }))}
+                />
               </>
             )}
           </div>

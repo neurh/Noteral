@@ -8,7 +8,7 @@
  * backlinks and export.
  */
 
-export type NodeType = "text" | "note" | "shape" | "page" | "image" | "link" | "embed" | "group" | "draw" | "custom";
+export type NodeType = "text" | "note" | "shape" | "page" | "image" | "link" | "embed" | "group" | "draw" | "custom" | "icon";
 export type ShapeKind = "rect" | "rounded" | "ellipse" | "diamond";
 export type Side = "top" | "right" | "bottom" | "left";
 export type Tone = "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
@@ -43,6 +43,51 @@ export interface CanvasStyle {
   edgeStyle?: EdgeStyle;
   /** Line weight for links: 1 thin … 3 bold. */
   edgeWidth?: number;
+  /** A picture behind the board. */
+  backdrop?: CanvasBackdrop;
+}
+/** Kept under `url` so the store keeps uploaded pictures' addresses workspace-relative. */
+export interface CanvasBackdrop {
+  /** A built-in cover (/covers/…), an uploaded asset or a web image. */
+  url: string;
+  /** fill: covers the window; fit: whole picture; tile: repeats and moves with the board. */
+  fit?: ImageFit;
+  /** How much the board color washes over the picture, 0–90 (%). */
+  dim?: number;
+}
+export type ImageFit = "fill" | "fit" | "tile";
+export const IMAGE_FITS: ImageFit[] = ["fill", "fit", "tile"];
+export const DEFAULT_IMAGE_DIM = 20;
+
+export function cleanBackdrop(raw: unknown): CanvasBackdrop | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const v = raw as Record<string, unknown>;
+  const url = cleanImageSource(v.url);
+  if (!url) return undefined;
+  const backdrop: CanvasBackdrop = { url };
+  const fit = oneOf(v.fit, IMAGE_FITS);
+  if (fit && fit !== "fill") backdrop.fit = fit;
+  if (typeof v.dim === "number" && Number.isFinite(v.dim)) {
+    const dim = Math.max(0, Math.min(90, Math.round(v.dim)));
+    if (dim !== DEFAULT_IMAGE_DIM) backdrop.dim = dim;
+  }
+  return backdrop;
+}
+
+/** A picture address the board may show, or undefined. */
+export function cleanImageSource(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const raw = value.trim();
+  if (!raw || raw.length > 2048 || /["\\\s<>()]/.test(raw)) return undefined;
+  if (/^\/covers\/[\w-]+\.(?:webp|jpe?g|png)$/.test(raw)) return raw;
+  if (/^\/__assets\/[^?#]+$/.test(raw)) return raw;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol === "https:" || url.protocol === "http:") && url.hostname && !url.username && !url.password) return url.href;
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 export const PATTERNS = ["dots", "grid", "lines", "none"] as const;
 export const CARD_STYLES = ["soft", "flat", "raised", "outline"] as const;
@@ -185,8 +230,10 @@ export interface CanvasNode {
   url?: string;
   name?: string;
   title?: string;
-  /** A group's label. */
+  /** A group's label; an icon sticker's caption. */
   label?: string;
+  /** Icon stickers: the icon, as a page icon value ("emoji:🚀", "lucide:rocket:#hex", "upload:/__assets/…"). */
+  icon?: string;
   /** Freehand stroke, relative to the node's top-left. */
   points?: [number, number][];
   stroke?: number;
@@ -261,6 +308,7 @@ export const DEFAULT_SIZE: Record<NodeType, { width: number; height: number }> =
   group: { width: 560, height: 400 },
   draw: { width: 1, height: 1 },
   custom: { width: 320, height: 220 },
+  icon: { width: 96, height: 96 },
 };
 
 export const MIN_SIZE: Record<NodeType, { width: number; height: number }> = {
@@ -274,6 +322,7 @@ export const MIN_SIZE: Record<NodeType, { width: number; height: number }> = {
   group: { width: 120, height: 80 },
   draw: { width: 8, height: 8 },
   custom: { width: 80, height: 60 },
+  icon: { width: 24, height: 24 },
 };
 
 export function emptyCanvas(): CanvasDoc {
@@ -290,7 +339,7 @@ export function newId(prefix = "n"): string {
 // ---------------------------------------------------------------------------
 // Parsing and saving
 
-const NODE_TYPES = new Set<NodeType>(["text", "note", "shape", "page", "image", "link", "embed", "group", "draw", "custom"]);
+const NODE_TYPES = new Set<NodeType>(["text", "note", "shape", "page", "image", "link", "embed", "group", "draw", "custom", "icon"]);
 const SIDES = new Set<Side>(["top", "right", "bottom", "left"]);
 
 function finite(value: unknown, fallback: number): number {
@@ -329,7 +378,7 @@ function cleanNode(raw: unknown): CanvasNode | null {
   const align = oneOf(v.align, ["left", "center", "right"] as const);
   if (align) node.align = align;
   if (typeof v.size === "number" && v.size >= 1 && v.size <= 4) node.size = Math.round(v.size);
-  for (const key of ["pageId", "url", "name", "title", "label"] as const) {
+  for (const key of ["pageId", "url", "name", "title", "label", "icon"] as const) {
     const value = str(v[key]);
     if (value !== undefined) node[key] = value;
   }
@@ -434,6 +483,8 @@ export function cleanStyle(raw: unknown): CanvasStyle | undefined {
   const edgeStyle = oneOf(v.edgeStyle, ["solid", "dashed", "dotted"] as const);
   if (edgeStyle && edgeStyle !== "solid") style.edgeStyle = edgeStyle;
   if (typeof v.edgeWidth === "number" && v.edgeWidth >= 1 && v.edgeWidth <= 3 && v.edgeWidth !== 2) style.edgeWidth = Math.round(v.edgeWidth);
+  const backdrop = cleanBackdrop(v.backdrop);
+  if (backdrop) style.backdrop = backdrop;
   return Object.keys(style).length ? style : undefined;
 }
 
@@ -988,6 +1039,8 @@ export function nodeText(node: CanvasNode): string {
       return node.name ?? "";
     case "custom":
       return typeof node.data?.text === "string" ? node.data.text : node.title ?? "";
+    case "icon":
+      return node.label ?? "";
     default:
       return "";
   }
@@ -1063,6 +1116,13 @@ export function canvasToMarkdown(doc: CanvasDoc, titleOf: (pageId: string) => st
         const text = nodeText(node);
         if (text.trim()) out.push(text.trim());
         names.set(node.id, firstLine(text) || node.title || "Card");
+        break;
+      }
+      case "icon": {
+        const glyph = node.icon?.startsWith("emoji:") ? node.icon.slice(6) : "";
+        const line = [glyph, node.label?.trim()].filter(Boolean).join(" ");
+        if (line) out.push(line);
+        names.set(node.id, line || "Icon");
         break;
       }
       case "image":
@@ -1147,6 +1207,8 @@ export function toJsonCanvas(doc: CanvasDoc, titleOf: (pageId: string) => string
           return { ...base, type: "file", file: n.url ?? n.name ?? "" };
         case "page":
           return { ...base, type: "file", file: `${titleOf(n.pageId ?? "") || "Untitled"}.md` };
+        case "icon":
+          return { ...base, type: "text", text: [n.icon?.startsWith("emoji:") ? n.icon.slice(6) : "", n.label ?? ""].filter(Boolean).join(" ") };
         default:
           return { ...base, type: "text", text: n.text ?? "" };
       }
@@ -1366,4 +1428,49 @@ export function hostOf(url: string): string {
   } catch {
     return url;
   }
+}
+
+const TASK_LINE = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
+
+/** Ticks or unticks the `index`th task (`- [ ]`) in Markdown, skipping code blocks. Null when there is no such task. */
+export function toggleTask(text: string, index: number): string | null {
+  if (index < 0) return null;
+  const lines = text.split("\n");
+  let fence: string | null = null;
+  let seen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const fenceMark = /^\s*(```|~~~)/.exec(lines[i])?.[1];
+    if (fenceMark) {
+      if (fence === null) fence = fenceMark;
+      else if (fence === fenceMark) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const match = TASK_LINE.exec(lines[i]);
+    if (!match) continue;
+    if (seen++ !== index) continue;
+    lines[i] = lines[i].replace(TASK_LINE, (_all, open: string, mark: string, close: string) => `${open}${mark === " " ? "x" : " "}${close}`);
+    return lines.join("\n");
+  }
+  return null;
+}
+
+/** Done and total tasks in Markdown text. */
+export function taskProgress(text: string): { done: number; total: number } {
+  let done = 0;
+  let total = 0;
+  let fence: string | null = null;
+  for (const line of text.split("\n")) {
+    const fenceMark = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (fenceMark) {
+      fence = fence === null ? fenceMark : fence === fenceMark ? null : fence;
+      continue;
+    }
+    if (fence !== null) continue;
+    const match = TASK_LINE.exec(line);
+    if (!match) continue;
+    total++;
+    if (match[2] !== " ") done++;
+  }
+  return { done, total };
 }

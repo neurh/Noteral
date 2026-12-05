@@ -11,7 +11,7 @@ import { create } from "zustand";
 import { api, errorMessage, list } from "../lib/api";
 import type { ChatSummary, ProviderInput, ProviderView } from "../lib/api";
 import { callMethod } from "../sdk-host/host";
-import type { ActivePage, AppInfo } from "../sdk-host/types";
+import type { ActivePage, AppInfo, CanvasInfo } from "../sdk-host/types";
 import type { AskAnswer } from "../lib/dialogs";
 import { createFrameBatcher } from "../lib/frameBatch";
 import { AGENT_TOOL, agentSystemPrompt, agentTitle, agentToolDef, agentTools } from "./agents";
@@ -26,7 +26,7 @@ import { canContinue, isOutputLimit, NOT_RUN, retryLabel, retryReason, trimToLas
 import type { ProviderKind } from "./providers";
 import { systemPrompt } from "./prompt";
 import { sourcesOfCall } from "./sources";
-import { LOAD_TOOL, canRunInParallel, chatToolDefs, needsApproval, resolveLoad, runLimited, runTool, toolCatalog } from "./tools";
+import { CANVAS_TOOLS, LOAD_TOOL, canRunInParallel, chatToolDefs, needsApproval, resolveLoad, runLimited, runTool, toolCatalog } from "./tools";
 import { DEFAULT_SETTINGS } from "./types";
 import type { AgentRun, AgentStep, AssistantMode, Attachment, AssistantSettings, Chat, ChatMessage, Part, ToolPart, Usage } from "./types";
 
@@ -175,10 +175,22 @@ function chatTitle(text: string) {
   return line.length > 60 ? `${line.slice(0, 58).trimEnd()}…` : line || "New chat";
 }
 
-async function promptContext(webAccess: boolean, toolCount: number, catalog = "") {
+async function activePage() {
+  return (await callMethod("editor.getActive", {}, { caller: "assistant" }).catch(() => null)) as ActivePage | null;
+}
+
+/** Card and selection counts of the canvas on screen, for the system prompt. */
+async function canvasContext(page: ActivePage | null) {
+  if (page?.kind !== "canvas") return undefined;
+  const info = (await callMethod("canvas.read", { pageId: page.id }, { caller: "assistant" }).catch(() => null)) as CanvasInfo | null;
+  return info ? { cards: info.cards.length, selected: info.selected.length } : undefined;
+}
+
+async function promptContext(webAccess: boolean, toolCount: number, catalog = "", known?: ActivePage | null) {
   const info = (await callMethod("app.info", {}, { caller: "assistant" }).catch(() => null)) as AppInfo | null;
-  const page = (await callMethod("editor.getActive", {}, { caller: "assistant" }).catch(() => null)) as ActivePage | null;
+  const page = known !== undefined ? known : await activePage();
   return {
+    canvas: await canvasContext(page),
     appVersion: info?.appVersion ?? "",
     workspace: useAppStore.getState().workspace?.name ?? null,
     page: page ? { id: page.id, title: page.title, kind: page.kind, editable: page.editable } : null,
@@ -536,8 +548,11 @@ export const useAssistant = create<AssistantState>((set, get) => {
     const mode = chat.mode;
     const model = settings.model;
     const lazy = settings.toolLoading !== "all";
+    // On a canvas, its tools come up front: "make a mind map of this" shouldn't need tools.load first.
+    const page = await activePage();
+    const extra = page?.kind === "canvas" ? CANVAS_TOOLS : [];
     const toolsFor = () => {
-      const defs = chatToolDefs(mode, settings, lazy ? chatById(chatId)?.tools ?? [] : "all");
+      const defs = chatToolDefs(mode, settings, lazy ? chatById(chatId)?.tools ?? [] : "all", extra);
       if (settings.agents) defs.push(agentToolDef());
       return defs;
     };
@@ -556,7 +571,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
     try {
       // The catalog lists every non-core tool and doesn't change as tools load, so the
       // system prompt stays byte-identical across steps (prompt caching).
-      const system = systemPrompt(mode, settings, await promptContext(settings.webAccess, tools.length, lazy ? toolCatalog(mode, settings, []) : ""));
+      const system = systemPrompt(mode, settings, await promptContext(settings.webAccess, tools.length, lazy ? toolCatalog(mode, settings, [], extra) : "", page));
       for (let step = 0; step < Math.max(1, settings.maxSteps); step++) {
         const before = messageOf(chatId, messageId);
         const current = chatById(chatId);

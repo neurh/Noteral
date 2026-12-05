@@ -12,7 +12,9 @@ import type { CardTypeDef, ContributionOwner } from "../lib/contributions";
 import { displayTitle, kindOfMeta, requireMeta, store } from "./handlers";
 import type { CallContext } from "./handlers";
 import { contributionTarget, editSet, ownerInfo, ownerOf, typeClash } from "./handlersUi";
-import type { CanvasCardInfo, CanvasCardInput, CanvasCardPatch, CanvasInfo, CanvasLinkInfo, CardTypeInfo } from "./types";
+import type { CanvasBuildResult, CanvasCardInfo, CanvasCardInput, CanvasCardPatch, CanvasInfo, CanvasLinkInfo, CardTypeInfo } from "./types";
+import { applyPlan, planFrom } from "../components/canvas/canvasAi";
+import { parsePageIcon } from "../components/PageIcon";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Params = Record<string, any>;
@@ -21,7 +23,18 @@ type Handler = (params: Params, ctx: CallContext) => unknown;
 /** Largest custom card data, as JSON. */
 export const CARD_DATA_MAX = 256 * 1024;
 const MAX_SIZE = 10_000;
-const ADD_KINDS = new Set<CanvasCardInput["type"]>(["text", "note", "shape", "page", "link", "embed", "image", "group", "custom"]);
+const ADD_KINDS = new Set<CanvasCardInput["type"]>(["text", "note", "shape", "page", "link", "embed", "image", "group", "custom", "icon"]);
+
+/** An icon sticker's value, normalized ("🚀" → "emoji:🚀", "rocket" → "lucide:rocket"). */
+function iconOf(value: unknown, what: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === "" || value === null) return null;
+  const parsed = typeof value === "string" ? parsePageIcon(value) : null;
+  if (!parsed) throw new Error(`${what} must be "emoji:<emoji>", "lucide:<icon-name>" (optionally ":#rrggbb") or an emoji.`);
+  if (parsed.kind === "emoji") return `emoji:${parsed.char}`;
+  if (parsed.kind === "lucide") return `lucide:${parsed.name}${parsed.color ? `:${parsed.color}` : ""}`;
+  return (value as string).trim();
+}
 
 // ── card types ────────────────────────────────────────────────────────────
 
@@ -128,6 +141,7 @@ function cardInfo(node: CanvasNode): CanvasCardInfo {
   if (node.url) info.url = node.url;
   if (node.title) info.title = node.title;
   if (node.label) info.label = node.label;
+  if (node.icon) info.icon = node.icon;
   if (node.locked) info.locked = true;
   if (node.cardType) info.cardType = node.cardType;
   if (node.data) info.data = node.data;
@@ -176,6 +190,11 @@ function plan(input: unknown, index: number): Planned {
     extra.pageId = meta.id;
   }
   if ((type === "link" || type === "embed" || type === "image") && !url) throw new Error(`cards[${index}]: ${type} cards need a url.`);
+  const icon = iconOf(card.icon, `cards[${index}].icon`);
+  if (type === "icon") {
+    if (!icon) throw new Error(`cards[${index}]: icon cards need an icon, like "emoji:🚀" or "lucide:rocket".`);
+    extra.icon = icon;
+  } else if (icon) throw new Error(`cards[${index}]: icon is only for icon cards.`);
   if (type === "custom") {
     const def = typeof card.cardType === "string" ? contributions.current().cardTypeMap.get(card.cardType) : undefined;
     if (!def) {
@@ -254,7 +273,23 @@ export const CANVAS_HANDLERS: Record<string, Handler> = {
   "canvas.read": async (p): Promise<CanvasInfo> => {
     const host = await hostFor(p.pageId);
     const doc = host.read();
-    return { pageId: host.pageId, title: displayTitle(host.pageId), cards: doc.nodes.map(cardInfo), links: doc.edges.map(linkInfo) };
+    const ids = new Set(doc.nodes.map((node) => node.id));
+    return { pageId: host.pageId, title: displayTitle(host.pageId), cards: doc.nodes.map(cardInfo), links: doc.edges.map(linkInfo), selected: host.selection().filter((id) => ids.has(id)) };
+  },
+
+  "canvas.build": async (p): Promise<CanvasBuildResult> => {
+    const plan = planFrom(p);
+    if (!plan || (!plan.cards.length && !plan.links.length && !plan.updates.length && !plan.groups.length)) throw new Error("Nothing to build: give cards, links, updates or groups.");
+    const host = await hostFor(p.pageId);
+    const before = host.read();
+    const result = applyPlan(before, plan, { freeSpot: (size) => host.freeSpot(size.width, size.height) });
+    if (!result) {
+      const missing = plan.updates.map((u) => u.id).concat(plan.groups.flatMap((g) => g.cards)).filter((id) => !before.nodes.some((n) => n.id === id));
+      throw new Error(missing.length ? `Not on "${displayTitle(host.pageId)}": ${missing.slice(0, 5).join(", ")}. canvas.read lists its card ids.` : "Nothing changed: the cards already say that, or the ones named are locked.");
+    }
+    host.apply(() => result.doc);
+    if (p.select !== false) host.reveal(result.touched);
+    return { ids: result.ids, added: result.added, updated: result.updated, linked: result.linked, grouped: result.grouped, ...(result.skipped.length ? { skipped: result.skipped } : {}) };
   },
 
   "canvas.addCards": async (p): Promise<string[]> => {
@@ -278,6 +313,12 @@ export const CANVAS_HANDLERS: Record<string, Handler> = {
     setOrClear(out, "text", textOf(patch.text, 20_000, "patch.text"));
     setOrClear(out, "title", textOf(patch.title, 300, "patch.title"));
     setOrClear(out, "label", textOf(patch.label, 200, "patch.label"));
+    if (patch.icon !== undefined) {
+      if (node.type !== "icon") throw new Error("patch.icon is only for icon cards.");
+      const icon = iconOf(patch.icon, "patch.icon");
+      if (!icon) throw new Error("An icon card needs an icon.");
+      out.icon = icon;
+    }
     setOrClear(out, "url", urlOf(patch.url));
     setOrClear(out, "color", colorOf(patch.color));
     const x = finiteOr(patch.x, "patch.x");
