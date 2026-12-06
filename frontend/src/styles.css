@@ -170,11 +170,11 @@ kbd {
 /* macOS draws the traffic lights inside this row, before the brand. */
 .app-shell[data-platform="darwin"] .topbar { padding-left: 78px; }
 .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* The sidebar toggle sits over the rail's centre: the shell gap, the panel's 1px border and half
+   the rail, less the bar's own padding and half the button. macOS keeps it after the traffic lights. */
+.app-shell:not([data-platform="darwin"]) .topbar-toggle-left { margin-left: calc(var(--panel-gap) + 1px + var(--rail-w) / 2 - 10px - 27px / 2); }
 .topbar-right { display: flex; align-items: center; gap: 3px; justify-content: flex-end; min-width: 0; }
-.topbar-brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .app-mark { display: block; flex: 0 0 auto; }
-.topbar-mark { width: 23px; height: 23px; }
-.topbar-name { font: 560 13px/1 var(--font-ui); letter-spacing: 0.01em; color: var(--text); white-space: nowrap; }
 .topbar-center { display: flex; align-items: center; justify-content: center; min-width: 0; }
 .topbar-search-box {
   display: flex; align-items: center; width: 100%; min-width: 0; height: 30px;
@@ -2477,7 +2477,6 @@ body.is-block-marquee .bn-side-menu { visibility: hidden; }
 /* Narrow windows keep the search usable without crowding the bar. */
 @media (max-width: 860px) {
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
-  .topbar-name { display: none; }
   .topbar-search kbd { display: none; }
 }
 @media (max-width: 520px) {

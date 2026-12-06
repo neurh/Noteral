@@ -4,10 +4,9 @@ import { assistantQuickActions } from "../assistant/quickActions";
 import { popups } from "../lib/popups";
 import { useAppStore } from "../store";
 import { WindowControls } from "./WindowControls";
-import { AppMark } from "./AppMark";
 
 /**
- * The window's top bar: brand on the left, search in the middle, view and window
+ * The window's top bar: sidebar toggles on the left, search in the middle, view and window
  * controls on the right. It is transparent, spans the full width, and stays the
  * drag region for the frameless window.
  */
@@ -25,10 +24,6 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <div className="topbar-brand" aria-label="Noteral">
-          <AppMark size={23} className="topbar-mark" />
-          <span className="topbar-name">Noteral</span>
-        </div>
         <button
           type="button"
           className={`icon-button topbar-toggle-left ${leftOpen ? "is-on" : ""}`}
