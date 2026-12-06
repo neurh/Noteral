@@ -255,7 +255,7 @@ export function BuiltinPanel({ tab }: { tab: string }) {
                   style={{ paddingLeft: 6 + (Math.min(item.level, 4) - topLevel) * 14 }}
                   data-level={item.level}
                   onClick={() => {
-                    setActiveHeading(page.id, item.id);
+                    setActiveHeading(page.id, item.id, true);
                     editorBridge.get(page.id)?.scrollToBlock(item.id);
                   }}
                   title={`${item.toggle ? "Toggle heading" : "Heading"} ${item.level}: ${item.text}`}

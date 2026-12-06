@@ -172,7 +172,11 @@ interface AppState {
   resolvedTheme: ResolvedTheme;
   outline: OutlineItem[];
   /** The heading being read in the active page (followed by the outline). Ignore it when `pageId` is not the active page. */
-  activeHeading: { pageId: string; id: string } | null;
+  /**
+   * `pinned` is set when the outline was clicked: the page is scrolling to that
+   * heading, so scroll-spy leaves it alone until the reader scrolls themselves.
+   */
+  activeHeading: { pageId: string; id: string; pinned?: boolean } | null;
   backlinks: PageMeta[];
   liveWordCount: number;
   liveBlockCount: number;
@@ -342,7 +346,7 @@ interface AppState {
   refreshBacklinks: () => Promise<void>;
   setOutline: (pageId: string, outline: OutlineItem[]) => void;
   /** Only the active page's editor is listened to. */
-  setActiveHeading: (pageId: string, id: string) => void;
+  setActiveHeading: (pageId: string, id: string, pinned?: boolean) => void;
   setLiveStats: (pageId: string, wordCount: number, blockCount: number) => void;
   updateSettings: (patch: Partial<AppSettings>, persist?: boolean) => void;
   setTheme: (theme: string) => void;
@@ -2559,12 +2563,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (state.activePageId === pageId && !sameOutline(state.outline, outline)) set({ outline });
   },
 
-  setActiveHeading: (pageId, id) => {
+  setActiveHeading: (pageId, id, pinned = false) => {
     const state = get();
     if (state.activePageId !== pageId) return;
     const current = state.activeHeading;
-    if (current?.pageId === pageId && current.id === id) return;
-    set({ activeHeading: id ? { pageId, id } : null });
+    if (current?.pageId === pageId && current.id === id && !!current.pinned === pinned) return;
+    set({ activeHeading: id ? { pageId, id, ...(pinned ? { pinned } : {}) } : null });
   },
 
   setLiveStats: (pageId, wordCount, blockCount) => {

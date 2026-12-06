@@ -492,6 +492,11 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     };
     const update = () => {
       frame = 0;
+      // An outline click is smooth-scrolling to its heading: marking every
+      // heading it passes (and the one above, once the target is centred)
+      // would make the highlight run up and down.
+      const current = useAppStore.getState().activeHeading;
+      if (current?.pinned && current.pageId === page.id) return;
       const index = currentHeading(
         headings.map((item) => item.top),
         container.scrollTop,
@@ -505,8 +510,17 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       measure();
       schedule();
     };
+    // The reader scrolling (wheel, touch, keys, scrollbar) ends the pin.
+    const release = () => {
+      const current = useAppStore.getState().activeHeading;
+      if (!current?.pinned || current.pageId !== page.id) return;
+      setActiveHeading(page.id, current.id);
+      schedule();
+    };
+    const intents = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
     remeasure();
     container.addEventListener("scroll", schedule, { passive: true });
+    for (const name of intents) container.addEventListener(name, release, { passive: true });
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(remeasure);
     const body = editor.domElement;
     if (resize) {
@@ -515,6 +529,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     }
     return () => {
       container.removeEventListener("scroll", schedule);
+      for (const name of intents) container.removeEventListener(name, release);
       resize?.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };
