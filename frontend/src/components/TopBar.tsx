@@ -4,6 +4,7 @@ import { assistantQuickActions } from "../assistant/quickActions";
 import { popups } from "../lib/popups";
 import { useAppStore } from "../store";
 import { WindowControls } from "./WindowControls";
+import { AppMark } from "./AppMark";
 
 /**
  * The window's top bar: brand on the left, search in the middle, view and window
@@ -25,7 +26,7 @@ export function TopBar() {
     <header className="topbar">
       <div className="topbar-left">
         <div className="topbar-brand" aria-label="Noteral">
-          <span className="topbar-mark" aria-hidden="true">N</span>
+          <AppMark size={23} className="topbar-mark" />
           <span className="topbar-name">Noteral</span>
         </div>
         <button

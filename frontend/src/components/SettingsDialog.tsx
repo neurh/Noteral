@@ -33,6 +33,7 @@ import "../styles/backups.css";
 import { customizations } from "../lib/customizations";
 import { openMarkdownLink } from "../lib/links";
 import { SDK_VERSION } from "../sdk-host/handlers";
+import { AppMark } from "./AppMark";
 
 const REPO_URL = "https://github.com/neurh/Noteral";
 const ABOUT_LINKS = [
@@ -338,7 +339,7 @@ export function SettingsDialog() {
           {section === "about" ? (
             <SettingsPane title="About" description="A quiet, local-first place to write — built to keep your library yours.">
               <div className="about-hero">
-                <div className="about-mark" aria-hidden="true">N</div>
+                <AppMark size={46} className="about-mark" />
                 <div className="about-hero-copy">
                   <h4>Noteral</h4>
                   <p>Notes with a little more room to think.</p>

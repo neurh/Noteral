@@ -48,6 +48,7 @@ import { startBrowser, useBrowserStore } from "./browser/store";
 import { newBrowserTab, routeWindowOpen, showBrowser } from "./browser/open";
 import { isNativeWebview, resetZoom, startZoom, zoomIn, zoomOut } from "./lib/zoom";
 import { startContextMenuGuard } from "./lib/contextMenuGuard";
+import { AppMark } from "./components/AppMark";
 
 /** Open things that Escape should close before it leaves focus mode. */
 const FOCUS_ESCAPE_BLOCKERS = '[role="dialog"], [role="menu"], [role="listbox"], .bn-suggestion-menu, .find-bar';
@@ -948,7 +949,7 @@ export default function App() {
   if (status === "loading") {
     return (
       <div className="splash" role="status" aria-live="polite">
-        <div className="splash-brand"><span aria-hidden="true">N</span></div>
+        <AppMark size={56} className="splash-brand" />
         <h1>Noteral</h1>
         <p><LoaderCircle size={15} className="spin" /> Preparing your local library…</p>
       </div>
