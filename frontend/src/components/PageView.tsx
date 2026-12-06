@@ -1559,11 +1559,14 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
                   const defaults = getDefaultReactSlashMenuItems(editor);
                   const pluginItems = commandRegistry
                     .getSnapshot()
-                    .filter((command) => command.category === "Plugins")
+                    // Only commands a plugin added. App commands such as
+                    // "Manage plugins" or "Configure …" are not blocks; they
+                    // stay in the command palette.
+                    .filter((command) => command.id.startsWith("plugin:"))
                     .map((command) => ({
                       title: command.title,
                       subtext: command.description ?? "Plugin command",
-                      group: "Plugins",
+                      group: command.category || "Plugins",
                       aliases: command.keywords ? command.keywords.split(/\s+/) : [],
                       icon: <Puzzle size={18} />,
                       onItemClick: () => void command.run(),

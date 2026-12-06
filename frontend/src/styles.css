@@ -345,7 +345,7 @@ kbd {
 .tab-home-icon, .tab-icon { flex: 0 0 auto; color: var(--text-muted); }
 .tab.active .tab-home-icon, .tab.active .tab-icon { color: var(--accent); }
 .tab-icon { display: inline-flex; align-items: center; }
-.tab-close { width: 18px; height: 18px; border: 0; border-radius: 4px; background: transparent; color: var(--text-faint); display: grid; place-items: center; opacity: 0; flex: 0 0 auto; }
+.tab-close { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-faint); display: grid; place-items: center; opacity: 0; flex: 0 0 auto; }
 .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
 .tab-close:hover { background: var(--bg-active); color: var(--text); }
 /* Save state: red for a failed save, grey while a background tab is still saving. It sits where
