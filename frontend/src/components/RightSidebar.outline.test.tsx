@@ -57,4 +57,14 @@ describe("outline follows reading", () => {
     expect(screen.getByRole("button", { current: "location" }).textContent).toContain("Timeline");
     off();
   });
+
+  it("shows one marker under the heading being read", () => {
+    const { container } = render(<BuiltinPanel tab="outline" />);
+    const marker = container.querySelector(".outline-marker")!;
+    expect(marker.classList.contains("is-shown")).toBe(false);
+    act(() => useAppStore.getState().setActiveHeading("pg_a", "h2"));
+    expect(marker.classList.contains("is-shown")).toBe(true);
+    act(() => useAppStore.getState().setActiveHeading("pg_a", ""));
+    expect(marker.classList.contains("is-shown")).toBe(false);
+  });
 });

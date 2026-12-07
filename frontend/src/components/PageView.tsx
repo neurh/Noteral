@@ -25,7 +25,7 @@ import { liveLinks } from "../lib/liveLinks";
 import { SaveProblemBanner } from "./SaveProblemBanner";
 import { PageStarter } from "./PageStarter";
 import { isBlankDocument } from "../lib/templates";
-import { currentHeading, offsetWithin } from "../lib/outline";
+import { currentHeading, headingOffsets, readingHeading } from "../lib/outline";
 import { kindOf, registerTitleDraft, useAppStore, type LoadedDocument } from "../store";
 import { defaultSchema, newView, serializeSchema } from "../lib/database";
 import { serializeRefs } from "../lib/databaseRefs";
@@ -452,6 +452,7 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     setOutline(page.id, stats.outline);
     setLiveStats(page.id, stats.wordCount, stats.blockCount);
     liveLinks.set(page.id, pageLinksOfDoc(editor.prosemirrorState.doc as unknown as DocNode));
+    return stats.outline;
   }, [editor, page.id, setOutline, setLiveStats]);
 
   // Whether this is the page the status bar and inspector follow. That changes without `active`
@@ -461,8 +462,21 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
   useEffect(() => {
     // The store only accepts stats for the active page (and clears them when the active page
     // changes), so switching tabs or panes must refresh the status bar/inspector immediately.
-    publishStats();
-  }, [active, isCurrentPage, publishStats]);
+    const outline = publishStats();
+    // Mark the heading being read in the same update as the outline. Left to
+    // scroll-spy (an effect and a frame later), the new page's outline would
+    // first show with nothing highlighted, so the highlight blinks on every
+    // page open or tab switch.
+    const container = scrollRef.current;
+    const root = editor.domElement;
+    if (!isCurrentPage || kind !== "page" || !container || !root || !outline.length) return;
+    const current = useAppStore.getState().activeHeading;
+    if (current?.pinned && current.pageId === page.id) return;
+    const headings = headingOffsets(root, container, outline.map((item) => item.id));
+    if (!headings.length) return;
+    const previous = current?.pageId === page.id ? headings.findIndex((item) => item.id === current.id) : -1;
+    setActiveHeading(page.id, headings[readingHeading(headings.map((item) => item.top), container.scrollTop, previous)].id);
+  }, [active, isCurrentPage, publishStats, kind, editor, page.id, setActiveHeading]);
 
   useEffect(() => () => {
     if (statsTimer.current) clearTimeout(statsTimer.current);
@@ -479,28 +493,36 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
     let frame = 0;
     const measure = () => {
       const root = editor.domElement;
-      if (!root) return;
-      const wanted = new Set(ids);
-      const found: { id: string; top: number }[] = [];
-      for (const element of root.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")) {
-        const id = element.dataset.id ?? "";
-        // Inside a collapsed toggle the heading is not on screen.
-        if (!wanted.has(id) || element.offsetParent === null) continue;
-        found.push({ id, top: offsetWithin(element, container) });
-      }
-      headings = found.sort((a, b) => a.top - b.top);
+      if (root) headings = headingOffsets(root, container, ids);
     };
+    // An outline click pins its heading. While the page smooth-scrolls there,
+    // marking every heading it passes would make the highlight run down the
+    // list. And the target ends up centred, below the reading line, so
+    // following the reader's first nudge would jump the highlight back to the
+    // heading above and then forward again. So the pin holds until the reader
+    // scrolls (`released` is that pin; each click pins anew) far enough that
+    // the reading line reaches another heading than the one it rested at
+    // (`resting`).
+    let released: unknown = null;
+    let resting: number | null = null;
     const update = () => {
       frame = 0;
-      // An outline click is smooth-scrolling to its heading: marking every
-      // heading it passes (and the one above, once the target is centred)
-      // would make the highlight run up and down.
-      const current = useAppStore.getState().activeHeading;
-      if (current?.pinned && current.pageId === page.id) return;
-      const index = currentHeading(
-        headings.map((item) => item.top),
-        container.scrollTop,
-      );
+      const tops = headings.map((item) => item.top);
+      const stored = useAppStore.getState().activeHeading;
+      const current = stored?.pageId === page.id ? stored : null;
+      let index: number;
+      if (current?.pinned) {
+        if (released !== stored) return;
+        index = currentHeading(tops, container.scrollTop);
+        if (resting === null) resting = index;
+        if (index === resting) return;
+        released = null;
+        resting = null;
+      } else {
+        // Hysteresis keeps a heading resting on the line from flickering.
+        const previous = current ? headings.findIndex((item) => item.id === current.id) : -1;
+        index = readingHeading(tops, container.scrollTop, previous);
+      }
       setActiveHeading(page.id, index < 0 ? "" : headings[index].id);
     };
     const schedule = () => {
@@ -510,11 +532,13 @@ export const PageView = memo(function PageView({ page, active }: PageViewProps) 
       measure();
       schedule();
     };
-    // The reader scrolling (wheel, touch, keys, scrollbar) ends the pin.
+    // The reader's own input (wheel, touch, keys, scrollbar) hands the
+    // pinned heading back to scroll-spy.
     const release = () => {
       const current = useAppStore.getState().activeHeading;
-      if (!current?.pinned || current.pageId !== page.id) return;
-      setActiveHeading(page.id, current.id);
+      if (!current?.pinned || current.pageId !== page.id || released === current) return;
+      released = current;
+      resting = null;
       schedule();
     };
     const intents = ["wheel", "touchstart", "keydown", "pointerdown"] as const;

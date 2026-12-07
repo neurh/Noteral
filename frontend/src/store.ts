@@ -2567,7 +2567,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     const state = get();
     if (state.activePageId !== pageId) return;
     const current = state.activeHeading;
-    if (current?.pageId === pageId && current.id === id && !!current.pinned === pinned) return;
+    // A click pins anew even on the same heading: the page scrolls to it again.
+    if (!pinned && current?.pageId === pageId && current.id === id && !current.pinned) return;
     set({ activeHeading: id ? { pageId, id, ...(pinned ? { pinned } : {}) } : null });
   },
 

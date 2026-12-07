@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Blocks, ChevronRight, Copy, ExternalLink, Heading1, Heading2, Heading3, Heading4, Heading5, Heading6, Link2, List, MessagesSquare, RefreshCw, SlidersHorizontal, Waypoints } from "lucide-react";
 import { AssistantPanel } from "../assistant/AssistantPanel";
 import { BlocksPanel } from "./BlocksPanel";
@@ -194,6 +194,9 @@ export function BuiltinPanel({ tab }: { tab: string }) {
   const readingId = useAppStore((state) => (state.activeHeading?.pageId === state.activePageId ? state.activeHeading.id : ""));
   const setActiveHeading = useAppStore((state) => state.setActiveHeading);
   const outlineList = useRef<HTMLElement>(null);
+  const outlineMarker = useRef<HTMLSpanElement>(null);
+  // The page whose heading the marker shows, "" while it is hidden.
+  const markerPage = useRef("");
   // While the outline itself is being scrolled, leave its scroll position alone.
   const outlineScrolledAt = useRef(0);
   const backlinks = useAppStore((state) => state.backlinks);
@@ -235,6 +238,35 @@ export function BuiltinPanel({ tab }: { tab: string }) {
     item?.scrollIntoView?.({ block: "nearest" });
   }, [readingId]);
 
+  // One marker slides from heading to heading as the page is read, instead of
+  // the highlight jumping between rows. On another page, or after no heading,
+  // it appears in place rather than sliding in from the last spot.
+  useLayoutEffect(() => {
+    const list = outlineList.current;
+    const marker = outlineMarker.current;
+    if (!list || !marker) {
+      markerPage.current = "";
+      return;
+    }
+    const item = readingId ? [...list.querySelectorAll<HTMLElement>("[data-outline-id]")].find((element) => element.dataset.outlineId === readingId) : undefined;
+    if (!item) {
+      marker.classList.remove("is-shown");
+      markerPage.current = "";
+      return;
+    }
+    const pageId = page?.id ?? "";
+    const slide = markerPage.current === pageId;
+    if (!slide) marker.classList.add("is-placing");
+    marker.style.transform = `translateY(${item.offsetTop}px)`;
+    marker.style.height = `${item.offsetHeight}px`;
+    marker.classList.add("is-shown");
+    if (!slide) {
+      void marker.offsetWidth;
+      marker.classList.remove("is-placing");
+    }
+    markerPage.current = pageId;
+  }, [readingId, outline, page?.id, tab]);
+
   if (!page) return <div className="empty-hint small"><p>Open a page to see its details.</p></div>;
   return (
     <>
@@ -245,6 +277,7 @@ export function BuiltinPanel({ tab }: { tab: string }) {
             <div className="empty-hint small"><p>Add headings and they will appear here.</p></div>
           ) : (
             <nav aria-label="Page outline" className="outline-list" ref={outlineList} onWheel={() => (outlineScrolledAt.current = Date.now())} onTouchMove={() => (outlineScrolledAt.current = Date.now())}>
+              <span className="outline-marker" ref={outlineMarker} aria-hidden="true" />
               {outline.map((item) => (
                 <button
                   key={item.id}

@@ -23,7 +23,48 @@ export function currentHeading(tops: readonly number[], scrollTop: number, line 
   return found;
 }
 
+/**
+ * How far past the reading line a heading must travel before the outline
+ * moves to it (or back off it). Without it a heading resting on the line, as a
+ * trackpad settles or a fling ends, flips the highlight between it and its
+ * neighbour.
+ */
+export const READING_SLACK = 24;
+
+/**
+ * `currentHeading` with hysteresis: while the reading line is within `slack`
+ * of the boundary between `previous` and a neighbour, `previous` stays.
+ */
+export function readingHeading(
+  tops: readonly number[],
+  scrollTop: number,
+  previous: number,
+  line = READING_LINE,
+  slack = READING_SLACK,
+): number {
+  const index = currentHeading(tops, scrollTop, line);
+  if (previous < 0 || previous >= tops.length || previous === index) return index;
+  const earliest = currentHeading(tops, scrollTop, line - slack);
+  const latest = currentHeading(tops, scrollTop, line + slack);
+  return previous >= earliest && previous <= latest ? previous : index;
+}
+
 /** The scroll offset of `element` within `container`'s content. */
 export function offsetWithin(element: HTMLElement, container: HTMLElement): number {
   return element.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+}
+
+/**
+ * The outline's headings drawn in `root` (an editor), with their offsets in
+ * `container`, top to bottom. Headings inside a collapsed toggle are left out.
+ */
+export function headingOffsets(root: HTMLElement, container: HTMLElement, ids: Iterable<string>): { id: string; top: number }[] {
+  const wanted = new Set(ids);
+  const found: { id: string; top: number }[] = [];
+  for (const element of root.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]")) {
+    const id = element.dataset.id ?? "";
+    if (!wanted.has(id) || element.offsetParent === null) continue;
+    found.push({ id, top: offsetWithin(element, container) });
+  }
+  return found.sort((a, b) => a.top - b.top);
 }
