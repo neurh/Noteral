@@ -229,8 +229,8 @@ function startTimeOn(raw: unknown, day: string, display?: TimeDisplay): string {
 }
 
 function CalendarItem({ db, view, row, dateProperty, time, draggable, dragging, onDragStart, onDragEnd }: CalendarItemProps) {
-  // Calendar entries are small: they show values but no empty slots (fill those from the page or another view).
-  const properties = useCardLines(db, view, row, dateProperty).filled;
+  // The view's shown properties, in its order (the date itself is implied by the day); an empty one is named faintly.
+  const properties = useCardLines(db, view, row, dateProperty).shown;
   return (
     <div
       role="button"

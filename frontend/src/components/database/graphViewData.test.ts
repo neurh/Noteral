@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TITLE_ID, cleanGraphConfig, newView, parseSchema, serializeSchema, type DatabaseRow, type DatabaseSchema, type GraphViewConfig, type RowValues } from "../../lib/database";
 import { CANVAS_TONE_NAMES, nodeRadius, toneColor } from "../graph/graphData";
 import { compactGraphConfig, graphSummary } from "./GraphSettings";
+import { graphSizeOf } from "./graphViewData";
 import {
   GRAPH_INLINE_HEIGHT,
   HUB_PREFIX,
@@ -88,6 +89,7 @@ describe("graphConfigOf", () => {
       arrows: false,
       spacing: 1,
       height: GRAPH_INLINE_HEIGHT,
+      fixedHeight: false,
     });
   });
 
@@ -135,6 +137,21 @@ describe("cleanGraphConfig and schema round trip", () => {
     const parsed = parseSchema(saved);
     expect(parsed.views[0].type).toBe("graph");
     expect(parsed.views[0].graph).toEqual({ colorBy: "status", relations: ["deps"], spacing: 1.5 });
+  });
+});
+
+describe("graph size", () => {
+  it("names the preset a height matches, and fill for a page database without one", () => {
+    expect(graphSizeOf(graphConfigOf({}, schema), false)).toBe("fill");
+    expect(graphSizeOf(graphConfigOf({}, schema), true)).toBe("medium");
+    expect(graphSizeOf(graphConfigOf({ graph: { height: 640 } }, schema), false)).toBe("large");
+    expect(graphSizeOf(graphConfigOf({ graph: { height: 500 } }, schema), true)).toBe("");
+  });
+
+  it("keeps a chosen height even at the default", () => {
+    const base = graphConfigOf({}, schema);
+    expect(compactGraphConfig({ ...base, height: GRAPH_INLINE_HEIGHT, fixedHeight: true }, schema)).toEqual({ height: GRAPH_INLINE_HEIGHT });
+    expect(compactGraphConfig({ ...base, height: 640, fixedHeight: false }, schema)).toEqual({});
   });
 });
 

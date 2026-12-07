@@ -85,6 +85,9 @@ describe("schema", () => {
     expect(newView("board", schema).groupBy).toBe(schema.properties[0].id);
     expect(newView("calendar", schema).dateProperty).toBe(schema.properties[2].id);
     expect(newView("gallery", schema).hidden).toEqual([schema.properties[2].id]);
+    // A board's columns name its group, so its cards start without it; a calendar starts as titles only.
+    expect(newView("board", schema).hidden).toEqual([schema.properties[0].id]);
+    expect(newView("calendar", schema).hidden).toEqual(schema.properties.map((p) => p.id));
   });
 
   it("orders visible properties with the title first", () => {

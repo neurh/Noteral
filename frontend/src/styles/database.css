@@ -661,9 +661,10 @@ button.db-switch::before { content: none; }
 .db-list-row.is-selected::before, .db-list-row.is-selected + .db-list-row::before { opacity: 0; }
 .db-list-row + .db-list-row::before { content: ""; position: absolute; top: 0; left: 6px; right: 6px; height: 1px; background: var(--db-line); }
 .db-list-row:hover::before, .db-list-row:hover + .db-list-row::before { opacity: 0; }
-.db-list-title { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; font-weight: 540; }
+.db-list-title { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: min(40%, 160px); font-weight: 540; }
 .db-list-title > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-list-props { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+/* Every shown property stays on the row: when they don't fit beside the title they wrap onto more lines. */
+.db-list-props { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; flex: 0 1 auto; min-width: 0; padding: 6px 0; }
 .db-list-prop { display: flex; align-items: center; min-width: 0; max-width: 180px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
 .db-list-prop .db-text { white-space: nowrap; }
 .db-list-more { opacity: 0; }
@@ -693,8 +694,11 @@ button.db-switch::before { content: none; }
 .db-calendar-day.is-outside .db-calendar-num { color: var(--text-faint); }
 .db-calendar-day.is-over { background: var(--accent-softer); }
 .db-calendar-day-head { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 22px; }
-.db-calendar-add { opacity: 0; margin-right: auto; }
+/* Hovering a day offers a small + in its top-right corner, after the date. */
+.db-calendar-add { order: 1; opacity: 0; color: var(--text-muted); transition: opacity 120ms ease; }
+.db-calendar-add:hover { color: var(--text); }
 .db-calendar-day:hover .db-calendar-add, .db-calendar-add:focus-visible { opacity: 1; }
+@media (hover: none) { .db-calendar-add { opacity: 0.6; } }
 .db-calendar-num {
   display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 99px;
   font-size: 12px; color: var(--text-soft); font-variant-numeric: tabular-nums;
@@ -746,26 +750,11 @@ button.db-switch::before { content: none; }
 .db-card-prop.is-editing, .db-list-prop.is-editing, .db-calendar-prop.is-editing {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
-.db-card-prop.is-editable:focus-visible, .db-list-prop.is-editable:focus-visible, .db-calendar-prop.is-editable:focus-visible,
-.db-prop-slot:focus-visible { outline: none; box-shadow: var(--focus); }
-/* A value emptied while its editor is open keeps its line: name it faintly. */
+.db-card-prop.is-editable:focus-visible, .db-list-prop.is-editable:focus-visible, .db-calendar-prop.is-editable:focus-visible { outline: none; box-shadow: var(--focus); }
+/* A shown property a row has no value for keeps its place in the view's order: named faintly, ready to fill. */
 .db-card-empty { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--text-faint); font-size: 12px; }
 .db-card-empty-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.db-prop-slots { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 0 -4px; }
-.db-prop-slots.is-inline { flex-wrap: nowrap; align-items: center; flex-shrink: 0; margin: 0; }
-.db-prop-slot {
-  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 4px;
-  color: var(--text-faint); cursor: default;
-  transition: background-color 90ms ease, color 90ms ease;
-}
-.db-prop-slot:hover, .db-prop-slot.is-editing { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-muted); }
-.db-prop-slots, .db-prop-slots.is-inline { opacity: 0; transition: opacity 120ms ease; }
-.db-card:hover .db-prop-slots, .db-card:focus-within .db-prop-slots, .db-prop-slots:has(.is-editing),
-.db-list-row:hover .db-prop-slots.is-inline, .db-list-row:focus-within .db-prop-slots.is-inline, .db-prop-slots.is-inline:has(.is-editing) { opacity: 1; }
-@media (hover: none) {
-  .db-prop-slots, .db-prop-slots.is-inline { opacity: 0.75; }
-}
-.db-card.is-dragging .db-prop-slots { opacity: 0; }
+.db-list-prop.is-empty .db-card-empty { color: color-mix(in srgb, var(--text-faint) 80%, transparent); }
 .db-card-editor-host { display: contents; }
 
 /* Empty / setup states */
@@ -970,9 +959,14 @@ button.db-prop-name-icon:hover { border-color: var(--border-strong); background:
   .db-calendar-weekday { padding: 5px 4px; font-size: 10.5px; }
   .db-calendar-num { min-width: 20px; height: 20px; padding: 0 3px; font-size: 11px; white-space: nowrap; }
   .db-calendar-day-head { justify-content: flex-start; }
-  .db-calendar-add { display: none; }
+  .db-calendar-add { margin-left: auto; }
   .db-gallery { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-  .db-list-props { display: none; }
+  /* Narrow: the properties go on their own line under the title. */
+  .db-list-row { flex-wrap: wrap; gap: 0 8px; }
+  .db-list-title { flex-basis: 0; min-width: 0; min-height: 34px; padding-top: 2px; }
+  .db-list-more { order: 2; }
+  .db-list-props { order: 3; flex-basis: 100%; justify-content: flex-start; gap: 3px 10px; padding: 0 0 9px 24px; }
+  .db-list-props:empty { display: none; }
 }
 /* Phone-width days are too narrow for property lines (the page has them): titles only. */
 @container db (max-width: 460px) {

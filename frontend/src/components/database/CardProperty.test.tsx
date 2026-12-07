@@ -138,13 +138,13 @@ describe("card properties", () => {
     expect(db.openRow).not.toHaveBeenCalled();
   });
 
-  it("shows empty editable properties as slots that fill them", () => {
+  it("shows empty editable properties in place, ready to fill", () => {
     const { db } = renderCard({ status: "todo" });
-    const slot = screen.getByRole("button", { name: "Add Owner" });
-    expect(slot.closest(".db-prop-slots")).toBeTruthy();
-    // Empty computed values get no slot.
+    const empty = screen.getByRole("button", { name: "Owner: empty" });
+    expect(empty.textContent).toContain("Owner");
+    // Empty computed values are left out.
     expect(screen.queryByRole("button", { name: /Days|Score/ })).toBeNull();
-    fireEvent.click(slot);
+    fireEvent.click(empty);
     const input = screen.getByRole("textbox", { name: "Owner" });
     fireEvent.change(input, { target: { value: "Sam" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -159,6 +159,10 @@ describe("card properties", () => {
     const lines = cardLines(db, view, target);
     expect(ids(lines.filled)).toEqual(["status", "owner", "done"]);
     expect(ids(lines.empty)).toEqual(["notes", "site"]);
+    // Shown lines keep the view's order, empty or not.
+    expect(ids(lines.shown)).toEqual(["status", "notes", "site", "owner", "done"]);
+    const moved = cardLines(db, { ...view, order: ["title", "site", "owner"] } as DatabaseView, target);
+    expect(ids(moved.shown)).toEqual(["site", "owner", "status", "notes", "done"]);
     // While an editor is open, "owner" keeps its slot even though it now has a value.
     const held = cardLines(db, view, target, undefined, { status: "todo" });
     expect(ids(held.filled)).toEqual(["status", "done"]);

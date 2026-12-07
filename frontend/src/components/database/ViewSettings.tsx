@@ -44,6 +44,7 @@ import {
 import { ChartSettings } from "./ChartSettings";
 import { CustomViewEditor } from "./CustomView";
 import { GraphSettings, graphSummary } from "./GraphSettings";
+import { GRAPH_SIZES, graphConfigOf, graphSizeOf } from "./graphViewData";
 import { FilterRuleEditor, PropertyPicker, SortList, filterSummary, starterGroup } from "./FilterSort";
 import { PropertyIcon, ViewGlyph, ViewIcon } from "./parts";
 import { SourcePicker } from "./SourcePicker";
@@ -63,7 +64,11 @@ export function switchLayout(db: DatabaseApi, viewId: string, type: ViewType) {
       const current = view.groupBy ? schema.properties.find((p) => p.id === view.groupBy) : undefined;
       if (!current || !BOARD_GROUP_TYPES.includes(valueType(current))) view.groupBy = fresh.groupBy;
     }
-    if (type === "calendar" && !view.dateProperty) view.dateProperty = fresh.dateProperty;
+    if (type === "calendar" && !view.dateProperty) {
+      // A view becoming a calendar for the first time starts as titles only, like a new calendar.
+      view.dateProperty = fresh.dateProperty;
+      view.hidden = [...fresh.hidden];
+    }
     if (type === "gallery" && !view.cardPreview) view.cardPreview = "cover";
     if (type === "chart" && !view.chart) view.chart = fresh.chart;
     if (type === "graph" && !view.graph) view.graph = fresh.graph;
@@ -254,6 +259,35 @@ export function ViewSettings({ db, view, anchor, onClose, onDuplicate, onDelete,
                 </div>
               </Row>
             </>
+          ) : null}
+          {view.type === "graph" ? (
+            <Row label="Size">
+              <div className="db-segmented" role="radiogroup" aria-label="Graph size">
+                {[...(source ? [] : [{ id: "fill", name: "Fill", title: "Fill the page", height: 0 }]), ...GRAPH_SIZES].map((size) => {
+                  const on = graphSizeOf(graphConfigOf(view, db.schema), !!source) === size.id;
+                  return (
+                    <button
+                      key={size.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      className={on ? "is-active" : ""}
+                      title={`${size.title} (${size.height ? `${size.height}px` : "rest of the pane"})`}
+                      onClick={() =>
+                        set((target) => {
+                          const graph = { ...target.graph };
+                          if (size.height) graph.height = size.height;
+                          else delete graph.height;
+                          target.graph = graph;
+                        })
+                      }
+                    >
+                      {size.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </Row>
           ) : null}
           {view.type === "calendar" ? (
             <Row label="Show calendar by">
@@ -526,7 +560,11 @@ function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseV
   const { schema } = db;
   const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
-  const ids = orderedPropertyIds(schema, view);
+  // Only a table can move its title column; every other layout always leads with the title,
+  // so there it stays pinned at the top of the list: not draggable and not a place to drop.
+  const titleMoves = view.type === "table";
+  const ordered = orderedPropertyIds(schema, view);
+  const ids = titleMoves ? ordered : [TITLE_ID, ...ordered.filter((id) => id !== TITLE_ID)];
   const needle = query.trim().toLowerCase();
   const properties = ids
     .map((id) => propertyById(schema, id))
@@ -535,7 +573,7 @@ function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseV
   const hidden = new Set(view.hidden);
   const anyShown = schema.properties.some((p) => !hidden.has(p.id));
   // A filtered list hides the neighbours a drop is placed between, so moving waits for an empty search.
-  const canMove = !needle && !db.locked && properties.length > 1;
+  const canMove = !needle && !db.locked && properties.filter((p) => titleMoves || p.id !== TITLE_ID).length > 1;
   const onDrop = (source: string, targetId: string, after: boolean) => {
     if (source === targetId) return;
     const index = ids.indexOf(targetId);
@@ -568,13 +606,14 @@ function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseV
         {properties.map((property) => {
           const isTitle = property.id === TITLE_ID;
           const isHidden = hidden.has(property.id);
+          const movable = canMove && (titleMoves || !isTitle);
           return (
             <div
               key={property.id}
-              className={`db-settings-prop ${canMove ? "is-movable" : ""}`}
-              data-reorder-id={canMove ? property.id : undefined}
+              className={`db-settings-prop ${movable ? "is-movable" : ""}`}
+              data-reorder-id={movable ? property.id : undefined}
               onPointerDown={
-                canMove
+                movable
                   ? (event) => {
                       if ((event.target as HTMLElement).closest("button")) return;
                       if (list.current) startReorder(event, { axis: "y", container: list.current, id: property.id, onDrop, autoScroll: true });
@@ -582,7 +621,7 @@ function PropertiesPage({ db, view, onBack }: { db: DatabaseApi; view: DatabaseV
                   : undefined
               }
             >
-              <span className="db-grip" aria-hidden>{canMove ? <GripVertical size={13} /> : null}</span>
+              <span className="db-grip" aria-hidden>{movable ? <GripVertical size={13} /> : null}</span>
               <PropertyIcon property={property} />
               <span className={`db-settings-prop-name ${isHidden ? "is-muted" : ""}`}>{property.name || (isTitle ? "Name" : "Untitled")}</span>
               {isTitle ? null : (

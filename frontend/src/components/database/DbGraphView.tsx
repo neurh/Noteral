@@ -72,8 +72,9 @@ export function DbGraphView({ db, view, rows, inline = false, onOpenSettings, on
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const paneHeight = usePaneHeight(rootRef, !inline, 320);
-  const height = inline ? config.height : (paneHeight ?? 520);
+  const fill = !inline && !config.fixedHeight;
+  const paneHeight = usePaneHeight(rootRef, fill, 320);
+  const height = fill ? (paneHeight ?? 520) : config.height;
 
   const canvas = useRef<GraphCanvasHandle>(null);
   const [selected, setSelected] = useState("");

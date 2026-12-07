@@ -943,7 +943,11 @@ export function newView(type: ViewType, schema?: DatabaseSchema, name?: string):
     widths: {},
   };
   if (schema) {
-    if (type === "board") view.groupBy = schema.properties.find((p) => p.type === "status" || p.type === "select")?.id;
+    if (type === "board") {
+      view.groupBy = schema.properties.find((p) => p.type === "status" || p.type === "select")?.id;
+      // The columns already say it; the cards can show it too from the view's properties.
+      if (view.groupBy) view.hidden = [view.groupBy];
+    }
     if (type === "calendar") {
       view.dateProperty = schema.properties.find((p) => p.type === "date")?.id;
       // Calendar entries start as titles only; properties are turned on in settings.

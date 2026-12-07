@@ -146,7 +146,6 @@ export function BoardView({ db, view, rows, onAddRow, editTitleFor, clearEditTit
                   db={db}
                   view={view}
                   row={row}
-                  hideProperty={property.id}
                   editingTitle={editTitleFor === row.id}
                   onTitleDone={clearEditTitle}
                   dragging={drag?.rowId === row.id}

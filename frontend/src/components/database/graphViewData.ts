@@ -46,6 +46,21 @@ export interface ResolvedGraphConfig {
   arrows: boolean;
   spacing: number;
   height: number;
+  /** A height was chosen. Page databases then use it instead of filling the pane. */
+  fixedHeight: boolean;
+}
+
+/** The layout settings' size presets. Page databases also offer "fill" (no height): the rest of the pane. */
+export const GRAPH_SIZES = [
+  { id: "small", name: "S", title: "Small", height: 300 },
+  { id: "medium", name: "M", title: "Medium", height: GRAPH_INLINE_HEIGHT },
+  { id: "large", name: "L", title: "Large", height: 640 },
+] as const;
+
+/** The preset a height matches, if any. */
+export function graphSizeOf(config: Pick<ResolvedGraphConfig, "height" | "fixedHeight">, inline: boolean): string {
+  if (!config.fixedHeight && !inline) return "fill";
+  return GRAPH_SIZES.find((size) => size.height === config.height)?.id ?? "";
 }
 
 /** Properties whose options can colour or group nodes. */
@@ -87,7 +102,8 @@ export function graphConfigOf(view: Pick<DatabaseView, "graph">, schema: Databas
   const label = typeof raw.label === "string" && (raw.label === TITLE_ID || (byId.has(raw.label) && byId.get(raw.label)!.type !== "button")) ? raw.label : TITLE_ID;
   const labels: GraphLabels = raw.labels === "all" || raw.labels === "none" ? raw.labels : "auto";
   const spacing = typeof raw.spacing === "number" && Number.isFinite(raw.spacing) ? clamp(raw.spacing, 0.5, 2) : 1;
-  const height = typeof raw.height === "number" && Number.isFinite(raw.height) ? Math.round(clamp(raw.height, GRAPH_MIN_HEIGHT, GRAPH_MAX_HEIGHT)) : GRAPH_INLINE_HEIGHT;
+  const fixedHeight = typeof raw.height === "number" && Number.isFinite(raw.height);
+  const height = fixedHeight ? Math.round(clamp(raw.height!, GRAPH_MIN_HEIGHT, GRAPH_MAX_HEIGHT)) : GRAPH_INLINE_HEIGHT;
   return {
     relations,
     pageLinks: raw.pageLinks !== false,
@@ -101,6 +117,7 @@ export function graphConfigOf(view: Pick<DatabaseView, "graph">, schema: Databas
     arrows: raw.arrows === true,
     spacing,
     height,
+    fixedHeight,
   };
 }
 

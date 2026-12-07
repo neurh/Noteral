@@ -51,7 +51,8 @@ export function compactGraphConfig(config: ResolvedGraphConfig, schema: Database
   if (config.orphans !== base.orphans) out.orphans = config.orphans;
   if (config.arrows !== base.arrows) out.arrows = config.arrows;
   if (config.spacing !== base.spacing) out.spacing = config.spacing;
-  if (config.height !== base.height) out.height = config.height;
+  // Kept even at the default: on a page database any height replaces filling the pane.
+  if (config.fixedHeight) out.height = config.height;
   return out;
 }
 
@@ -150,15 +151,16 @@ export function GraphSettings({ db, view }: GraphSettingsProps) {
         </Row>
         <Toggle label="Unconnected rows" on={config.orphans} onChange={(on) => set({ orphans: on })} />
         <Toggle label="Arrows" on={config.arrows} onChange={(on) => set({ arrows: on })} />
-        <Row label="Inline height">
+        <Row label="Height">
           <NumberField
-            label="Inline height in pixels"
+            label="Height in pixels"
             value={config.height}
             placeholder={String(GRAPH_INLINE_HEIGHT)}
             min={GRAPH_MIN_HEIGHT}
             max={GRAPH_MAX_HEIGHT}
             step={20}
-            onCommit={(height) => set({ height: height ?? GRAPH_INLINE_HEIGHT })}
+            // Clearing it goes back to the default: the inline height, or filling the pane.
+            onCommit={(height) => set(height === undefined ? { height: GRAPH_INLINE_HEIGHT, fixedHeight: false } : { height, fixedHeight: true })}
           />
         </Row>
       </Section>

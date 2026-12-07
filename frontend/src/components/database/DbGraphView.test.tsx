@@ -56,6 +56,12 @@ describe("DbGraphView", () => {
     expect(container.querySelector(".db-graph-stage")?.getAttribute("style")).toContain("height: 420px");
   });
 
+  it("uses a chosen height on a page database instead of filling the pane", () => {
+    const sized = { ...view, graph: { pageLinks: false, height: 640 } } as DatabaseView;
+    const { container } = render(<DbGraphView db={api()} view={sized} rows={rows} />);
+    expect(container.querySelector(".db-graph-stage")?.getAttribute("style")).toContain("height: 640px");
+  });
+
   it("finds rows and reports the match count", () => {
     render(<DbGraphView db={api()} view={view} rows={rows} inline />);
     const find = screen.getByLabelText("Find in graph");

@@ -150,17 +150,10 @@ export function RowCard({ db, view, row, hideProperty, editingTitle, onTitleDone
             <span className="db-card-title-text">{row.meta.title || "Untitled"}</span>
           )}
         </div>
-        {lines.filled.map((property) => (
+        {/* In the view's order; an empty one shows faintly by name, ready to fill. */}
+        {lines.shown.map((property) => (
           <CardProperty key={property.id} db={db} row={row} property={property} className={`db-card-prop type-${property.type}`} checkboxName />
         ))}
-        {lines.empty.length ? (
-          // Empty properties the card can fill: a quiet row of icons that shows on hover / focus.
-          <div className="db-prop-slots">
-            {lines.empty.map((property) => (
-              <CardProperty key={property.id} as="span" db={db} row={row} property={property} className="db-prop-slot" slot />
-            ))}
-          </div>
-        ) : null}
       </div>
       <button
         type="button"
@@ -248,14 +241,7 @@ function ListRow({ db, view, row, editingTitle, onTitleDone }: { db: DatabaseApi
         <span className="db-list-title">{row.meta.title || "Untitled"}</span>
       )}
       <span className="db-list-props">
-        {lines.empty.length ? (
-          <span className="db-prop-slots is-inline">
-            {lines.empty.map((property) => (
-              <CardProperty key={property.id} as="span" db={db} row={row} property={property} className="db-prop-slot" slot />
-            ))}
-          </span>
-        ) : null}
-        {lines.filled.map((property) => (
+        {lines.shown.map((property) => (
           <CardProperty key={property.id} as="span" db={db} row={row} property={property} className={`db-list-prop type-${property.type}`} />
         ))}
       </span>

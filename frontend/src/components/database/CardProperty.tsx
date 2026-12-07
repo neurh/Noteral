@@ -39,8 +39,14 @@ function hasValue(row: DatabaseRow, property: Property, values: RowValues = row.
 export interface CardLines {
   /** Visible properties with a value, in view order (checkboxes always count). */
   filled: Property[];
-  /** Visible properties without one that the card can fill, as quiet slots. Read-only empties stay hidden. */
+  /** Visible properties without one that the card can fill. Read-only empties stay hidden. */
   empty: Property[];
+  /**
+   * `filled` and `empty` together, in view order: what a card or list row
+   * shows, so moving or showing a property in the view's settings shows
+   * there even on rows where it is still empty.
+   */
+  shown: Property[];
 }
 
 /**
@@ -49,13 +55,15 @@ export interface CardLines {
  * its place until the editor closes); the lines still show the live values.
  */
 export function cardLines(db: DatabaseApi, view: DatabaseView, row: DatabaseRow, hide?: string, layout?: RowValues): CardLines {
-  const lines: CardLines = { filled: [], empty: [] };
+  const lines: CardLines = { filled: [], empty: [], shown: [] };
   for (const id of visiblePropertyIds(db.schema, view)) {
     if (id === TITLE_ID || id === hide) continue;
     const property = propertyById(db.schema, id);
     if (!property) continue;
     if (hasValue(row, property, layout)) lines.filled.push(property);
     else if (canEditOnCard(property)) lines.empty.push(property);
+    else continue;
+    lines.shown.push(property);
   }
   return lines;
 }
@@ -100,11 +108,6 @@ interface CardPropertyProps {
   className: string;
   /** Checkboxes show their name beside the box (cards and calendar entries; lists don't). */
   checkboxName?: boolean;
-  /**
-   * An empty property's slot: its icon (named by the tooltip) that fills it.
-   * It stays a slot while its editor is open, even once the value is set.
-   */
-  slot?: boolean;
   /** Narrowest width of a text editor laid over the line. */
   editorWidth?: number;
 }
@@ -114,7 +117,7 @@ interface CardPropertyProps {
  * Space on) an editable value opens the table's cell editor over it instead of
  * opening the page; read-only values let the click through to the card.
  */
-export function CardProperty({ db, row, property, as: Tag = "div", className, checkboxName, slot, editorWidth = 240 }: CardPropertyProps) {
+export function CardProperty({ db, row, property, as: Tag = "div", className, checkboxName, editorWidth = 240 }: CardPropertyProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLElement | null>(null);
   const hold = useRowHoldApi();
@@ -166,7 +169,7 @@ export function CardProperty({ db, row, property, as: Tag = "div", className, ch
 
   const empty = !hasValue(row, property);
   const text = empty ? "" : cellText(row, property);
-  const label = slot ? `Add ${property.name}` : empty ? `${property.name}: empty` : `${property.name}: ${text}`;
+  const label = empty ? `${property.name}: empty` : `${property.name}: ${text}`;
 
   /** Links and page chips inside the value edit it too; Ctrl / ⌘ / middle click still follows them. */
   function onClickCapture(event: MouseEvent<HTMLElement>) {
@@ -184,8 +187,8 @@ export function CardProperty({ db, row, property, as: Tag = "div", className, ch
       ref={(node: HTMLElement | null) => {
         ref.current = node;
       }}
-      className={`${className} is-editable${open ? " is-editing" : ""}${empty ? " is-empty" : ""}${slot ? " is-slot" : ""}`}
-      title={slot ? `Add ${property.name}` : property.name}
+      className={`${className} is-editable${open ? " is-editing" : ""}${empty ? " is-empty" : ""}`}
+      title={property.name}
       role="button"
       tabIndex={0}
       aria-haspopup="dialog"
@@ -207,9 +210,7 @@ export function CardProperty({ db, row, property, as: Tag = "div", className, ch
         }
       }}
     >
-      {slot ? (
-        <PropertyIcon property={property} size={13} />
-      ) : empty ? (
+      {empty ? (
         <span className="db-card-empty">
           <PropertyIcon property={property} size={12} />
           <span className="db-card-empty-name">{property.name}</span>
