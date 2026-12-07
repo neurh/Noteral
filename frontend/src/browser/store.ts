@@ -2,9 +2,11 @@ import { create } from "zustand";
 import { api, errorMessage, type BrowsePage } from "../lib/api";
 import { isWebTab, useAppStore } from "../store";
 import {
+  cleanLocation,
   currentLocation,
   emptyBrowserData,
   go,
+  isDirectFrame,
   isWebLocation,
   navigate as navigateTab,
   unwrapRedirect,
@@ -50,13 +52,17 @@ export interface BrowserView {
   reader?: ReaderState;
   /** A background tab put to sleep (see tabSleep.ts): its page frame is unloaded until shown. */
   asleep?: boolean;
+  /** A site loaded directly (Google, Bing) has reported a page since the frame was pointed at it. */
+  reported?: boolean;
 }
 
 /** A message from the bridge script inside a page frame (internal/web/frame_bridge.js). */
 export type FrameMessage =
   | { type: "location"; url: string; status?: number; error?: string; soft?: "push" | "replace" }
   | { type: "page"; url: string; status?: number; error?: string; title?: string; icon?: string }
-  | { type: "title"; title?: string };
+  | { type: "title"; title?: string }
+  /** From frame_direct.js, in sites loaded directly: a page the frame shows, or its new title. */
+  | { type: "direct"; url: string; title?: string; soft?: "push" | "replace" | "title" };
 
 interface BrowserStore {
   workspaceId: string;
@@ -185,7 +191,15 @@ export const useBrowserStore = create<BrowserStore>((set, get) => {
     set((state) => ({
       views: {
         ...state.views,
-        [tabId]: { location, frameSrc: location, frameKey, loading: isWebLocation(location), icon: previous?.location === location ? previous.icon : undefined },
+        [tabId]: {
+          location,
+          frameSrc: location,
+          frameKey,
+          loading: isWebLocation(location),
+          icon: previous?.location === location ? previous.icon : undefined,
+          // The frame stays on the page it showed when nothing about it changes.
+          reported: frameKey === previous?.frameKey && previous.frameSrc === location ? previous.reported : undefined,
+        },
       },
     }));
     if (tab.mode === "reader") void loadReader(tabId, force);
@@ -229,6 +243,42 @@ export const useBrowserStore = create<BrowserStore>((set, get) => {
     const title = titleForLocation(location, tidyTitle(raw, location));
     updateTab(tabId, (tab) => (currentLocation(tab) !== location || tab.title === title ? tab : { ...tab, title }));
     return title;
+  };
+
+  /**
+   * A site loaded directly moved its frame: a link, a search typed into the
+   * site, or its own script. The tab follows. A page outside the site (one
+   * of its results) loads again through the app, like any other page.
+   */
+  const directMessage = (tabId: string, view: BrowserView, message: Extract<FrameMessage, { type: "direct" }>) => {
+    if (!isDirectFrame(view.frameSrc)) return;
+    const address = normalizeUrl(message.url);
+    if (!address) return;
+    const url = cleanLocation(address);
+    const reader = get().tab(tabId).mode === "reader";
+    if (message.soft === "title") {
+      if (url === view.location && !reader) {
+        const title = setTitle(tabId, url, message.title ?? "");
+        if (title !== titleForLocation(url)) updateData((data) => recordVisit(data, url, title));
+      }
+      return;
+    }
+    const target = unwrapRedirect(url);
+    if (target !== url || !isDirectFrame(target)) {
+      get().navigate(tabId, target, { replace: !view.reported && message.soft !== "push" });
+      return;
+    }
+    if (url !== view.location) {
+      // The first page after the app pointed the frame somewhere is that
+      // load (a redirect at most); later ones are new pages.
+      const push = message.soft === "push" || (!message.soft && view.reported);
+      updateTab(tabId, (tab) => (push ? navigateTab(tab, url) : replaceLocation(tab, url)));
+    }
+    patchView(tabId, { location: url, reported: true, loading: message.soft ? view.loading : false });
+    if (reader) return;
+    const raw = message.title?.trim() ?? "";
+    const title = raw ? setTitle(tabId, url, raw) : "";
+    if (!message.soft) updateData((data) => recordVisit(data, url, title));
   };
 
   return {
@@ -280,6 +330,10 @@ export const useBrowserStore = create<BrowserStore>((set, get) => {
       if (!view) return;
       if (message.type === "title") {
         if (get().tab(tabId).mode !== "reader") setTitle(tabId, view.location, message.title ?? "");
+        return;
+      }
+      if (message.type === "direct") {
+        directMessage(tabId, view, message);
         return;
       }
       const url = normalizeUrl(message.url) ?? "";

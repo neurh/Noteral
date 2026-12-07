@@ -422,16 +422,24 @@ export const FRAME_PARAM = "__noteral";
 /**
  * Sites that only work as themselves: their pages need scripts and cookies
  * that can't run through the app, and they allow being framed directly.
- * These load straight from the site; links opened inside them stay there.
+ * These load straight from the site. Where the webview can run a script in
+ * every frame (WebKitGTK, internal/web/frame_direct.js), it reports where the frame goes
+ * and hands links that leave the site back to the app; keep its list in step.
  */
-const DIRECT_SITES: { root: string; param?: [string, string] }[] = [
-  { root: "google.com", param: ["igu", "1"] },
-  { root: "bing.com" },
+const DIRECT_SITES: { root: string; param?: [string, string]; redirects: string[] }[] = [
+  { root: "google.com", param: ["igu", "1"], redirects: ["/url", "/goto"] },
+  { root: "bing.com", redirects: ["/ck/a"] },
 ];
 
 function directSite(location: string) {
   const host = hostOf(location);
-  return host ? DIRECT_SITES.find((site) => onHost(host, site.root)) : undefined;
+  // The search sites themselves, not their other services (play.google.com,
+  // maps.google.com), which refuse to be framed and load through the app.
+  const site = host ? DIRECT_SITES.find((item) => host === item.root) : undefined;
+  // Result redirects (Google's /goto links are opaque) load through the app,
+  // which follows them to the result, so it opens there and not in the frame.
+  if (site && site.redirects.includes(new URL(location).pathname)) return undefined;
+  return site;
 }
 
 export function isDirectFrame(location: string): boolean {
@@ -503,6 +511,20 @@ export function unwrapRedirect(location: string): string {
   let target: string | null = null;
   if (onHost(host, "duckduckgo.com") && url.pathname === "/l/") target = url.searchParams.get("uddg");
   else if (onHost(host, "google.com") && url.pathname === "/url") target = url.searchParams.get("q") ?? url.searchParams.get("url");
-  if (!target) return location;
+  else if (onHost(host, "bing.com") && url.pathname === "/ck/a") target = bingTarget(url.searchParams.get("u"));
+  // Some carry an opaque token instead of the address; those load as they are.
+  if (!target || !/^https?:\/\//i.test(target)) return location;
   return normalizeUrl(target) ?? location;
+}
+
+/** Bing's result links carry the address as "a1" + base64url. */
+function bingTarget(value: string | null): string | null {
+  if (!value?.startsWith("a1")) return null;
+  try {
+    const base64 = value.slice(2).replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4)), (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
 }

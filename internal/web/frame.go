@@ -40,6 +40,16 @@ const (
 //go:embed frame_bridge.js
 var frameBridge string
 
+// DirectFrameScript is run by the webview, where it can be, in every frame.
+// It only acts in the in-app browser's frame when that holds a site loaded
+// straight from the web (Google, Bing; see DIRECT_SITES in
+// frontend/src/browser/model.ts), which the bridge above never reaches: it
+// reports where the frame goes, so the address bar and clips follow, and
+// hands links that leave the site back to the app.
+//
+//go:embed frame_direct.js
+var DirectFrameScript string
+
 // frameJar keeps the cookies browser pages set, in memory only, for as long
 // as the app runs. Sites need them for consent screens and redirects; they
 // are never shared with the assistant or plugin requests.

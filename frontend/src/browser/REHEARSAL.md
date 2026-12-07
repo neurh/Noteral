@@ -63,7 +63,8 @@ Known limits:
 - Sites behind bot checks (Startpage's "Verifying", Brave rate limits) may
   not load through the app; Open in system browser is in the More menu.
 - Inside directly framed sites (Google, Bing) the address bar can't follow
-  clicks; results still open.
+  clicks; results still open. (Fixed on Linux in round 4, below; Windows and
+  macOS still have this limit.)
 - Sign-in and upload forms (POST with password/file) open in the system
   browser — the proxy is GET-only and keeps no logins.
 
@@ -115,3 +116,36 @@ hides them otherwise. Google and Bing load directly, so they keep their own.
 
 Known: MDN's live-example iframes (mdnplay.dev) answer 403 to framed loads;
 that is the site's own check, not the proxy.
+
+## Round 4 — the tab follows Google and Bing (2026-12-06)
+
+Asked for: after opening a Google result, the address bar and Clip stayed on
+Google while the frame showed the result.
+
+Why: Google and Bing load straight into the page frame (`DIRECT_SITES`,
+model.ts), so the proxy's bridge isn't in them and the app never heard where
+the frame went. Result links (Google's `/goto?url=…` tokens) navigated inside
+the frame.
+
+Fix: on WebKitGTK the webview runs `internal/web/frame_direct.js` in every
+frame (`frame_direct_linux.go`, added once the window's runtime is ready). It
+only acts in a browser page frame on google.com / bing.com (www. or not):
+- reports each page and title (`type: "direct"`); the store
+  (`directMessage`) moves the address bar, history and tab title with it, the
+  first report after a load replacing the entry and later ones pushing;
+- hands links that leave the site, and the sites' result redirects, to the
+  app (`navigate`), which opens them through the proxy like any page; a page
+  outside the site that still lands in the frame is reloaded through the app;
+- forwards the browser shortcuts, as the bridge does.
+Only the search hosts load directly now: play.google.com, maps.google.com and
+other services refuse framing and go through the proxy. Google `/goto` and
+`/url?url=<token>` links load through the proxy, which follows the redirect.
+
+Rehearsed: script against live Google in WebKitGTK 2.54 (python harness:
+page and title reports, click on a `/goto` result → `navigate`); the app
+(server build + Chromium, script added to every frame) searching Google →
+address bar on google.com/search → click the first result → address bar
+`https://zapier.com/blog/best-note-taking-apps/`, page through the proxy →
+Clip → Link only saved the zapier address → Back → Google again → page 2 of
+results → address bar on `start=10`. Desktop gtk3 build starts and adds the
+script.

@@ -176,5 +176,21 @@ describe("redirects", () => {
     expect(unwrapRedirect("https://www.google.com/url?q=https://example.com/a&sa=U")).toBe("https://example.com/a");
     expect(unwrapRedirect("https://duckduckgo.com/l/?uddg=javascript%3Aalert(1)")).toBe("https://duckduckgo.com/l/?uddg=javascript%3Aalert(1)");
     expect(unwrapRedirect("https://example.com/l/?uddg=https%3A%2F%2Fx.com")).toBe("https://example.com/l/?uddg=https%3A%2F%2Fx.com");
+    const bing = `a1${btoa("https://example.com/b?c=1").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+    expect(unwrapRedirect(`https://www.bing.com/ck/a?!&&p=x&u=${bing}&ntb=1`)).toBe("https://example.com/b?c=1");
+    // Opaque tokens stay as they are: the app follows them through the proxy.
+    expect(unwrapRedirect("https://www.google.com/url?sa=t&url=CAESaQ&usg=x")).toBe("https://www.google.com/url?sa=t&url=CAESaQ&usg=x");
+  });
+
+  it("loads search engines' result redirects through the app, not in their frame", async () => {
+    const { isDirectFrame } = await import("./model");
+    expect(isDirectFrame("https://www.google.com/search?q=x")).toBe(true);
+    expect(isDirectFrame("https://www.google.com/goto?url=CAES&gsessionid=x")).toBe(false);
+    expect(isDirectFrame("https://www.google.com/url?url=CAES")).toBe(false);
+    expect(isDirectFrame("https://www.bing.com/ck/a?u=a1x")).toBe(false);
+    expect(isDirectFrame("https://www.bing.com/search?q=x")).toBe(true);
+    // Their other services refuse to be framed: those load through the app.
+    expect(isDirectFrame("https://play.google.com/store/apps/details?id=x")).toBe(false);
+    expect(isDirectFrame("https://google.com/search?q=x")).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -147,6 +148,13 @@ func main() {
 			})
 			restoreWindow(app, window, geometry)
 		}
+	})
+
+	// The webview exists once the app's page has loaded in it; the script
+	// applies to the browser frames that load after that.
+	var directFrameOnce sync.Once
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		directFrameOnce.Do(func() { application.InvokeSync(func() { injectDirectFrameScript(window) }) })
 	})
 
 	prepareQuit, abortQuit := setupCloseFlush(app, window, svc, st)
