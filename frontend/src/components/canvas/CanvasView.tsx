@@ -1156,6 +1156,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
           return next;
         }),
       ai: (anchor) => setAiMenu({ anchor }),
+      saveTemplate: (anchor) => setTemplateMenu({ anchor, at: null, save: true }),
       edgeReverse: () => {
         const id = selectedEdgeRef.current;
         const current = docRef.current.edges.find((e) => e.id === id);

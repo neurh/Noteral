@@ -96,7 +96,8 @@ export function Popover({ anchor, onClose, children, placement = "bottom-start",
       const box = node.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const w = box.width;
+      // A fixed width is known before it is applied: the first measure is the unstyled box.
+      const w = width ? Math.max(width, box.width) : box.width;
       const h = box.height;
       let left = current.left;
       let top = current.bottom + 4;

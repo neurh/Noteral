@@ -24,6 +24,7 @@ import {
   Hand,
   Image,
   LayoutGrid,
+  LayoutTemplate,
   Link2,
   Lock,
   LockOpen,
@@ -71,6 +72,7 @@ import {
   type CanvasNode,
   type EdgePathKind,
   type EdgeStyle,
+  type Point,
   type Rect,
   SHAPES,
   type ShapeKind,
@@ -569,6 +571,8 @@ export interface SelectionActions {
   edgeReverse: () => void;
   cardStyle: (patch: { font?: CardFont | null; border?: CardBorder | null; fill?: CardFill | null }) => void;
   ai?: (anchor: HTMLElement) => void;
+  /** Opens the "save as a template" form for the selected cards. */
+  saveTemplate?: (at: Point) => void;
 }
 
 interface SelectionBarProps {
@@ -916,6 +920,21 @@ export function SelectionBar({ doc, nodes, edge, view, screen, actions }: Select
             <MenuItem icon={<BringToFront size={15} />} label="Bring to front" keys="]" onClick={() => (actions.front(), close())} />
             <MenuItem icon={<SendToBack size={15} />} label="Send to back" keys="[" onClick={() => (actions.back(), close())} />
             {nodes.length > 1 ? <MenuItem icon={<LayoutGrid size={15} />} label="Tidy into a grid" onClick={() => (actions.tidy(), close())} /> : null}
+            {actions.saveTemplate && nodes.length ? (
+              <>
+                <div className="db-menu-sep" />
+                <MenuItem
+                  icon={<LayoutTemplate size={15} />}
+                  label="Save as template…"
+                  onClick={() => {
+                    // A point, not the button: the bar re-renders under the form.
+                    const box = menu.anchor.getBoundingClientRect();
+                    close();
+                    actions.saveTemplate?.({ x: box.left, y: box.bottom });
+                  }}
+                />
+              </>
+            ) : null}
           </div>
         </Popover>
       ) : null}

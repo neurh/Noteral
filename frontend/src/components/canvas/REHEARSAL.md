@@ -192,3 +192,7 @@ stays put; with the card unselected (shield), wheel over the video still pans.
   ring inside its frame; removed.
 - Checked at 1440×900 (light and dark) and 390×844 (server build, Playwright):
   no page errors, menus inside the viewport, no horizontal scroll at 390.
+- Selection bar ⋯ (More actions) now has "Save as template…", which opens the
+  save form under the bar. At 390 the form first opened half off-screen: the
+  popover measured its unstyled box before its fixed width applied, so the
+  edge clamp used the wrong width. Popover now clamps with the fixed width.
