@@ -10,6 +10,7 @@ import { captureBlocks } from "./lib/quickCapture";
 import { setTaskDuesInDoc } from "./lib/taskDue";
 import { completeRecurringInDoc, nextDueMessage, taskOptionsFor } from "./lib/taskRecurrence";
 import { GRAPH_TAB_ID, isGraphTab } from "./lib/graphTab";
+import { closeTerminalSession, createTerminalTabId, isTerminalTab } from "./lib/terminalTab";
 import { isCollectionTab, collectionTabId, type Collection } from "./lib/collectionTab";
 import { applyTheme, resolveTheme, type ResolvedTheme } from "./lib/theme";
 import { DEFAULT_HOME_BACKGROUND, HOME_TEMPLATES, backgroundForView, defaultCustomLayout, defaultTabSettings, homeViewKey, makeCustomView, normalizeHomeBackground, normalizeHomePrefs, type HomeBackgroundSettings, type HomePrefs, type HomeTemplate, normalizeCustomLayout, normalizeCustomView, normalizeCustomViews, normalizeHomeTabSettings, nextViewName, type HomeCustomLayout, type HomeCustomView, type HomeTabSettings } from "./lib/home";
@@ -208,6 +209,8 @@ interface AppState {
   openWebTab: (paneId?: string) => string;
   /** Focus the graph tab, opening it in the focused pane (or `paneId`) when it is not open anywhere. */
   openGraphTab: (paneId?: string) => void;
+  /** Open a new terminal tab (a new shell, in the home folder) and return its id. */
+  openTerminalTab: (paneId?: string) => string;
   /** Opens (or focuses) the tab for one collection. */
   openCollectionTab: (collection: Collection, paneId?: string) => void;
   updateHomeTab: (tabId: string, patch: Partial<HomeTabSettings>) => void;
@@ -441,11 +444,11 @@ export function isWebTab(tabId: string): boolean {
   return tabId.startsWith(WEB_TAB_PREFIX);
 }
 
-export { GRAPH_TAB_ID, isGraphTab, isCollectionTab };
+export { GRAPH_TAB_ID, isGraphTab, isCollectionTab, isTerminalTab };
 
-/** A tab that shows something other than a page: Home, the browser, the graph or a collection. */
+/** A tab that shows something other than a page: Home, the browser, the graph, a collection or a terminal. */
 export function isVirtualTab(tabId: string): boolean {
-  return isHomeTab(tabId) || isWebTab(tabId) || isGraphTab(tabId) || isCollectionTab(tabId);
+  return isHomeTab(tabId) || isWebTab(tabId) || isGraphTab(tabId) || isCollectionTab(tabId) || isTerminalTab(tabId);
 }
 
 export function createWebTabId(): string {
@@ -1204,6 +1207,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     return tabId;
   },
 
+  openTerminalTab: (paneId) => {
+    const tabId = createTerminalTabId();
+    set((state) => {
+      const layout = addTabToPane(state.layout, paneId ?? state.focusedPaneId, tabId);
+      const pane = paneOfTab(layout, tabId);
+      return {
+        ...layoutPatch(state, layout, pane?.id),
+        outline: [],
+        backlinks: [],
+        liveWordCount: 0,
+        liveBlockCount: 0,
+      };
+    });
+    scheduleTabs(get);
+    return tabId;
+  },
+
   openGraphTab: (paneId) => {
     if (paneOfTab(get().layout, GRAPH_TAB_ID)) {
       get().selectTab(GRAPH_TAB_ID);
@@ -1774,6 +1794,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const state = get();
     const pane = paneOfTab(state.layout, tabId);
     if (!pane) return;
+    closeTerminalSession(tabId);
     if (!isVirtualTab(tabId) && state.pages.some((page) => page.id === tabId)) {
       set((current) => ({ closedTabs: pushClosed(current.closedTabs, { pageId: tabId, paneId: pane.id }) }));
     }

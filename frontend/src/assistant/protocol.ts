@@ -71,20 +71,25 @@ function toolResultText(tool: ToolPart): { text: string; isError: boolean } {
   return { text: "Not run: the user stopped the response.", isError: true };
 }
 
-/** Text attachments go inline; binary ones are listed so the model knows they're there. */
+/** Text attachments go inline; binary ones are listed so the model knows they're there; sandbox copies are named. */
 function attachmentText(files: Attachment[], vision: boolean): string {
   const out: string[] = [];
   for (const file of files) {
+    if (file.kind === "file") {
+      out.push(file.sandboxPath ? `[File "${file.name}" (${file.size} bytes) is in the sandbox folder at ${file.sandboxPath}. Open it with sandbox.run, e.g. \`file ${file.sandboxPath}\` or \`unzip -l ${file.sandboxPath}\`.]` : `[File "${file.name}" was attached but couldn't be copied to the sandbox folder.]`);
+      continue;
+    }
     if (file.kind === "text") out.push(`<file name="${file.name}">\n${file.data}\n</file>`);
     else if (!file.data) out.push(`[${file.kind === "pdf" ? "PDF" : "Image"} "${file.name}" was attached earlier in the chat.]`);
     else if (!vision) out.push(`[${file.kind === "pdf" ? "PDF" : "Image"} "${file.name}" is attached, but this model can't read ${file.kind === "pdf" ? "PDFs" : "images"}. Say so if it matters.]`);
+    if (file.sandboxPath) out.push(`["${file.name}" is also in the sandbox folder at ${file.sandboxPath}.]`);
   }
   return out.join("\n");
 }
 
 /** Images/PDFs that go to the model as binary parts. */
 function binaryFiles(message: ChatMessage, vision: boolean): Attachment[] {
-  return vision ? (message.attachments ?? []).filter((file) => file.kind !== "text" && file.data) : [];
+  return vision ? (message.attachments ?? []).filter((file) => (file.kind === "image" || file.kind === "pdf") && file.data) : [];
 }
 
 export function userText(message: ChatMessage, vision = true): string {

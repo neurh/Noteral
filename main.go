@@ -103,6 +103,7 @@ func main() {
 		},
 	})
 	svc.SetApp(app)
+	service.StartTerminals(app)
 
 	geometry, hasGeometry := st.WindowGeometry()
 	width, height := restoredSize(geometry, hasGeometry)

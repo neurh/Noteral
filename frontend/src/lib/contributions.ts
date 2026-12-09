@@ -5,7 +5,7 @@
  * Two kinds of sources feed one registry:
  *  - running plugins (registered at runtime through the SDK; gone when the plugin stops),
  *  - customization layers (stored in customizations.json; made by the assistant or the user,
- *    toggled in Plugins → Created).
+ *    listed and toggled as customizations in the plugin manager).
  *
  * Anything that renders HTML runs in a sandboxed <ViewFrame> with the owner's permissions.
  */
@@ -19,6 +19,8 @@ import { POPUP_PLACEMENTS } from "./popups";
 import type { PopupPlacement } from "./popups";
 import { RAIL_DEFAULT_ORDER } from "./railLayout";
 import type { RailGroup } from "./railLayout";
+import { TOPBAR_DEFAULT_ORDER, isTopBarSide } from "./topBarLayout";
+import type { TopBarSide } from "./topBarLayout";
 
 export type OwnerKind = "plugin" | "layer";
 
@@ -114,6 +116,58 @@ export interface RailItemDef {
   /** Badge colour preset. */
   tone?: StatusTone;
   /** Draw the button pressed (like Settings while the settings are open). */
+  active?: boolean;
+}
+
+/** A button on the window's top bar. Click runs `command`, opens `popup` or shows sidebar `tab` (first one set). */
+export interface TopBarItemDef {
+  id: string;
+  title: string;
+  /** Emoji or icon name (see ICON_NAMES). */
+  icon: string;
+  /** Short text shown beside the icon (the button is icon-only without it). */
+  label?: string;
+  /** Longer hover text; defaults to the title. */
+  tooltip?: string;
+  side: TopBarSide;
+  /** Lower comes first within the side. Built-ins use 10, 20; the default is 50. */
+  order: number;
+  /** A command id to run on click (see commands.list). Plugin commands get { source: "topBar", item, anchor }. */
+  command?: string;
+  /** Click opens this popover under the button (a second click closes it). */
+  popup?: StatusPopupDef;
+  /** Click shows this right-sidebar tab (a tab id or key from sidebar.list); a second click hides the sidebar. */
+  tab?: string;
+  /** Small pill on the button's corner, e.g. an unread count. */
+  badge?: string;
+  /** Badge colour preset. */
+  tone?: StatusTone;
+  /** Draw the button pressed. */
+  active?: boolean;
+}
+
+export const PANE_ACTION_SLOTS = ["actions", "tabs"] as const;
+/** "actions": with split / maximize at the header's right end. "tabs": after the + new tab button. */
+export type PaneActionSlot = (typeof PANE_ACTION_SLOTS)[number];
+
+/** A button in every pane header. Click runs `command` (with the pane and its active tab) or opens `popup`. */
+export interface PaneActionDef {
+  id: string;
+  title: string;
+  /** Emoji or icon name (see ICON_NAMES). */
+  icon: string;
+  tooltip?: string;
+  slot: PaneActionSlot;
+  /** Lower comes first within the slot; the default is 50. */
+  order: number;
+  /** Show it in every pane ("all", the default) or only in the focused one. */
+  panes?: "all" | "focused";
+  /** A command id to run on click. Plugin commands get { source: "paneHeader", item, anchor, paneId, tabId, pageId? }. */
+  command?: string;
+  /** Click opens this popover under the button (a second click closes it). */
+  popup?: StatusPopupDef;
+  badge?: string;
+  tone?: StatusTone;
   active?: boolean;
 }
 
@@ -266,7 +320,7 @@ export interface MenuItemDef {
   danger?: boolean;
 }
 
-export const SETTING_TYPES = ["toggle", "text", "textarea", "number", "slider", "select", "color"] as const;
+export const SETTING_TYPES = ["toggle", "text", "textarea", "number", "slider", "select", "color", "secret", "multiselect", "list", "keybinding", "date"] as const;
 export type SettingType = (typeof SETTING_TYPES)[number];
 
 /** One user-editable option, shown on the plugin's Options screen. */
@@ -283,12 +337,18 @@ export interface SettingFieldDef {
   placeholder?: string;
   /** Group heading the field appears under. */
   section?: string;
+  /** Most entries a "list" or "multiselect" holds (default 50). */
+  maxItems?: number;
 }
 
 export interface ContributionSet {
   sidebarTabs: SidebarTabDef[];
   statusWidgets: StatusWidgetDef[];
   railItems: RailItemDef[];
+  /** Top bar buttons (optional so older stored sets still type-check). */
+  topBarItems?: TopBarItemDef[];
+  /** Pane header and tab strip buttons. */
+  paneActions?: PaneActionDef[];
   blockTypes: BlockTypeDef[];
   nodeTypes: NodeTypeDef[];
   /** Canvas card types. */
@@ -316,6 +376,8 @@ export interface Owned {
 export type SidebarTabContribution = SidebarTabDef & Owned;
 export type StatusWidgetContribution = StatusWidgetDef & Owned;
 export type RailItemContribution = RailItemDef & Owned;
+export type TopBarItemContribution = TopBarItemDef & Owned;
+export type PaneActionContribution = PaneActionDef & Owned;
 export type BlockTypeContribution = BlockTypeDef & Owned;
 export type NodeTypeContribution = NodeTypeDef & Owned;
 export type CardTypeContribution = CardTypeDef & Owned;
@@ -327,6 +389,8 @@ export interface ContributionSnapshot {
   sidebarTabs: SidebarTabContribution[];
   statusWidgets: StatusWidgetContribution[];
   railItems: RailItemContribution[];
+  topBarItems: TopBarItemContribution[];
+  paneActions: PaneActionContribution[];
   blockTypes: BlockTypeContribution[];
   nodeTypes: NodeTypeContribution[];
   cardTypes: CardTypeContribution[];
@@ -343,6 +407,8 @@ export const LIMITS = {
   sidebarTabs: 12,
   statusWidgets: 12,
   railItems: 6,
+  topBarItems: 6,
+  paneActions: 6,
   blockTypes: 40,
   nodeTypes: 20,
   cardTypes: 20,
@@ -358,7 +424,7 @@ export const TYPE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const LOCAL_ID = /^[a-zA-Z0-9][\w.-]{0,63}$/;
 
 export function emptySet(): ContributionSet {
-  return { sidebarTabs: [], statusWidgets: [], railItems: [], blockTypes: [], nodeTypes: [], cardTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [] };
+  return { sidebarTabs: [], statusWidgets: [], railItems: [], topBarItems: [], paneActions: [], blockTypes: [], nodeTypes: [], cardTypes: [], menuItems: [], settings: [], overlays: [], propertyTypes: [] };
 }
 
 // ── normalization (stored data and SDK input both go through here) ──────────
@@ -475,6 +541,56 @@ export function normalizeRailItem(value: unknown): RailItemDef | undefined {
   const tone = STATUS_TONES.find((entry) => entry === value.tone);
   if (tone && tone !== "default") item.tone = tone;
   if (value.active === true) item.active = true;
+  return item;
+}
+
+/** The parts top bar buttons and pane actions share with rail buttons. */
+function buttonExtras(value: Record<string, unknown>, out: { tooltip?: string; command?: string; popup?: StatusPopupDef; badge?: string; tone?: StatusTone; active?: boolean }) {
+  const tooltip = optStr(value.tooltip, 300);
+  if (tooltip) out.tooltip = tooltip;
+  const command = optStr(value.command, 160);
+  if (command) out.command = command;
+  const popup = normalizeStatusPopup(value.popup);
+  if (popup) out.popup = popup;
+  const badge = typeof value.badge === "number" && Number.isFinite(value.badge) ? String(value.badge) : optStr(value.badge, 12);
+  if (badge) out.badge = badge;
+  const tone = STATUS_TONES.find((entry) => entry === value.tone);
+  if (tone && tone !== "default") out.tone = tone;
+  if (value.active === true) out.active = true;
+}
+
+function buttonOrder(value: unknown, fallback: number): number {
+  const order = num(value);
+  return order === undefined ? fallback : Math.max(-1000, Math.min(1000, Math.round(order)));
+}
+
+export function normalizeTopBarItem(value: unknown): TopBarItemDef | undefined {
+  if (!isObject(value)) return undefined;
+  const id = str(value.id, 64);
+  if (!LOCAL_ID.test(id)) return undefined;
+  const title = optStr(value.title, 60);
+  const icon = optStr(value.icon, 32);
+  if (!title || !icon) return undefined;
+  const item: TopBarItemDef = { id, title, icon, side: isTopBarSide(value.side) ? value.side : "right", order: buttonOrder(value.order, TOPBAR_DEFAULT_ORDER) };
+  const label = optStr(value.label, 24);
+  if (label) item.label = label;
+  buttonExtras(value, item);
+  const tab = optStr(value.tab, 200);
+  if (tab) item.tab = tab;
+  return item;
+}
+
+export function normalizePaneAction(value: unknown): PaneActionDef | undefined {
+  if (!isObject(value)) return undefined;
+  const id = str(value.id, 64);
+  if (!LOCAL_ID.test(id)) return undefined;
+  const title = optStr(value.title, 60);
+  const icon = optStr(value.icon, 32);
+  if (!title || !icon) return undefined;
+  const slot = PANE_ACTION_SLOTS.find((entry) => entry === value.slot) ?? "actions";
+  const item: PaneActionDef = { id, title, icon, slot, order: buttonOrder(value.order, 50) };
+  if (value.panes === "focused") item.panes = "focused";
+  buttonExtras(value, item);
   return item;
 }
 
@@ -691,7 +807,9 @@ export function normalizeSettingField(value: unknown): SettingFieldDef | undefin
     const n = num(value[name]);
     if (n !== undefined) field[name] = n;
   }
-  if (type === "select") {
+  const maxItems = num(value.maxItems);
+  if (maxItems !== undefined && maxItems >= 1) field.maxItems = Math.min(500, Math.floor(maxItems));
+  if (type === "select" || type === "multiselect") {
     const options = (Array.isArray(value.options) ? value.options : [])
       .map((option) => {
         if (typeof option === "string") return { value: option.slice(0, 120), label: option.slice(0, 80) };
@@ -707,8 +825,18 @@ export function normalizeSettingField(value: unknown): SettingFieldDef | undefin
   if (value.default !== undefined) {
     const d = value.default;
     const ok =
-      type === "toggle" ? typeof d === "boolean" : type === "number" || type === "slider" ? num(d) !== undefined : typeof d === "string" && d.length <= 20_000;
-    if (ok) field.default = d;
+      type === "secret"
+        ? false
+        : type === "toggle"
+          ? typeof d === "boolean"
+          : type === "number" || type === "slider"
+            ? num(d) !== undefined
+            : type === "list" || type === "multiselect"
+              ? Array.isArray(d) && d.every((item) => typeof item === "string" && item.length <= 500) && (type === "list" || d.every((item) => field.options?.some((option) => option.value === item)))
+              : type === "date"
+                ? typeof d === "string" && (d === "" || /^\d{4}-\d{2}-\d{2}$/.test(d))
+                : typeof d === "string" && d.length <= 20_000;
+    if (ok) field.default = Array.isArray(d) ? [...d] : d;
   }
   return field;
 }
@@ -717,8 +845,9 @@ export function normalizeSettingField(value: unknown): SettingFieldDef | undefin
 export function settingDefaults(fields: readonly SettingFieldDef[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const field of fields) {
-    if (field.default !== undefined) out[field.key] = field.default;
+    if (field.default !== undefined) out[field.key] = Array.isArray(field.default) ? [...field.default] : field.default;
     else if (field.type === "toggle") out[field.key] = false;
+    else if (field.type === "list" || field.type === "multiselect") out[field.key] = [];
   }
   return out;
 }
@@ -744,6 +873,8 @@ export function normalizeSet(value: unknown): ContributionSet {
     sidebarTabs: uniqueBy(list(v.sidebarTabs, normalizeSidebarTab), (t) => t.id, LIMITS.sidebarTabs),
     statusWidgets: uniqueBy(list(v.statusWidgets, normalizeStatusWidget), (t) => t.id, LIMITS.statusWidgets),
     railItems: uniqueBy(list(v.railItems, normalizeRailItem), (t) => t.id, LIMITS.railItems),
+    topBarItems: uniqueBy(list(v.topBarItems, normalizeTopBarItem), (t) => t.id, LIMITS.topBarItems),
+    paneActions: uniqueBy(list(v.paneActions, normalizePaneAction), (t) => t.id, LIMITS.paneActions),
     blockTypes: uniqueBy(list(v.blockTypes, normalizeBlockType), (t) => t.type, LIMITS.blockTypes),
     nodeTypes: uniqueBy(list(v.nodeTypes, normalizeNodeType), (t) => t.type, LIMITS.nodeTypes),
     cardTypes: uniqueBy(list(v.cardTypes, normalizeCardType), (t) => t.type, LIMITS.cardTypes),
@@ -784,6 +915,8 @@ function build(): ContributionSnapshot {
   const sidebarTabs: SidebarTabContribution[] = [];
   const statusWidgets: StatusWidgetContribution[] = [];
   const railItems: RailItemContribution[] = [];
+  const topBarItems: TopBarItemContribution[] = [];
+  const paneActions: PaneActionContribution[] = [];
   const blockTypeMap = new Map<string, BlockTypeContribution>();
   const nodeTypeMap = new Map<string, NodeTypeContribution>();
   const cardTypeMap = new Map<string, CardTypeContribution>();
@@ -795,6 +928,8 @@ function build(): ContributionSnapshot {
     for (const tab of source.sidebarTabs) sidebarTabs.push({ ...tab, ...owned, key: `${key}:${tab.id}` });
     for (const widget of source.statusWidgets) statusWidgets.push({ ...widget, ...owned, key: `${key}:${widget.id}` });
     for (const item of source.railItems ?? []) railItems.push({ ...item, ...owned, key: `${key}:${item.id}` });
+    for (const item of source.topBarItems ?? []) topBarItems.push({ ...item, ...owned, key: `${key}:${item.id}` });
+    for (const item of source.paneActions ?? []) paneActions.push({ ...item, ...owned, key: `${key}:${item.id}` });
     // First registration of a type wins; later duplicates are ignored.
     for (const block of source.blockTypes) if (!blockTypeMap.has(block.type)) blockTypeMap.set(block.type, { ...block, ...owned, key: `${key}:${block.type}` });
     for (const item of source.menuItems ?? []) menuItems.push({ ...item, ...owned, key: `${key}:${item.id}` });
@@ -805,10 +940,13 @@ function build(): ContributionSnapshot {
   }
   statusWidgets.sort((a, b) => a.order - b.order);
   overlays.sort((a, b) => a.order - b.order);
+  paneActions.sort((a, b) => a.order - b.order);
   return {
     sidebarTabs,
     statusWidgets,
     railItems,
+    topBarItems,
+    paneActions,
     blockTypes: [...blockTypeMap.values()],
     nodeTypes: [...nodeTypeMap.values()],
     cardTypes: [...cardTypeMap.values()],

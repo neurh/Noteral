@@ -1,0 +1,43 @@
+/* Buttons plugins add to the top bar and to pane headers (components/TopBar.tsx,
+   components/PaneActions.tsx), and the top bar items the user moved off their default side.
+   The chrome variables these read (--topbar-color…) are set by layout.setChrome
+   (lib/chrome.ts) and fall back to the values the app ships with. Uses the app's tokens only. */
+
+.topbar .icon-button { color: var(--topbar-color, var(--text-muted)); }
+.topbar .icon-button:hover { color: var(--text); }
+.topbar .icon-button.is-on { color: var(--accent); }
+
+/* Contributed top bar buttons: icon-only by default, a short label when they set one. */
+.topbar-item { position: relative; }
+.topbar-item.has-label { display: inline-flex; align-items: center; width: auto; gap: 5px; padding: 0 8px 0 6px; font: 560 11.5px/1 var(--font-ui); }
+.topbar-item .page-icon { display: grid; place-items: center; line-height: 1; }
+.topbar-item-label { white-space: nowrap; }
+/* With a label, the badge sits inline after it instead of on the corner. */
+.topbar-item.has-label .topbar-badge { position: static; margin-left: 1px; }
+.topbar-item-letter, .pane-action-letter { font: 650 12px/1 var(--font-ui); }
+
+.topbar-badge, .pane-action-badge {
+  position: absolute; top: -1px; right: -2px;
+  min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px;
+  background: var(--accent); color: var(--bg-raised, #fff);
+  font: 650 8.5px/13px var(--font-ui); text-align: center; white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--bg-sunken);
+  pointer-events: none;
+}
+.pane-action-badge { box-shadow: 0 0 0 2px color-mix(in srgb, var(--bg-raised) 42%, var(--bg)); }
+.topbar-badge.is-dot, .pane-action-badge.is-dot { top: 3px; right: 3px; min-width: 7px; width: 7px; height: 7px; padding: 0; border-radius: 50%; }
+:is(.topbar-badge, .pane-action-badge).tone-muted { background: var(--text-faint); }
+:is(.topbar-badge, .pane-action-badge).tone-success { background: var(--success); }
+:is(.topbar-badge, .pane-action-badge).tone-warning { background: var(--warning); }
+:is(.topbar-badge, .pane-action-badge).tone-danger { background: var(--danger); }
+
+/* Search moved to the left or right side: a compact box instead of the full middle. */
+.topbar-search-box.is-side { flex: 0 1 260px; min-width: 0; width: auto; }
+/* The assistant on its own (not next to search): the same split button, standing alone. */
+.topbar-ai.is-standalone { height: 26px; margin-right: 0; background: color-mix(in srgb, var(--bg-raised) 68%, transparent); }
+.topbar-ai.is-standalone .topbar-ai-main { padding: 0 8px; }
+
+/* Pane header buttons from plugins: beside split / maximize, or after the + new tab button. */
+.pane-action { position: relative; }
+.pane-action .page-icon { display: grid; place-items: center; line-height: 1; }
+.tab-strip-actions { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: 2px; }

@@ -15,7 +15,10 @@ import type { ActivePage, AppInfo, CanvasInfo } from "../sdk-host/types";
 import type { AskAnswer } from "../lib/dialogs";
 import { createFrameBatcher } from "../lib/frameBatch";
 import { AGENT_TOOL, agentSystemPrompt, agentTitle, agentToolDef, agentTools } from "./agents";
+import { SHOW_FILES_TOOL, SWITCH_MODE_TOOL, parseMode, parseShownFiles, showFilesResult, showFilesToolDef, switchModeToolDef } from "./builtins";
+import type { SandboxStat } from "./builtins";
 import { resolveMentions } from "./mentions";
+import { SANDBOX_RUN_TOOL, approvalKey, cancelSandboxRuns, copyAttachments, gatesSystemRun, isSandboxTool, resolveShell, sandboxApi, runSandboxTool, sandboxRunToolDef, sandboxWriteToolDef } from "./sandbox";
 import type { Mention } from "./mentions";
 import { effectiveThinking, modelKey, resolveModel } from "./models";
 import { useAppStore } from "../store";
@@ -28,7 +31,7 @@ import { systemPrompt } from "./prompt";
 import { sourcesOfCall } from "./sources";
 import { CANVAS_TOOLS, LOAD_TOOL, canRunInParallel, chatToolDefs, needsApproval, resolveLoad, runLimited, runTool, toolCatalog } from "./tools";
 import { DEFAULT_SETTINGS } from "./types";
-import type { AgentRun, AgentStep, AssistantMode, Attachment, AssistantSettings, Chat, ChatMessage, Part, ToolPart, Usage } from "./types";
+import type { AgentRun, AgentStep, AssistantMode, Attachment, AssistantSettings, Chat, ChatMessage, Part, SystemRunInfo, ToolPart, Usage } from "./types";
 
 export type AssistantView = "chat" | "history" | "providers";
 
@@ -142,6 +145,10 @@ const controls = new Map<string, Control>();
 const live = new Map<string, Chat>();
 /** Per-chat "allow for this chat" lists. */
 const allowedByChat = new Map<string, string[]>();
+/** Chats where the user chose to keep going past the step limit without being asked. */
+const autoContinue = new Set<string>();
+/** Approval id for "continue past the step limit" on a message. */
+const continueId = (messageId: string) => `continue:${messageId}`;
 const discoveredProviders = new Set<string>();
 let settingsTimer: number | undefined;
 
@@ -168,6 +175,26 @@ function releaseControl(chatId: string, control: Control) {
 function persistSettings(settings: AssistantSettings) {
   window.clearTimeout(settingsTimer);
   settingsTimer = window.setTimeout(() => void api.saveAISettings(JSON.stringify(settings)).catch(() => undefined), 400);
+}
+
+/** assistant.showFiles: checks sandbox paths exist and notes their sizes. */
+async function showFiles(chatId: string, args: Record<string, unknown>): Promise<string> {
+  const files = parseShownFiles(args);
+  const stats: SandboxStat[] = [];
+  if (files.some((file) => file.path)) {
+    const listing = await sandboxApi.list(chatId);
+    for (const file of files) {
+      if (!file.path) {
+        stats.push({ size: file.size, dir: false });
+        continue;
+      }
+      const wanted = file.path.replace(/\/+$/, "");
+      const entry = (listing.entries ?? []).find((item) => item.path === wanted);
+      if (!entry) throw new Error(`"${file.path}" isn't in the sandbox folder. Run \`ls\` or \`find . -name '*'\` to see what's there.`);
+      stats.push({ size: entry.dir ? -1 : entry.size, dir: entry.dir });
+    }
+  }
+  return showFilesResult(files, stats);
 }
 
 function chatTitle(text: string) {
@@ -525,7 +552,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
     const { methods, unknown } = resolveLoad(mode, settings, requested);
     const chat = chatById(chatId);
     if (chat && methods.length) commit({ ...chat, tools: [...new Set([...(chat.tools ?? []), ...methods])] });
-    if (!methods.length) throw new Error(`Nothing to load${unknown.length ? ` for ${unknown.join(", ")}` : ""}. Use namespaces or method names from the catalog; some tools need another mode.`);
+    if (!methods.length) throw new Error(`Nothing to load${unknown.length ? ` for ${unknown.join(", ")}` : ""}. Use namespaces or method names from the catalog. Some tools need another mode: call assistant.switchMode to ask the user for it.`);
     return JSON.stringify({ loaded: methods, ...(unknown.length ? { unknown } : {}), note: "These tools are available from your next call." });
   };
 
@@ -545,14 +572,20 @@ export const useAssistant = create<AssistantState>((set, get) => {
     setRun(chatId, { messageId, startedAt, title: chat.title });
 
     const kind = provider.kind as ProviderKind;
-    const mode = chat.mode;
+    let mode = chat.mode;
     const model = settings.model;
     const lazy = settings.toolLoading !== "all";
     // On a canvas, its tools come up front: "make a mind map of this" shouldn't need tools.load first.
     const page = await activePage();
     const extra = page?.kind === "canvas" ? CANVAS_TOOLS : [];
+    // The system shell sandbox.run can use here (null when the app can't tell).
+    const shellInfo = await sandboxApi.shell(chatId).catch(() => null);
+    // sandbox.run calls that run on the system shell, decided once per call (approval and run agree).
+    const systemRuns = new Map<string, SystemRunInfo>();
     const toolsFor = () => {
       const defs = chatToolDefs(mode, settings, lazy ? chatById(chatId)?.tools ?? [] : "all", extra);
+      // The sandbox folder is the chat's own scratch space (no user data), so every mode has it.
+      defs.push(showFilesToolDef(), sandboxRunToolDef(shellInfo, get().settings.shellAccess), sandboxWriteToolDef(), switchModeToolDef(mode));
       if (settings.agents) defs.push(agentToolDef());
       return defs;
     };
@@ -571,8 +604,34 @@ export const useAssistant = create<AssistantState>((set, get) => {
     try {
       // The catalog lists every non-core tool and doesn't change as tools load, so the
       // system prompt stays byte-identical across steps (prompt caching).
-      const system = systemPrompt(mode, settings, await promptContext(settings.webAccess, tools.length, lazy ? toolCatalog(mode, settings, [], extra) : "", page));
-      for (let step = 0; step < Math.max(1, settings.maxSteps); step++) {
+      const promptFor = async () => {
+        const access = get().settings.shellAccess;
+        const shell = shellInfo?.available && access !== "off" ? { program: shellInfo.shell, os: shellInfo.os, confined: shellInfo.confined, note: shellInfo.note, ask: access !== "always" } : null;
+        return systemPrompt(mode, settings, { ...(await promptContext(settings.webAccess, tools.length, lazy ? toolCatalog(mode, settings, [], extra) : "", page)), shell });
+      };
+      let system = await promptFor();
+      const stepLimit = Math.max(1, settings.maxSteps);
+      let budget = stepLimit;
+      for (let step = 0; ; step++) {
+        if (step >= budget) {
+          // Out of steps: ask before going on, instead of ending the run.
+          if (!autoContinue.has(chatId)) {
+            const id = continueId(messageId);
+            patchMessage(chatId, messageId, (message) => ({ ...message, paused: { steps: step, more: stepLimit } }));
+            const more = await waitFor<boolean>(chatId, id, (resolve) => control.approvals.set(id, resolve));
+            control.approvals.delete(id);
+            patchMessage(chatId, messageId, (message) => ({ ...message, paused: undefined }));
+            if (control.stopped) {
+              markStopped();
+              return;
+            }
+            if (!more) {
+              patchMessage(chatId, messageId, (message) => ({ ...message, error: `Paused after ${step} steps. Send “continue” to keep going.` }));
+              return;
+            }
+          }
+          budget += stepLimit;
+        }
         const before = messageOf(chatId, messageId);
         const current = chatById(chatId);
         if (!before || !current || control.stopped) {
@@ -639,7 +698,11 @@ export const useAssistant = create<AssistantState>((set, get) => {
                 ? loadTools(chatId, mode, settings, call.args.tools)
                 : call.name === AGENT_TOOL
                   ? await runAgent(control, chatId, messageId, call, { kind, provider, model, settings, thinking, workspace })
-                  : await runTool(call.name, call.args, mode, { id: chatId, title: chatById(chatId)?.title ?? "" });
+                  : call.name === SHOW_FILES_TOOL
+                    ? await showFiles(chatId, call.args)
+                    : isSandboxTool(call.name)
+                      ? await runSandboxTool(chatId, call.id, call.name, call.args, systemRuns.has(call.id) ? "system" : "builtin")
+                      : await runTool(call.name, call.args, mode, { id: chatId, title: chatById(chatId)?.title ?? "" });
             patchTool(chatId, messageId, call.id, { status: "done", result: output, endedAt: Date.now() });
           } catch (error) {
             patchTool(chatId, messageId, call.id, { status: "error", error: errorMessage(error), endedAt: Date.now() });
@@ -650,7 +713,45 @@ export const useAssistant = create<AssistantState>((set, get) => {
         // changes the app, asks the user or needs approval runs on its own, in order.
         for (let index = 0; index < calls.length && !control.stopped; ) {
           const call = calls[index];
-          const gated = needsApproval(call.name, get().settings) && !(allowedByChat.get(chatId) ?? []).includes(call.name);
+          if (call.name === SWITCH_MODE_TOOL) {
+            index++;
+            const target = parseMode(call.args.mode);
+            if (!target || target === mode) {
+              patchTool(chatId, messageId, call.id, { status: "error", error: target ? `Already in ${target} mode.` : "Unknown mode. Use ask, edit or creator.", endedAt: Date.now() });
+              continue;
+            }
+            patchTool(chatId, messageId, call.id, { status: "awaiting" });
+            const allow = await waitFor<boolean>(chatId, call.id, (resolve) => control.approvals.set(call.id, resolve));
+            control.approvals.delete(call.id);
+            if (control.stopped) break;
+            if (!allow) {
+              patchTool(chatId, messageId, call.id, { status: "declined", endedAt: Date.now() });
+              continue;
+            }
+            const from = mode;
+            mode = target;
+            const latest = chatById(chatId);
+            if (latest) commit({ ...latest, mode: target });
+            if (get().chat.id === chatId) get().updateSettings({ mode: target });
+            tools = toolsFor();
+            system = await promptFor();
+            patchTool(chatId, messageId, call.id, {
+              status: "done",
+              result: JSON.stringify({ mode: target, from, note: `The user approved. You are now in ${target} mode; its tools are available from your next call. Continue the task.` }),
+              endedAt: Date.now(),
+            });
+            continue;
+          }
+          // A sandbox.run on the real shell starts programs on the user's computer: it asks
+          // unless the user allowed system commands (in settings or for this chat).
+          if (call.name === SANDBOX_RUN_TOOL && shellInfo && resolveShell(call.args, shellInfo, get().settings.shellAccess) === "system") {
+            const info: SystemRunInfo = { shell: "system", program: shellInfo.shell, folder: shellInfo.folder, confined: shellInfo.confined, note: shellInfo.note };
+            systemRuns.set(call.id, info);
+            patchTool(chatId, messageId, call.id, { sandbox: info });
+          }
+          const gated = systemRuns.has(call.id)
+            ? gatesSystemRun(get().settings.shellAccess, allowedByChat.get(chatId) ?? [])
+            : needsApproval(call.name, get().settings) && !(allowedByChat.get(chatId) ?? []).includes(call.name);
           if (!gated && canRunInParallel(call.name)) {
             const batch: ToolPart[] = [];
             while (index < calls.length && canRunInParallel(calls[index].name) && !needsApproval(calls[index].name, get().settings)) batch.push(calls[index++]);
@@ -683,9 +784,6 @@ export const useAssistant = create<AssistantState>((set, get) => {
           return;
         }
         if (calls.some((call) => call.name === LOAD_TOOL)) tools = toolsFor();
-        if (step === settings.maxSteps - 1) {
-          patchMessage(chatId, messageId, (message) => ({ ...message, error: `Paused after ${settings.maxSteps} steps. Send “continue” to keep going.` }));
-        }
       }
     } catch (error) {
       patchMessage(chatId, messageId, (message) => ({ ...message, error: errorMessage(error) }));
@@ -696,6 +794,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
         ...message,
         endedAt: now,
         retrying: undefined,
+        paused: undefined,
         parts: message.parts.map((part) => {
           if (part.type === "thinking" && !part.endedAt) return { ...part, endedAt: now };
           if (part.type !== "tool" || !(part.status === "pending" || part.status === "awaiting" || part.status === "asking" || part.status === "running")) return part;
@@ -866,6 +965,11 @@ export const useAssistant = create<AssistantState>((set, get) => {
       if (!trimmed || get().running) return;
       const chatId = get().chat.id;
       const resolved = mentions.length ? await resolveMentions(mentions) : [];
+      if (files.length) {
+        const copied = await copyAttachments(chatId, files);
+        files = copied.files;
+        if (copied.failed.length) useAppStore.getState().notify(`Couldn't copy to the chat's files: ${copied.failed.join("; ")}`, "error");
+      }
       const user: ChatMessage = { id: newId("msg"), role: "user", parts: [{ type: "text", text: trimmed }], createdAt: Date.now(), ...(resolved.length ? { mentions: resolved } : {}), ...(files.length ? { attachments: files } : {}) };
       const reply: ChatMessage = { id: newId("msg"), role: "assistant", parts: [], createdAt: Date.now() };
       const chat = chatById(chatId) ?? get().chat;
@@ -906,6 +1010,7 @@ export const useAssistant = create<AssistantState>((set, get) => {
       const control = controls.get(id);
       if (!control) return;
       control.stopped = true;
+      cancelSandboxRuns(id);
       for (const request of control.requests) void api.cancelAIStream(request).catch(() => undefined);
       for (const resolve of control.approvals.values()) resolve(false);
       control.approvals.clear();
@@ -960,12 +1065,13 @@ export const useAssistant = create<AssistantState>((set, get) => {
       for (const [chatId, control] of controls) {
         const resolve = control.approvals.get(toolId);
         if (!resolve) continue;
-        if (allow && always) {
+        if (allow && always && toolId.startsWith("continue:")) autoContinue.add(chatId);
+        else if (allow && always) {
           const call = chatById(chatId)
             ?.messages.flatMap((message) => message.parts)
             .find((part): part is ToolPart => part.type === "tool" && part.id === toolId);
           if (call) {
-            const allowed = [...new Set([...(allowedByChat.get(chatId) ?? []), call.name])];
+            const allowed = [...new Set([...(allowedByChat.get(chatId) ?? []), approvalKey(call)])];
             allowedByChat.set(chatId, allowed);
             if (get().chat.id === chatId) set({ allowed });
           }

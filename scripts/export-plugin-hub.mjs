@@ -74,7 +74,14 @@ function appRules() {
     permissions: [...block.matchAll(/"([a-z]+(?:\.[a-z]+)?)":\s*true/g)].map((m) => m[1]).sort(),
     idPattern: /idRe\s+=\s+regexp\.MustCompile\(`([^`]+)`\)/.exec(src)?.[1],
     versionPattern: /versionRe\s+=\s+regexp\.MustCompile\(`([^`]+)`\)/.exec(src)?.[1],
+    categories: goCategories(readFile("internal/plugins/meta.go")),
   };
+}
+
+/** The ids in `var Categories = []string{...}` of internal/plugins/meta.go. */
+function goCategories(src) {
+  const start = src.indexOf("var Categories");
+  return [...src.slice(start, src.indexOf("}", start)).matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
 }
 
 function readFile(rel) {

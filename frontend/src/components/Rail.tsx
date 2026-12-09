@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { isGraphTab, isWebTab, useAppStore, type LeftTab, type Overlay } from "../store";
+import { isGraphTab, isTerminalTab, isWebTab, useAppStore, type LeftTab, type Overlay } from "../store";
 import { openGraph } from "./graph/graphState";
 import { dailyNoteTitle, isDailyNote } from "../lib/dailyNotes";
 import { showBrowser } from "../browser/open";
+import { showTerminal } from "../terminal/open";
 import { popups } from "../lib/popups";
 import type { PopupMenuItem } from "../lib/popups";
 import { RAIL_LOCKED_KEY, railMovePatch, railPlacePatch } from "../lib/railLayout";
@@ -55,6 +56,7 @@ export function Rail() {
   const rightTab = useAppStore((state) => state.rightTab);
   const browsing = useAppStore((state) => isWebTab(state.activeTabId));
   const graphing = useAppStore((state) => isGraphTab(state.activeTabId));
+  const inTerminal = useAppStore((state) => isTerminalTab(state.activeTabId));
   const onToday = useAppStore((state) => {
     const page = pageFromState(state, state.activePageId);
     return !!page && page.title.trim() === dailyNoteTitle(new Date()) && isDailyNote(state.pages, page);
@@ -86,6 +88,7 @@ export function Rail() {
     if (slot.builtin === "tree") return { selected: treeVisible, label: "Page tree", title: treeVisible ? "Hide page tree" : "Show page tree" };
     if (slot.builtin === "browser") return { current: browsing, label: "Browser", title: "Browser (Ctrl+Shift+O)" };
     if (slot.builtin === "graph") return { current: graphing, label: slot.title, title: slot.title };
+    if (slot.builtin === "terminal") return { current: inTerminal, label: slot.title, title: `${slot.title} (Ctrl+\`)` };
     if (slot.builtin === "today")
       return {
         current: onToday,
@@ -109,6 +112,7 @@ export function Rail() {
     if (slot.builtin === "tree") toggleTree();
     else if (slot.builtin === "browser") showBrowser();
     else if (slot.builtin === "graph") openGraph();
+    else if (slot.builtin === "terminal") showTerminal();
     else if (slot.builtin === "today") void openDailyNote(0);
     else if (slot.builtin) setOverlay(OVERLAY_BUTTONS[slot.builtin] ?? null);
     else if (slot.item) runRailItem(slot.item);

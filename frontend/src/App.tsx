@@ -46,6 +46,7 @@ import { editorBridge } from "./lib/editorBridge";
 import { toggleAssistant } from "./assistant/open";
 import { startBrowser, useBrowserStore } from "./browser/store";
 import { newBrowserTab, routeWindowOpen, showBrowser } from "./browser/open";
+import { newTerminal, showTerminal } from "./terminal/open";
 import { isNativeWebview, resetZoom, startZoom, zoomIn, zoomOut } from "./lib/zoom";
 import { startContextMenuGuard } from "./lib/contextMenuGuard";
 import { AppMark } from "./components/AppMark";
@@ -239,6 +240,24 @@ export function makeCommands(): AppCommand[] {
       keywords: "web internet site url globe",
       shortcut: "Ctrl/⌘ ⇧ O",
       run: () => void newBrowserTab(),
+    },
+    {
+      id: "app.terminal",
+      title: "Open terminal",
+      category: "Terminal",
+      description: "Show the terminal, or open one in your home folder",
+      keywords: "shell console command line bash zsh powershell cli",
+      shortcut: "Ctrl/⌘ `",
+      run: () => showTerminal(),
+    },
+    {
+      id: "app.terminal-new",
+      title: "New terminal",
+      category: "Terminal",
+      description: "Open another terminal tab in your home folder",
+      keywords: "shell console command line bash zsh powershell cli",
+      shortcut: "Ctrl/⌘ ⇧ `",
+      run: () => void newTerminal(),
     },
     {
       id: "app.close-tab",
@@ -767,6 +786,10 @@ export default function App() {
       } else if (key === "o" && event.shiftKey && !event.altKey) {
         event.preventDefault();
         newBrowserTab();
+      } else if (event.code === "Backquote" && !event.altKey) {
+        event.preventDefault();
+        if (event.shiftKey) newTerminal();
+        else showTerminal();
       } else if (key === "[" || key === "]") {
         event.preventDefault();
         if (isWebTab(state.activeTabId)) {

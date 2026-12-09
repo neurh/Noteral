@@ -35,7 +35,7 @@ await esbuild.build({
   logLevel: "error",
 });
 const spec = await import(`${pathToFileURL(specOut).href}?t=${Date.now()}`);
-const { METHODS, EVENTS, PERMISSIONS, callersOf } = spec;
+const { METHODS, EVENTS, PERMISSIONS, PLUGIN_CATEGORIES, callersOf } = spec;
 const { toTypeScript } = await importSchema();
 const SDK_VERSION = await sdkVersion();
 
@@ -310,7 +310,7 @@ emit("docs/sdk/llms-full.txt", [llmsIndex(), ...guideText, referenceMarkdown()].
 }
 
 // ── publishing CLI ──────────────────────────────────────────────────────────
-// sdk/cli/noteral-plugin.mjs carries the permission list between markers so it
+// sdk/cli/noteral-plugin.mjs carries the permission and category lists between markers so it
 // stays one self-contained file; plugin repos (and the starter) keep a copy.
 
 {
@@ -322,7 +322,14 @@ emit("docs/sdk/llms-full.txt", [llmsIndex(), ...guideText, referenceMarkdown()].
   const to = cli.indexOf(end);
   if (from < 0 || to < from) throw new Error(`${cliFile}: @generated permissions markers are missing`);
   const perms = PERMISSIONS.map((p) => `  { id: ${JSON.stringify(p.id)}, title: ${JSON.stringify(p.title)}, risk: ${JSON.stringify(p.risk)} },`);
-  const block = [`export const SDK_VERSION = ${JSON.stringify(SDK_VERSION)};`, "export const PERMISSIONS = [", ...perms, "];", ""].join("\n");
+  const block = [
+    `export const SDK_VERSION = ${JSON.stringify(SDK_VERSION)};`,
+    "export const PERMISSIONS = [",
+    ...perms,
+    "];",
+    `export const CATEGORIES = ${JSON.stringify(PLUGIN_CATEGORIES)};`,
+    "",
+  ].join("\n");
   const next = cli.slice(0, from + start.length) + block + cli.slice(to);
   emit(cliFile, next);
   emit("examples/starter/scripts/noteral-plugin.mjs", next);

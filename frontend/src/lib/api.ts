@@ -5,6 +5,7 @@ import type { HomeCustomView, HomePrefs, HomeTabSettings } from "./home";
 import type {
   CatalogEntry,
   CommunityPlugin,
+  Details as PluginDetails,
   Info,
   Manifest,
   RegistryResult,
@@ -53,6 +54,7 @@ export type {
   ChatSummary,
   CommunityPlugin,
   PickedPlugin,
+  PluginDetails,
   PluginEnvironment,
   PluginSource,
   PluginUpdate,
@@ -169,6 +171,9 @@ export const api = {
   /** Asks where to save `content` and writes it; a cancelled dialog gives an empty path. */
   saveTextFile: (title: string, filename: string, filterName: string, pattern: string, content: string) =>
     AppService.SaveTextFile(title, filename, filterName, pattern, content),
+  /** Like saveTextFile for bytes given as base64. */
+  saveBinaryFile: (title: string, filename: string, filterName: string, pattern: string, base64: string) =>
+    AppService.SaveBinaryFile(title, filename, filterName, pattern, base64),
   getSettings: () => AppService.GetSettings(),
   saveSettings: (settings: AppSettings) => AppService.SaveSettings(settings),
   getDataDir: () => AppService.GetDataDir(),
@@ -187,6 +192,16 @@ export const api = {
   listPlugins: () => AppService.ListPlugins(),
   togglePlugin: (id: string, enabled: boolean) => AppService.TogglePlugin(id, enabled),
   uninstallPlugin: (id: string) => AppService.UninstallPlugin(id),
+  /** Changes an assistant-made or file-installed plugin's display name (id and version stay). */
+  renamePlugin: (id: string, name: string) => AppService.RenamePlugin(id, name),
+  /** Changes a made-in-Noteral plugin's name, categories, keywords, icon or colour in place (null/undefined fields stay). */
+  updatePluginDetails: (id: string, details: PluginDetails) => AppService.UpdatePluginDetails(id, details),
+  /** An icon, banner or screenshot from an installed plugin's bundle, as a data: URL. */
+  pluginImage: (id: string, path: string) => AppService.PluginImage(id, path),
+  /** An image of a community plugin, read from its latest release or repository, as a data: URL. */
+  communityPluginImage: (repo: string, path: string) => AppService.CommunityPluginImage(repo, path),
+  /** Zips an installed plugin and asks where to save it; resolves to the path, or "" when cancelled. */
+  exportPluginBundle: (id: string) => AppService.ExportPluginBundle(id),
   getPluginEnvironment: () => AppService.GetPluginEnvironment(),
   pickPluginBundle: () => AppService.PickPluginBundle(),
   installPluginBundle: (token: string, approved: string[]) => AppService.InstallPluginBundle(token, approved),

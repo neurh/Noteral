@@ -46,6 +46,20 @@ export interface CommunityPlugin {
     "description": string;
     "repo": string;
     "tags"?: string[] | null;
+
+    /**
+     * Categories, Keywords, Icon and Color let the store list a plugin before
+     * its release is fetched (same rules as the manifest fields).
+     */
+    "categories"?: string[] | null;
+    "keywords"?: string[] | null;
+    "icon"?: string;
+    "color"?: string;
+
+    /**
+     * Featured is set by the registry maintainers for the store's featured strip.
+     */
+    "featured"?: boolean;
     "installed": boolean;
     "installedVersion"?: string;
     "enabled": boolean;
@@ -77,12 +91,39 @@ export interface Contributions {
 }
 
 /**
+ * Details are the store fields of a plugin made in Noteral. Nil leaves a
+ * field unchanged.
+ */
+export interface Details {
+    "name"?: string | null;
+    "categories"?: string[] | null;
+    "keywords"?: string[] | null;
+    "icon"?: string | null;
+    "color"?: string | null;
+
+    /**
+     * IconData is a base64 image the user uploaded; it is saved as icon.<IconType>.
+     */
+    "iconData"?: string;
+
+    /**
+     * IconType is the uploaded image's type: png, jpg, webp, gif or svg.
+     */
+    "iconType"?: string;
+}
+
+/**
  * Info is the installed plugin view.
  */
 export interface Info {
     "manifest": Manifest;
     "enabled": boolean;
     "installedAt": string;
+
+    /**
+     * UpdatedAt is when this version was installed (the bundle was written).
+     */
+    "updatedAt"?: string;
     "source": string;
     "problem"?: string;
 }
@@ -111,6 +152,41 @@ export interface Manifest {
     "entry": string;
     "permissions": string[] | null;
     "contributes": Contributions;
+
+    /**
+     * Categories places the plugin in the store: 1–3 of Categories.
+     */
+    "categories"?: string[] | null;
+
+    /**
+     * Keywords are extra search terms (max 12, 32 characters each).
+     */
+    "keywords"?: string[] | null;
+
+    /**
+     * Icon is a lucide icon name, "emoji:…" or an image in the bundle.
+     */
+    "icon"?: string;
+
+    /**
+     * Color is the hex accent of the plugin's glyph, e.g. "#7c5cff".
+     */
+    "color"?: string;
+
+    /**
+     * Banner is a wide image in the bundle shown on the details page.
+     */
+    "banner"?: string;
+
+    /**
+     * Screenshots are images in the bundle shown in the details gallery.
+     */
+    "screenshots"?: string[] | null;
+
+    /**
+     * WorksWith lists plugin ids that pair well with this one.
+     */
+    "worksWith"?: string[] | null;
 }
 
 /**
@@ -202,6 +278,11 @@ export interface SettingContribution {
     "placeholder"?: string;
     "default"?: json$0.RawMessage;
     "options"?: SettingOption[] | null;
+
+    /**
+     * MaxItems caps a "list" or "multiselect" setting (default 50).
+     */
+    "maxItems"?: number;
     "min"?: number | null;
     "max"?: number | null;
     "step"?: number | null;

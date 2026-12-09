@@ -1,23 +1,27 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpCircle,
   BookOpen,
+  History,
   Bot,
   Box,
   ChevronRight,
   Compass,
+  Download,
   ExternalLink,
   FileArchive,
   Globe2,
   FileText,
+  LayoutGrid,
   LayoutPanelLeft,
   ListTree,
   LoaderCircle,
   PackagePlus,
   PanelBottom,
+  PenLine,
   Puzzle,
   RefreshCw,
   RotateCcw,
@@ -27,6 +31,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   SquareTerminal,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -39,12 +44,29 @@ import { Markdown } from "../lib/markdownView";
 import { openMarkdownLink } from "../lib/links";
 import { pluginRuntime, usePluginRuntimeStates } from "../plugins/runtime";
 import { PERMISSIONS } from "../sdk-host/spec";
-import { useCustomizations } from "../lib/customizations";
+import { addLayer, customizations, parseLayerFile, useCustomizations } from "../lib/customizations";
 import { useAppStore } from "../store";
-import { CreatedLayers } from "./CreatedLayers";
+import { CustomizationDetail, CustomizationRow, customizationLayers, layerMatches, layerSummary } from "./CustomizationPlugins";
+import { FoldSection } from "./FoldSection";
 import { PluginOptions, usePluginOptionFields } from "./PluginOptions";
 import { pluginConfigure, usePluginConfigure } from "../lib/pluginConfigure";
 import { Modal } from "./Modal";
+import { canConfigure } from "./PluginConfigureDialog";
+import { categoryInfo, communityCategories, countCategories, layerCategories, manifestCategories } from "../lib/pluginCategories";
+import type { CategoryId } from "../lib/pluginCategories";
+import {
+  CategoryChips,
+  CategoryTiles,
+  CategoryPills,
+  DetailsEditor,
+  PluginBanner,
+  PluginIcon,
+  ScreenshotGallery,
+  SortSelect,
+  forgetListingImages,
+  pluginDraft,
+} from "./PluginListing";
+import type { ImageSource, ListingSave, SortKey } from "./PluginListing";
 
 type Section = "installed" | "updates" | "discover" | "bundled" | "created";
 type InstalledFilter = "all" | "enabled" | "disabled" | "issues";
@@ -68,11 +90,11 @@ const RISK_ORDER = { high: 0, medium: 1, low: 2 } as const;
 const permissionInfo = new Map(PERMISSIONS.map((item) => [item.id as string, item]));
 
 const SECTIONS: Record<Section, { title: string; blurb: string }> = {
-  installed: { title: "Installed", blurb: "Turn plugins on or off, change their settings and see what each one can reach." },
+  installed: { title: "Installed", blurb: "Turn plugins and customizations on or off, change their settings and see what each one can reach." },
   updates: { title: "Updates", blurb: "New releases of plugins you installed from the community registry." },
   discover: { title: "Discover", blurb: "Published by the community on GitHub and not reviewed by Noteral. Check the permissions before you approve." },
   bundled: { title: "Bundled", blurb: "Examples that ship with Noteral. They work offline and make a good starting point for your own." },
-  created: { title: "Created", blurb: "Layers and plugins made by you and the assistant." },
+  created: { title: "Created", blurb: "Plugins and customizations made by you and the assistant." },
 };
 
 function readRegistryUrl() {
@@ -114,68 +136,45 @@ function matches(query: string, ...fields: (string | undefined | null)[]) {
   return !needle || fields.some((field) => field?.toLowerCase().includes(needle));
 }
 
+/** Category names, so searching "themes" finds every theme. */
+function categoryWords(ids: readonly CategoryId[]): string[] {
+  return ids.map((id) => categoryInfo(id)?.label ?? id);
+}
+
+const DAY = 86_400_000;
+
+/** "Updated" when the files changed well after install and recently. */
+function recentlyUpdated(plugin: Info): boolean {
+  const installed = Date.parse(plugin.installedAt);
+  const updated = Date.parse(plugin.updatedAt ?? "");
+  if (!Number.isFinite(installed) || !Number.isFinite(updated)) return false;
+  return updated - installed > 120_000 && Date.now() - updated < 7 * DAY;
+}
+
+function timeOf(value: string | undefined): number {
+  const at = Date.parse(value ?? "");
+  return Number.isFinite(at) ? at : 0;
+}
+
+/** Plugins made in Noteral, whose name, icon and categories you can change. */
+function canEditDetails(plugin: Info): boolean {
+  return plugin.source === "assistant" || plugin.source.startsWith("local");
+}
+
+function bundleSource(plugin: Info): ImageSource {
+  return { pluginId: plugin.manifest.id, version: `${plugin.manifest.version}:${plugin.updatedAt ?? ""}` };
+}
+
+const MAX_PLUGIN_ICON_BYTES = 1024 * 1024;
+
+function mergeCounts(...maps: ReadonlyMap<CategoryId, number>[]): Map<CategoryId, number> {
+  const out = new Map<CategoryId, number>();
+  for (const map of maps) for (const [id, n] of map) out.set(id, (out.get(id) ?? 0) + n);
+  return out;
+}
+
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-const COLLAPSED_KEY = "noteral.plugins.collapsedSections";
-
-function readCollapsed(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(COLLAPSED_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-/** Sections fold the same way on every plugin's page, and stay folded across visits. */
-const collapsedSections = readCollapsed();
-
-interface FoldSectionProps {
-  id: string;
-  icon?: ReactNode;
-  title: ReactNode;
-  /** A short note beside the title, such as a count. */
-  note?: ReactNode;
-  /** Buttons on the right of the header; clicking them doesn't fold the section. */
-  actions?: ReactNode;
-  defaultCollapsed?: boolean;
-  children: ReactNode;
-}
-
-export function FoldSection({ id, icon, title, note, actions, defaultCollapsed = false, children }: FoldSectionProps) {
-  const [open, setOpen] = useState(() => (collapsedSections.has(id) ? false : collapsedSections.has(`+${id}`) ? true : !defaultCollapsed));
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    collapsedSections.delete(id);
-    collapsedSections.delete(`+${id}`);
-    if (next === defaultCollapsed) collapsedSections.add(next ? `+${id}` : id);
-    try {
-      window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsedSections]));
-    } catch {
-      // Folding still works for this session.
-    }
-  };
-  const bodyId = `ps-section-${id}`;
-  return (
-    <section className={`ps-section ps-fold${open ? " is-open" : ""}`}>
-      <div className="ps-fold-head">
-        <h4 className="ps-fold-title">
-          <button type="button" className="ps-fold-toggle" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
-            <ChevronRight size={13} className="ps-fold-chevron" aria-hidden="true" />
-            {icon}
-            <span className="ps-fold-label">{title}</span>
-            {note ? <span className="ps-fold-note">{note}</span> : null}
-          </button>
-        </h4>
-        {actions ? <div className="ps-fold-actions">{actions}</div> : null}
-      </div>
-      {open ? <div className="ps-fold-body" id={bodyId}>{children}</div> : null}
-    </section>
-  );
 }
 
 export function PluginManager() {
@@ -188,7 +187,11 @@ export function PluginManager() {
 
   const [section, setSection] = useState<Section>("installed");
   const [filter, setFilter] = useState<InstalledFilter>("all");
+  const [category, setCategory] = useState<CategoryId | null>(null);
+  const [sort, setSort] = useState<SortKey>("recommended");
   const [detailId, setDetailId] = useState<string | null>(null);
+  // A customization (layer) opened from the list; it has a page like a plugin.
+  const [layerId, setLayerId] = useState<string | null>(null);
   const [communityId, setCommunityId] = useState<string | null>(null);
   // The plugin page opened from an installed plugin: where Back returns, and
   // a stand-in entry for plugins that aren't listed in the registry.
@@ -213,6 +216,7 @@ export function PluginManager() {
     if (!open) return;
     setReview(null);
     setDetailId(null);
+    setLayerId(null);
     setCommunityId(null);
     setPageFrom(null);
     setQuery("");
@@ -292,6 +296,48 @@ export function PluginManager() {
       notify(`Uninstalled ${plugin.manifest.name}`, "info");
     });
 
+  /** Saves Edit details; errors stay in the dialog. */
+  const savePluginDetails = async (plugin: Info, next: ListingSave) => {
+    const info = await api.updatePluginDetails(plugin.manifest.id, {
+      name: next.name,
+      categories: next.categories,
+      keywords: next.keywords,
+      color: next.color,
+      ...(next.upload ? { iconData: next.upload.data, iconType: next.upload.type } : { icon: next.icon }),
+    });
+    forgetListingImages(plugin.manifest.id);
+    await loadPlugins();
+    notify(`Saved ${info.manifest.name}`, "success");
+  };
+
+  const exportPlugin = (plugin: Info) =>
+    run(`export:${plugin.manifest.id}`, async () => {
+      const path = await api.exportPluginBundle(plugin.manifest.id);
+      if (path) notify(`Exported ${plugin.manifest.name} to ${path}`, "success");
+    });
+
+  /** An exported customization (.json) goes straight back in after you confirm. */
+  const importCustomization = async (text: string) => {
+    const layer = parseLayerFile(text);
+    const existing = layers.find((item) => item.id === layer.id);
+    const summary = layerSummary(layer);
+    const ok = await dialogs.confirm({
+      title: `${existing ? "Replace" : "Add"} “${layer.name}”?`,
+      message: [
+        summary.length ? `It changes ${summary.join(", ")}.` : "It is empty.",
+        layer.permissions.length ? `Its views can use: ${layer.permissions.join(", ")}.` : "",
+        existing ? `It replaces “${existing.name}”, which has the same id.` : "",
+      ].filter(Boolean).join(" "),
+      confirmLabel: existing ? "Replace" : "Add",
+    });
+    if (!ok) return;
+    customizations.update((draft) => addLayer(draft, layer));
+    setSection("installed");
+    setDetailId(null);
+    setLayerId(layer.id);
+    notify(`Added ${layer.name}`, "success");
+  };
+
   const reviewCommunity = (repo: string, id: string) =>
     run(`review:${id}`, async () => {
       const release = await api.getCommunityRelease(repo, id);
@@ -320,6 +366,7 @@ export function PluginManager() {
   const reviewFile = () =>
     run("file", async () => {
       const picked = await api.pickPluginBundle();
+      if (picked.customization) return importCustomization(picked.customization);
       if (!picked.token) return;
       const installed = plugins.find((item) => item.manifest.id === picked.manifest.id);
       setReview({
@@ -367,29 +414,64 @@ export function PluginManager() {
   const go = (next: Section) => {
     setSection(next);
     setDetailId(null);
+    setLayerId(null);
     setCommunityId(null);
     setPageFrom(null);
     setReview(null);
     setQuery("");
+    setCategory(null);
+  };
+  /** Opens a section filtered to one category (from a category pill). */
+  const browseCategory = (next: Section, id: CategoryId) => {
+    go(next);
+    setCategory(id);
   };
 
   const installedIds = new Set(plugins.map((item) => item.manifest.id));
+  // Customizations are listed as plugins; a plugin's own appearance layer is part of that plugin.
+  const custom = customizationLayers(layers, installedIds);
   const hasIssue = (plugin: Info) => Boolean(plugin.problem || (plugin.enabled && failed.has(plugin.manifest.id)));
   const issueCount = plugins.filter(hasIssue).length;
-  const enabledCount = plugins.filter((item) => item.enabled).length;
-  const visibleInstalled = plugins
-    .filter((item) => matches(query, item.manifest.name, item.manifest.description, item.manifest.author, item.manifest.id))
-    .filter((item) => (filter === "enabled" ? item.enabled : filter === "disabled" ? !item.enabled : filter === "issues" ? hasIssue(item) : true))
-    .sort((a, b) => Number(hasIssue(b)) - Number(hasIssue(a)) || a.manifest.name.localeCompare(b.manifest.name));
-  const madeByAssistant = plugins.filter((item) => item.source === "assistant" && matches(query, item.manifest.name, item.manifest.description, item.manifest.id));
-  const visibleCommunity = (registry?.plugins ?? []).filter((item) => matches(query, item.name, item.description, item.author, item.repo, ...(item.tags ?? [])));
-  const visibleBundled = catalog.filter((item) => !item.remote && matches(query, item.manifest.name, item.manifest.description));
+  const enabledCount = plugins.filter((item) => item.enabled).length + custom.filter((item) => item.enabled).length;
+  const installedCount = plugins.length + custom.length;
+  const inCategory = (ids: readonly CategoryId[]) => !category || ids.includes(category);
+  const pluginCats = (plugin: Info) => manifestCategories(plugin.manifest);
+  const pluginMatches = (plugin: Info) => {
+    const m = plugin.manifest;
+    return matches(query, m.name, m.description, m.author, m.id, ...(m.keywords ?? []), ...categoryWords(pluginCats(plugin)));
+  };
+  const layerHit = (layer: (typeof custom)[number]) => layerMatches(layer, query) || (query.trim() !== "" && matches(query, ...categoryWords(layerCategories(layer))));
+  const statusOk = (enabled: boolean) => (filter === "enabled" ? enabled : filter === "disabled" ? !enabled : true);
+  const baseInstalled = plugins.filter(pluginMatches).filter((item) => (filter === "issues" ? hasIssue(item) : statusOk(item.enabled)));
+  const baseLayers = filter === "issues" ? [] : custom.filter((item) => layerHit(item) && statusOk(item.enabled));
+  const installedCats = mergeCounts(countCategories(baseInstalled, pluginCats), countCategories(baseLayers, layerCategories));
+  const visibleInstalled = baseInstalled.filter((item) => inCategory(pluginCats(item)));
+  const visibleLayers = baseLayers.filter((item) => inCategory(layerCategories(item)));
+  const baseMade = plugins.filter((item) => item.source === "assistant" && pluginMatches(item));
+  const baseMadeLayers = custom.filter(layerHit);
+  const createdCats = mergeCounts(countCategories(baseMade, pluginCats), countCategories(baseMadeLayers, layerCategories));
+  const madeByAssistant = baseMade.filter((item) => inCategory(pluginCats(item)));
+  const madeLayers = baseMadeLayers.filter((item) => inCategory(layerCategories(item)));
+  const entryCats = (entry: CommunityPlugin) => communityCategories(entry);
+  const baseCommunity = (registry?.plugins ?? []).filter((item) =>
+    matches(query, item.name, item.description, item.author, item.repo, ...(item.tags ?? []), ...(item.keywords ?? []), ...categoryWords(entryCats(item))),
+  );
+  const communityCats = countCategories(baseCommunity, entryCats);
+  const visibleCommunity = baseCommunity
+    .filter((item) => inCategory(entryCats(item)))
+    .sort((a, b) => (sort === "name" ? 0 : Number(Boolean(b.featured)) - Number(Boolean(a.featured))) || a.name.localeCompare(b.name));
+  const overview = !query.trim() && !category;
+  const featured = overview && sort !== "name" ? visibleCommunity.filter((item) => item.featured) : [];
+  const bundledAll = catalog.filter((item) => !item.remote && matches(query, item.manifest.name, item.manifest.description, ...(item.manifest.keywords ?? []), ...categoryWords(manifestCategories(item.manifest))));
+  const bundledCats = countCategories(bundledAll, (item) => manifestCategories(item.manifest));
+  const visibleBundled = bundledAll.filter((item) => inCategory(manifestCategories(item.manifest)));
   const updateCount = updateFor.size;
   const detail = detailId ? plugins.find((item) => item.manifest.id === detailId) : undefined;
+  const layerDetail = !detail && layerId ? custom.find((item) => item.id === layerId) : undefined;
   const communityEntry = communityId
     ? registry?.plugins.find((item) => item.id === communityId) ?? (pageEntry?.id === communityId ? pageEntry : undefined)
     : undefined;
-  const community = detail ? undefined : communityEntry;
+  const community = detail || layerDetail ? undefined : communityEntry;
   const meta = SECTIONS[section];
 
   const openPluginPage = (plugin: Info) => {
@@ -416,6 +498,7 @@ export function PluginManager() {
   const goBack = () => {
     if (review) setReview(null);
     else if (detail) setDetailId(null);
+    else if (layerDetail) setLayerId(null);
     else if (pageFrom) {
       setCommunityId(null);
       setDetailId(pageFrom);
@@ -431,10 +514,111 @@ export function PluginManager() {
       busy={busy === plugin.manifest.id}
       runtimeError={plugin.enabled ? failed.get(plugin.manifest.id) : undefined}
       update={updateFor.get(plugin.manifest.id)}
+      exporting={busy === `export:${plugin.manifest.id}`}
       onOpen={() => setDetailId(plugin.manifest.id)}
       onToggle={() => void toggle(plugin)}
+      onExport={() => void exportPlugin(plugin)}
+      onConfigure={plugin.enabled && canConfigure(plugin.manifest) ? () => pluginConfigure.open(plugin.manifest.id) : undefined}
     />
   );
+  const layerRow = (layer: (typeof custom)[number]) => <CustomizationRow key={`layer:${layer.id}`} layer={layer} onOpen={() => setLayerId(layer.id)} />;
+  /** Plugins and customizations in one list, sorted as chosen (anything that needs attention first). */
+  const mixed = (items: Info[], extra: typeof custom) =>
+    [
+      ...items.map((plugin) => ({
+        name: plugin.manifest.name,
+        issue: hasIssue(plugin),
+        updated: timeOf(plugin.updatedAt) || timeOf(plugin.installedAt),
+        installed: timeOf(plugin.installedAt),
+        node: row(plugin),
+      })),
+      ...extra.map((layer) => ({ name: layer.name, issue: false, updated: layer.updatedAt, installed: layer.createdAt, node: layerRow(layer) })),
+    ]
+      .sort(
+        (a, b) =>
+          Number(b.issue) - Number(a.issue) ||
+          (sort === "updated" ? b.updated - a.updated : sort === "installed" ? b.installed - a.installed : 0) ||
+          a.name.localeCompare(b.name),
+      )
+      .map((item) => item.node);
+  const listTools = (counts: ReadonlyMap<CategoryId, number>, total: number, sorts: readonly SortKey[] | null, status?: ReactNode, chips = true) => (
+    <div className="ps-tools">
+      {status || sorts ? (
+        <div className="ps-tools-row">
+          {status ?? <span />}
+          {sorts ? <SortSelect value={sorts.includes(sort) ? sort : sorts[0]} options={sorts} onChange={setSort} /> : null}
+        </div>
+      ) : null}
+      {chips ? <CategoryChips counts={counts} total={total} value={category} onChange={setCategory} /> : null}
+      {category ? <p className="ps-cat-blurb">{categoryInfo(category)?.blurb}</p> : null}
+    </div>
+  );
+  const openRelated = (id: string) => {
+    setReview(null);
+    setLayerId(null);
+    setPageFrom(null);
+    if (installedIds.has(id)) {
+      setCommunityId(null);
+      setDetailId(id);
+    } else {
+      setDetailId(null);
+      setCommunityId(id);
+    }
+  };
+  const related = (ids: readonly string[] | undefined) =>
+    (ids ?? []).map((id) => {
+      const installed = plugins.find((item) => item.manifest.id === id);
+      const listed = registry?.plugins.find((item) => item.id === id);
+      return {
+        id,
+        name: installed?.manifest.name ?? listed?.name ?? id,
+        icon: installed?.manifest.icon ?? listed?.icon,
+        color: installed?.manifest.color ?? listed?.color,
+        source: (installed ? bundleSource(installed) : listed ? { repo: listed.repo } : null) as ImageSource,
+        state: installed ? (installed.enabled ? "On" : "Installed, off") : listed ? "In the registry" : "Not found",
+        known: Boolean(installed || listed),
+      };
+    });
+
+  const communityCard = (entry: CommunityPlugin, inFeatured = false) => {
+    const update = updateFor.get(entry.id);
+    const reviewing = busy === `review:${entry.id}`;
+    const cats = entryCats(entry);
+    return (
+      <article key={`${inFeatured ? "f:" : ""}${entry.id}`} className={`ps-card${inFeatured ? " is-featured" : ""}`} style={inFeatured && entry.color ? ({ "--card-accent": entry.color } as CSSProperties) : undefined}>
+        <button type="button" className="ps-card-hit" onClick={() => setCommunityId(entry.id)} aria-label={`${entry.name} details`}>
+          <span className="ps-card-head">
+            <PluginIcon icon={entry.icon} color={entry.color} source={{ repo: entry.repo }} />
+            <span className="ps-card-title">
+              <h4>{entry.name}</h4>
+              <span>by {entry.author || "unknown"}</span>
+            </span>
+            {entry.featured && !inFeatured ? <Star size={12} className="ps-card-star" aria-label="Featured" /> : null}
+          </span>
+          <span className="ps-card-description">{entry.description || "No description provided."}</span>
+        </button>
+        {cats.length || entry.tags?.length ? (
+          <div className="ps-tags">
+            <CategoryPills ids={cats} max={2} onPick={setCategory} />
+            {(entry.tags ?? []).filter((tag) => !cats.includes(tag as CategoryId)).slice(0, cats.length ? 2 : 4).map((tag) => <span key={tag}>{tag}</span>)}
+          </div>
+        ) : null}
+        <div className="ps-card-foot">
+          <button type="button" className="plugin-repo-link" onClick={() => openMarkdownLink(`https://github.com/${entry.repo}`)} title="Open the repository on GitHub">
+            <Globe2 size={12} /> {entry.repo}
+          </button>
+          {entry.installed && !update ? (
+            <span className="plugin-installed-tag">{entry.installedVersion ? `v${entry.installedVersion} installed` : "Installed"}</span>
+          ) : (
+            <button type="button" className={`${update ? "primary-button" : "secondary-button"} ps-small`} disabled={reviewing} onClick={() => void reviewCommunity(entry.repo, entry.id)}>
+              {reviewing ? <LoaderCircle size={13} className="spin" /> : update ? <ArrowUpCircle size={13} /> : null}
+              {update ? `Update to ${update.latest}` : "Install"}
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  };
 
   let body: ReactNode;
   if (review) {
@@ -447,13 +631,21 @@ export function PluginManager() {
         reviewing={busy === `review:${detail.manifest.id}`}
         runtimeError={detail.enabled ? failed.get(detail.manifest.id) : undefined}
         update={updateFor.get(detail.manifest.id)}
+        exporting={busy === `export:${detail.manifest.id}`}
         onToggle={() => void toggle(detail)}
         onUninstall={() => void uninstall(detail)}
+        onSaveDetails={canEditDetails(detail) ? (next) => savePluginDetails(detail, next) : undefined}
+        onCategory={(id) => browseCategory("installed", id)}
+        related={related(detail.manifest.worksWith ?? undefined)}
+        onOpenRelated={openRelated}
+        onExport={() => void exportPlugin(detail)}
         onRestart={() => void pluginRuntime.restart(detail.manifest.id)}
         onUpdate={(update) => void reviewCommunity(update.repo, update.id)}
         onOpenPage={repoOf(detail) ? () => openPluginPage(detail) : undefined}
       />
     );
+  } else if (layerDetail) {
+    body = <CustomizationDetail layer={layerDetail} onRemoved={() => setLayerId(null)} onCategory={(id) => browseCategory("created", id)} />;
   } else if (community) {
     body = (
       <CommunityDetail
@@ -462,6 +654,9 @@ export function PluginManager() {
         reviewing={busy === `review:${community.id}`}
         installed={plugins.find((item) => item.manifest.id === community.id)}
         onInstall={() => void reviewCommunity(community.repo, community.id)}
+        onCategory={(id) => browseCategory("discover", id)}
+        related={related}
+        onOpenRelated={openRelated}
         onManage={() => {
           setPageFrom(null);
           setDetailId(community.id);
@@ -471,25 +666,32 @@ export function PluginManager() {
   } else if (section === "installed") {
     body = (
       <>
-        {plugins.length ? (
-          <div className="ps-filters" role="radiogroup" aria-label="Show">
-            <FilterChip id="all" filter={filter} setFilter={setFilter} label="All" count={plugins.length} />
-            <FilterChip id="enabled" filter={filter} setFilter={setFilter} label="On" count={enabledCount} />
-            <FilterChip id="disabled" filter={filter} setFilter={setFilter} label="Off" count={plugins.length - enabledCount} />
-            {issueCount ? <FilterChip id="issues" filter={filter} setFilter={setFilter} label="Needs attention" count={issueCount} tone="danger" /> : null}
-          </div>
-        ) : null}
-        {plugins.length === 0 ? (
+        {installedCount
+          ? listTools(
+              installedCats,
+              baseInstalled.length + baseLayers.length,
+              ["recommended", "updated", "installed"],
+              <div className="ps-filters" role="radiogroup" aria-label="Show">
+                <FilterChip id="all" filter={filter} setFilter={setFilter} label="All" count={installedCount} />
+                <FilterChip id="enabled" filter={filter} setFilter={setFilter} label="On" count={enabledCount} />
+                <FilterChip id="disabled" filter={filter} setFilter={setFilter} label="Off" count={installedCount - enabledCount} />
+                {issueCount ? <FilterChip id="issues" filter={filter} setFilter={setFilter} label="Needs attention" count={issueCount} tone="danger" /> : null}
+              </div>,
+            )
+          : null}
+        {installedCount === 0 ? (
           <EmptyState icon={<Puzzle size={20} />} title="No plugins yet" body="Plugins add commands, panels, status items and menu actions. Each one runs in a sandbox with only the permissions you approve.">
             <button type="button" className="primary-button" onClick={() => go("discover")}><Compass size={14} /> Discover plugins</button>
             <button type="button" className="secondary-button" onClick={() => void reviewFile()} disabled={busy === "file"}>
               {busy === "file" ? <LoaderCircle size={14} className="spin" /> : <PackagePlus size={14} />} Install from file
             </button>
           </EmptyState>
-        ) : visibleInstalled.length === 0 ? (
-          <EmptyState title="No matches" body={query.trim() ? `No installed plugin matches “${query}”.` : "No plugin fits this filter."} />
+        ) : visibleInstalled.length + visibleLayers.length === 0 ? (
+          <EmptyState title="No matches" body={query.trim() ? `No installed plugin matches “${query}”.` : category ? `Nothing installed is in ${categoryInfo(category)?.label}.` : "No plugin fits this filter."}>
+            {category ? <button type="button" className="secondary-button" onClick={() => browseCategory("discover", category)}><Compass size={14} /> Find some in Discover</button> : null}
+          </EmptyState>
         ) : (
-          <div className="ps-list">{visibleInstalled.map(row)}</div>
+          <div className="ps-list">{mixed(visibleInstalled, visibleLayers)}</div>
         )}
       </>
     );
@@ -508,7 +710,7 @@ export function PluginManager() {
                 return (
                   <div key={update.id} className="ps-row">
                     <button type="button" className="ps-row-hit" onClick={() => (plugin ? setDetailId(update.id) : undefined)}>
-                      <PluginGlyph enabled={plugin?.enabled ?? true} />
+                      <PluginIcon icon={plugin?.manifest.icon} color={plugin?.manifest.color} enabled={plugin?.enabled ?? true} source={plugin ? bundleSource(plugin) : null} />
                       <span className="ps-row-text">
                         <span className="ps-row-title"><strong>{update.name}</strong><span className="ps-version">v{update.current} → v{update.latest}</span></span>
                         <span className="ps-row-sub">{update.repo}{update.newPermissions?.length ? ` · asks for ${plural(update.newPermissions.length, "new permission")}` : ""}</span>
@@ -550,45 +752,29 @@ export function PluginManager() {
           </EmptyState>
         ) : registry && registry.plugins.length === 0 ? (
           <EmptyState title="The registry is empty" body="No plugins have been published to this registry yet. See docs/plugins/publishing.md to add yours." />
-        ) : registry && visibleCommunity.length === 0 ? (
+        ) : registry && baseCommunity.length === 0 ? (
           <EmptyState title="No matches" body={`Nothing in the registry matches “${query}”.`} />
         ) : (
-          <div className="ps-grid">
-            {visibleCommunity.map((entry) => {
-              const update = updateFor.get(entry.id);
-              const reviewing = busy === `review:${entry.id}`;
-              return (
-                <article key={entry.id} className="ps-card">
-                  <button type="button" className="ps-card-hit" onClick={() => setCommunityId(entry.id)} aria-label={`${entry.name} details`}>
-                    <span className="ps-card-head">
-                      <PluginGlyph enabled />
-                      <span className="ps-card-title">
-                        <h4>{entry.name}</h4>
-                        <span>by {entry.author || "unknown"}</span>
-                      </span>
-                    </span>
-                    <span className="ps-card-description">{entry.description || "No description provided."}</span>
-                  </button>
-                  {entry.tags?.length ? (
-                    <div className="ps-tags">{entry.tags.slice(0, 4).map((tag) => <span key={tag}>{tag}</span>)}</div>
-                  ) : null}
-                  <div className="ps-card-foot">
-                    <button type="button" className="plugin-repo-link" onClick={() => openMarkdownLink(`https://github.com/${entry.repo}`)} title="Open the repository on GitHub">
-                      <Globe2 size={12} /> {entry.repo}
-                    </button>
-                    {entry.installed && !update ? (
-                      <span className="plugin-installed-tag">{entry.installedVersion ? `v${entry.installedVersion} installed` : "Installed"}</span>
-                    ) : (
-                      <button type="button" className={`${update ? "primary-button" : "secondary-button"} ps-small`} disabled={reviewing} onClick={() => void reviewCommunity(entry.repo, entry.id)}>
-                        {reviewing ? <LoaderCircle size={13} className="spin" /> : update ? <ArrowUpCircle size={13} /> : null}
-                        {update ? `Update to ${update.latest}` : "Install"}
-                      </button>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <>
+            {listTools(communityCats, baseCommunity.length, ["recommended", "name"], undefined, !overview)}
+            {visibleCommunity.length === 0 ? (
+              <EmptyState title="Nothing here yet" body={`No community plugin is in ${categoryInfo(category ?? "")?.label ?? "this category"} yet.`} />
+            ) : null}
+            {featured.length ? (
+              <>
+                <h4 className="ps-group-title"><Star size={12} /> Featured</h4>
+                <div className="ps-grid ps-featured">{featured.map((entry) => communityCard(entry, true))}</div>
+              </>
+            ) : null}
+            {overview && communityCats.size > 1 ? (
+              <>
+                <h4 className="ps-group-title"><LayoutGrid size={12} /> Browse by category</h4>
+                <CategoryTiles counts={communityCats} onPick={setCategory} />
+              </>
+            ) : null}
+            {featured.length || (overview && communityCats.size > 1) ? <h4 className="ps-group-title">All plugins <small>{visibleCommunity.length}</small></h4> : null}
+            {visibleCommunity.length ? <div className="ps-grid">{visibleCommunity.map((entry) => communityCard(entry))}</div> : null}
+          </>
         )}
         <details className="plugin-registry">
           <summary>Registry source{registry ? ` · updated ${relativeTime(registry.fetchedAt)}` : ""}{registry?.skipped ? ` · ${registry.skipped} invalid entries skipped` : ""}</summary>
@@ -614,9 +800,11 @@ export function PluginManager() {
     );
   } else if (section === "bundled") {
     body =
-      visibleBundled.length === 0 ? (
+      bundledAll.length === 0 ? (
         <EmptyState title="No matches" body={`No bundled plugin matches “${query}”.`} />
       ) : (
+        <>
+        {listTools(bundledCats, bundledAll.length, null)}
         <div className="ps-grid">
           {visibleBundled.map((entry) => {
             const installed = installedIds.has(entry.manifest.id);
@@ -625,7 +813,7 @@ export function PluginManager() {
             return (
               <article key={entry.manifest.id} className="ps-card">
                 <div className="ps-card-head">
-                  <PluginGlyph enabled />
+                  <PluginIcon icon={entry.manifest.icon} color={entry.manifest.color} source={current ? bundleSource(current) : null} />
                   <div className="ps-card-title">
                     <h4>{entry.manifest.name}</h4>
                     <span>v{entry.manifest.version} · {entry.manifest.author || "Noteral"}</span>
@@ -644,27 +832,29 @@ export function PluginManager() {
             );
           })}
         </div>
+        </>
       );
   } else {
     body = (
       <div className="created-panel">
-        <CreatedLayers query={query} />
-        <div className="created-head">
-          <h3><Bot size={13} /> Plugins made by the assistant</h3>
-        </div>
-        {madeByAssistant.length ? (
-          <div className="ps-list">{madeByAssistant.map(row)}</div>
+        {baseMade.length + baseMadeLayers.length ? listTools(createdCats, baseMade.length + baseMadeLayers.length, ["recommended", "updated", "installed"]) : null}
+        {madeByAssistant.length + madeLayers.length ? (
+          <div className="ps-list">{mixed(madeByAssistant, madeLayers)}</div>
         ) : (
           <p className="plugin-tab-note">
-            {query.trim() ? `No assistant plugin matches “${query}”.` : "In Creator mode the assistant can write a plugin, test it in a sandbox and install it after you approve. Those plugins show up here."}
+            {query.trim()
+              ? `Nothing you or the assistant made matches “${query}”.`
+              : category
+              ? `Nothing you made is in ${categoryInfo(category)?.label}.`
+              : "When the assistant changes colors and styles, adds sidebar tabs or widgets, or writes a plugin in Creator mode, it shows up here as a plugin you can turn off, rename, export or remove."}
           </p>
         )}
       </div>
     );
   }
 
-  const inList = !review && !detail && !community;
-  const createdCount = layers.length + plugins.filter((item) => item.source === "assistant").length;
+  const inList = !review && !detail && !layerDetail && !community;
+  const createdCount = custom.length + plugins.filter((item) => item.source === "assistant").length;
 
   return (
     <Modal open={open} bare title="Plugins" onClose={() => setOverlay(null)} width="large" className="plugin-store" bodyClassName="plugin-store-body">
@@ -675,7 +865,7 @@ export function PluginManager() {
             <p>Sandboxed extensions</p>
           </div>
           <div className="ps-nav-items">
-            <NavItem id="installed" section={section} go={go} icon={<Puzzle size={15} />} label="Installed" count={plugins.length || undefined} />
+            <NavItem id="installed" section={section} go={go} icon={<Puzzle size={15} />} label="Installed" count={installedCount || undefined} />
             <NavItem id="updates" section={section} go={go} icon={<ArrowUpCircle size={15} />} label="Updates" badge={updateCount || undefined} />
             <NavItem id="discover" section={section} go={go} icon={<Compass size={15} />} label="Discover" count={registry?.plugins.length} />
             {catalog.some((item) => !item.remote) ? <NavItem id="bundled" section={section} go={go} icon={<Box size={15} />} label="Bundled" count={catalog.filter((item) => !item.remote).length} /> : null}
@@ -692,7 +882,7 @@ export function PluginManager() {
           </div>
         </nav>
 
-        <section className="ps-main" aria-label={review ? "Review plugin" : detail ? detail.manifest.name : community ? community.name : meta.title}>
+        <section className="ps-main" aria-label={review ? "Review plugin" : detail ? detail.manifest.name : layerDetail ? layerDetail.name : community ? community.name : meta.title}>
           <header className="ps-head">
             {inList ? (
               <div className="ps-head-copy">
@@ -757,14 +947,6 @@ function EmptyState({ icon, title, body, children }: { icon?: ReactNode; title: 
   );
 }
 
-function PluginGlyph({ enabled, size = "md" }: { enabled: boolean; size?: "md" | "lg" }) {
-  return (
-    <span className={`ps-glyph is-${size}${enabled ? " is-on" : ""}`} aria-hidden="true">
-      <Puzzle size={size === "lg" ? 20 : 16} strokeWidth={1.7} />
-    </span>
-  );
-}
-
 /** One line that tells you how much a plugin can reach, without listing every permission. */
 function RiskSummary({ manifest }: { manifest: Manifest }) {
   const risk = riskOf(manifest);
@@ -782,23 +964,28 @@ interface PluginRowProps {
   busy: boolean;
   runtimeError?: string;
   update?: PluginUpdate;
+  exporting: boolean;
   onOpen: () => void;
   onToggle: () => void;
+  onExport: () => void;
+  /** Opens its settings; only when it has some and is on. */
+  onConfigure?: () => void;
 }
 
-function PluginRow({ plugin, busy, runtimeError, update, onOpen, onToggle }: PluginRowProps) {
+function PluginRow({ plugin, busy, runtimeError, update, exporting, onOpen, onToggle, onExport, onConfigure }: PluginRowProps) {
   const { manifest } = plugin;
   const source = sourceLabel(plugin.source);
   const problem = plugin.problem || (runtimeError ? `Stopped: ${runtimeError}` : "");
+  const cats = manifestCategories(manifest);
   return (
     <div className={`ps-row${plugin.enabled ? " is-on" : ""}${problem ? " has-problem" : ""}`}>
       <button type="button" className="ps-row-hit" onClick={onOpen} aria-label={`${manifest.name} details`}>
-        <PluginGlyph enabled={plugin.enabled} />
+        <PluginIcon icon={manifest.icon} color={manifest.color} enabled={plugin.enabled} source={bundleSource(plugin)} />
         <span className="ps-row-text">
           <span className="ps-row-title">
             <strong>{manifest.name}</strong>
             <span className="ps-version">v{manifest.version}</span>
-            {update ? <span className="ps-pill is-accent"><ArrowUpCircle size={11} /> {update.latest}</span> : null}
+            {update ? <span className="ps-pill is-accent"><ArrowUpCircle size={11} /> {update.latest}</span> : recentlyUpdated(plugin) ? <span className="ps-pill" title={`Updated ${relativeTime(plugin.updatedAt!)}`}>Updated</span> : null}
           </span>
           {problem ? (
             <span className="ps-row-sub is-problem"><AlertTriangle size={11} /> {problem}</span>
@@ -807,6 +994,7 @@ function PluginRow({ plugin, busy, runtimeError, update, onOpen, onToggle }: Plu
           )}
           <span className="ps-row-meta">
             <span>{source.icon} {source.label}</span>
+            {cats[0] ? <span className="ps-row-cat">{categoryInfo(cats[0])?.label}</span> : null}
             <span>{manifest.author || "Unknown author"}</span>
             <RiskSummary manifest={manifest} />
           </span>
@@ -817,8 +1005,60 @@ function PluginRow({ plugin, busy, runtimeError, update, onOpen, onToggle }: Plu
           <input type="checkbox" checked={plugin.enabled} disabled={Boolean(plugin.problem) || busy} onChange={onToggle} aria-label={`Enable ${manifest.name}`} />
           <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
         </label>
+        {onConfigure ? (
+          <button type="button" className="icon-button ps-row-action" onClick={onConfigure} title="Settings" aria-label={`${manifest.name} settings`}>
+            <Settings2 size={14} />
+          </button>
+        ) : null}
+        <button type="button" className="icon-button ps-row-action" onClick={onExport} disabled={exporting} title="Export to a file" aria-label={`Export ${manifest.name}`}>
+          {exporting ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
+        </button>
         <ChevronRight size={15} className="ps-row-chevron" aria-hidden="true" />
       </div>
+    </div>
+  );
+}
+
+/** A plugin named in another one's worksWith. */
+interface RelatedPlugin {
+  id: string;
+  name: string;
+  icon?: string;
+  color?: string;
+  source: ImageSource;
+  state: string;
+  known: boolean;
+}
+
+function WorksWith({ items, onOpen }: { items: RelatedPlugin[]; onOpen: (id: string) => void }) {
+  if (!items.length) return null;
+  return (
+    <FoldSection id="works-with" icon={<Puzzle size={13} />} title="Works well with" note={String(items.length)}>
+      <ul className="ps-related">
+        {items.map((item) => (
+          <li key={item.id}>
+            <button type="button" className="ps-related-hit" onClick={() => onOpen(item.id)} disabled={!item.known} title={item.known ? `Open ${item.name}` : "Not installed and not in the registry"}>
+              <PluginIcon icon={item.icon} color={item.color} size="sm" source={item.source} />
+              <span className="ps-related-text">
+                <strong>{item.name}</strong>
+                <small>{item.state}</small>
+              </span>
+              {item.known ? <ChevronRight size={14} aria-hidden="true" /> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </FoldSection>
+  );
+}
+
+/** Categories and keywords under the description. */
+function ListingTags({ categories, keywords, onCategory }: { categories: CategoryId[]; keywords?: string[]; onCategory?: (id: CategoryId) => void }) {
+  if (!categories.length && !keywords?.length) return null;
+  return (
+    <div className="ps-tags ps-detail-tags">
+      <CategoryPills ids={categories} onPick={onCategory} />
+      {(keywords ?? []).slice(0, 8).map((word) => <span key={word}>{word}</span>)}
     </div>
   );
 }
@@ -835,9 +1075,17 @@ interface PluginDetailProps {
   onUpdate: (update: PluginUpdate) => void;
   /** Opens the plugin's page (README, releases) inside the manager. */
   onOpenPage?: () => void;
+  /** Only plugins made in Noteral (by the assistant or from a file) can have their details edited. */
+  onSaveDetails?: (next: ListingSave) => Promise<void>;
+  onCategory?: (id: CategoryId) => void;
+  related: RelatedPlugin[];
+  onOpenRelated: (id: string) => void;
+  exporting: boolean;
+  onExport: () => void;
 }
 
-function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle, onUninstall, onRestart, onUpdate, onOpenPage }: PluginDetailProps) {
+function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle, onUninstall, onRestart, onUpdate, onOpenPage, onSaveDetails, onCategory, related, onOpenRelated, exporting, onExport }: PluginDetailProps) {
+  const [editing, setEditing] = useState(false);
   const { manifest } = plugin;
   const source = sourceLabel(plugin.source);
   const repo = repoOf(plugin);
@@ -845,11 +1093,15 @@ function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle,
   usePluginConfigure();
   const hasPage = plugin.enabled && pluginConfigure.hasPage(manifest.id);
   const contributes = contributionGroups(manifest);
+  const images = bundleSource(plugin);
+  const categories = manifestCategories(manifest);
+  const explicit = (manifest.categories ?? []).length > 0;
 
   return (
-    <div className="ps-detail">
+    <div className="ps-detail" style={manifest.color ? ({ "--card-accent": manifest.color } as CSSProperties) : undefined}>
+      <PluginBanner source={images} path={manifest.banner} />
       <header className="ps-detail-head">
-        <PluginGlyph enabled={plugin.enabled} size="lg" />
+        <PluginIcon icon={manifest.icon} color={manifest.color} enabled={plugin.enabled} size="lg" source={images} />
         <div className="ps-detail-title">
           <h3>{manifest.name}</h3>
           <p>
@@ -879,6 +1131,14 @@ function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle,
             <BookOpen size={13} /> Plugin page
           </button>
         ) : null}
+        {onSaveDetails ? (
+          <button type="button" className="secondary-button ps-small" onClick={() => setEditing(true)} disabled={busy} title="Name, icon, colour and categories">
+            <PenLine size={13} /> Edit details
+          </button>
+        ) : null}
+        <button type="button" className="secondary-button ps-small" onClick={onExport} disabled={exporting} title="Save as a .zip you can install again from Install from file">
+          {exporting ? <LoaderCircle size={13} className="spin" /> : <Download size={13} />} Export
+        </button>
         <span className="ps-actions-gap" />
         <button type="button" className="secondary-button ps-small ps-danger" onClick={onUninstall} disabled={busy}>
           <Trash2 size={13} /> Uninstall
@@ -894,6 +1154,8 @@ function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle,
       ) : null}
 
       <p className="ps-detail-description">{manifest.description || "No description provided."}</p>
+      <ListingTags categories={categories} keywords={manifest.keywords ?? undefined} onCategory={onCategory} />
+      {(manifest.screenshots ?? []).length ? <ScreenshotGallery source={images} paths={manifest.screenshots ?? []} name={manifest.name} /> : null}
 
       {optionFields.length || hasPage ? (
         <FoldSection
@@ -924,6 +1186,8 @@ function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle,
         </FoldSection>
       ) : null}
 
+      <WorksWith items={related} onOpen={onOpenRelated} />
+
       <FoldSection
         id="permissions"
         icon={<ShieldCheck size={13} />}
@@ -937,12 +1201,27 @@ function PluginDetail({ plugin, busy, reviewing, runtimeError, update, onToggle,
         <dl className="ps-facts">
           <dt>ID</dt><dd><code>{manifest.id}</code></dd>
           <dt>Installed</dt><dd>{relativeTime(plugin.installedAt)}</dd>
+          {plugin.updatedAt && timeOf(plugin.updatedAt) - timeOf(plugin.installedAt) > 120_000 ? (<><dt>Updated</dt><dd>{relativeTime(plugin.updatedAt)}</dd></>) : null}
+          <dt>Categories</dt><dd>{categories.map((id) => categoryInfo(id)?.label).join(", ") || "None"}{categories.length && !explicit ? " (from what it adds)" : ""}</dd>
           <dt>SDK</dt><dd>{manifest.sdkVersion}</dd>
           {manifest.minAppVersion ? (<><dt>Needs</dt><dd>Noteral {manifest.minAppVersion} or later</dd></>) : null}
           {repo ? (<><dt>Repository</dt><dd><button type="button" className="plugin-repo-link" onClick={() => openMarkdownLink(`https://github.com/${repo}`)}><Globe2 size={12} /> {repo} <ExternalLink size={11} /></button></dd></>) : null}
           {manifest.authorUrl ? (<><dt>Author</dt><dd><button type="button" className="plugin-repo-link" onClick={() => openMarkdownLink(manifest.authorUrl!)}>{manifest.authorUrl}</button></dd></>) : null}
         </dl>
       </FoldSection>
+
+      {onSaveDetails ? (
+        <DetailsEditor
+          open={editing}
+          kind="plugin"
+          initial={pluginDraft(plugin)}
+          guessed={manifestCategories({ ...manifest, categories: [] })}
+          source={images}
+          maxUpload={MAX_PLUGIN_ICON_BYTES}
+          onClose={() => setEditing(false)}
+          onSave={onSaveDetails}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1032,10 +1311,13 @@ interface CommunityDetailProps {
   reviewing: boolean;
   onInstall: () => void;
   onManage: () => void;
+  onCategory?: (id: CategoryId) => void;
+  related: (ids: readonly string[] | undefined) => RelatedPlugin[];
+  onOpenRelated: (id: string) => void;
 }
 
 /** A community plugin before you install it: what it is (its README), what it can reach, where it comes from. */
-function CommunityDetail({ entry, update, installed, reviewing, onInstall, onManage }: CommunityDetailProps) {
+function CommunityDetail({ entry, update, installed, reviewing, onInstall, onManage, onCategory, related, onOpenRelated }: CommunityDetailProps) {
   const [info, setInfo] = useState<CommunityInfo | null>(null);
 
   useEffect(() => {
@@ -1056,11 +1338,19 @@ function CommunityDetail({ entry, update, installed, reviewing, onInstall, onMan
   const repoUrl = `https://github.com/${entry.repo}`;
   const contributes = manifest ? contributionGroups(manifest) : [];
   const blocked = release ? release.problem || (release.compatible ? "" : "This release is not compatible with your version of Noteral.") : "";
+  // Images come from the release (or the repository) until it is installed, then from the bundle.
+  const images: ImageSource = installed ? bundleSource(installed) : { repo: entry.repo };
+  const icon = manifest?.icon || entry.icon;
+  const color = manifest?.color || entry.color;
+  const categories = communityCategories(entry, manifest);
+  const keywords = [...new Set([...(entry.keywords ?? []), ...(manifest?.keywords ?? [])])];
+  const tags = (entry.tags ?? []).filter((tag) => !categories.includes(tag as CategoryId) && !keywords.includes(tag));
 
   return (
-    <div className="ps-detail ps-community">
+    <div className="ps-detail ps-community" style={color ? ({ "--card-accent": color } as CSSProperties) : undefined}>
+      <PluginBanner source={images} path={manifest?.banner} />
       <header className="ps-detail-head">
-        <PluginGlyph enabled size="lg" />
+        <PluginIcon icon={icon} color={color} size="lg" source={images} />
         <div className="ps-detail-title">
           <h3>{entry.name}</h3>
           <p>
@@ -1068,6 +1358,7 @@ function CommunityDetail({ entry, update, installed, reviewing, onInstall, onMan
             {release?.publishedAt ? ` · released ${relativeTime(release.publishedAt)}` : ""}
           </p>
         </div>
+        {entry.featured ? <span className="ps-pill is-accent ps-featured-pill"><Star size={11} /> Featured</span> : null}
       </header>
 
       <div className="ps-actions">
@@ -1092,7 +1383,8 @@ function CommunityDetail({ entry, update, installed, reviewing, onInstall, onMan
 
       {entry.description ? <p className="ps-detail-description">{entry.description}</p> : null}
       {blocked ? <div className="plugin-problem"><AlertTriangle size={13} /> {blocked}</div> : null}
-      {entry.tags?.length ? <div className="ps-tags">{entry.tags.map((tag) => <span key={tag}>{tag}</span>)}</div> : null}
+      <ListingTags categories={categories} keywords={[...keywords, ...tags]} onCategory={onCategory} />
+      {(manifest?.screenshots ?? []).length ? <ScreenshotGallery source={images} paths={manifest?.screenshots ?? []} name={entry.name} /> : null}
 
       <FoldSection id="readme" icon={<FileText size={13} />} title="Readme">
         {!info ? (
@@ -1108,6 +1400,12 @@ function CommunityDetail({ entry, update, installed, reviewing, onInstall, onMan
           </p>
         )}
       </FoldSection>
+
+      {release?.notes ? (
+        <FoldSection id="changelog" icon={<History size={13} />} title={`What’s new in ${release.tag || `v${manifest?.version ?? ""}`}`} note={release.publishedAt ? relativeTime(release.publishedAt) : undefined} defaultCollapsed={Boolean(readme)}>
+          <Markdown source={release.notes.slice(0, 8000)} className="plugin-review-notes" onLink={openMarkdownLink} />
+        </FoldSection>
+      ) : null}
 
       {manifest ? (
         <FoldSection
@@ -1125,6 +1423,8 @@ function CommunityDetail({ entry, update, installed, reviewing, onInstall, onMan
           <ContributionList groups={contributes} limit={6} />
         </FoldSection>
       ) : null}
+
+      <WorksWith items={related(manifest?.worksWith ?? undefined)} onOpen={onOpenRelated} />
 
       <FoldSection id="details" title="Details" defaultCollapsed>
         <dl className="ps-facts">
@@ -1156,7 +1456,7 @@ function ReviewScreen({ review, busy, onBack, onApprove }: { review: Review; bus
   return (
     <div className="ps-detail plugin-review">
       <header className="ps-detail-head">
-        <PluginGlyph enabled size="lg" />
+        <PluginIcon icon={manifest.icon} color={manifest.color} size="lg" source={review.origin === "community" && review.repo ? { repo: review.repo } : null} />
         <div className="ps-detail-title">
           <h3>{review.installedVersion ? `Update ${manifest.name}` : `Install ${manifest.name}`}</h3>
           <p>

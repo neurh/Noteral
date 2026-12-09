@@ -13,6 +13,7 @@ import {
   ChevronDown,
   CircleAlert,
   Database,
+  FileArchive,
   FileCode,
   FileText,
   Folder,
@@ -106,11 +107,11 @@ export const useComposer = create<ComposerState>((set, get) => ({
 }));
 
 export function FileChip({ file, onRemove, warn }: { file: Pick<Attachment, "name" | "kind" | "size" | "mime" | "data">; onRemove?: () => void; warn?: string }) {
-  const Icon = file.kind === "image" ? ImageIcon : file.kind === "pdf" ? FileText : FileCode;
+  const Icon = file.kind === "image" ? ImageIcon : file.kind === "pdf" ? FileText : file.kind === "file" ? FileArchive : FileCode;
   const [broken, setBroken] = useState(false);
   const thumb = file.kind === "image" && file.data && !broken ? `data:${file.mime};base64,${file.data}` : "";
   return (
-    <span className={`assistant-file kind-${file.kind}${warn ? " is-warn" : ""}`} title={warn || `${file.name} · ${formatBytes(file.size)}`}>
+    <span className={`assistant-file kind-${file.kind}${warn ? " is-warn" : ""}`} title={warn || `${file.name} · ${formatBytes(file.size)}${file.kind === "file" ? " · goes to the chat's files for the assistant's commands" : ""}`}>
       {thumb ? <img src={thumb} alt="" className="assistant-file-thumb" onError={() => setBroken(true)} /> : <Icon size={12} aria-hidden />}
       <span className="assistant-file-name">{file.name}</span>
       <span className="assistant-file-size">{warn ? <CircleAlert size={11} /> : formatBytes(file.size)}</span>
@@ -779,7 +780,7 @@ export function Composer() {
                 key={file.id}
                 file={file}
                 onRemove={() => removeFile(file.id)}
-                warn={noVision && file.kind !== "text" ? `${settings.model || "This model"} can't read ${file.kind === "pdf" ? "PDFs" : "images"}; only its name is sent. Change it in the model's options if it can.` : undefined}
+                warn={noVision && (file.kind === "image" || file.kind === "pdf") ? `${settings.model || "This model"} can't read ${file.kind === "pdf" ? "PDFs" : "images"}; only its name is sent. Change it in the model's options if it can.` : undefined}
               />
             ))}
             {reading.map((name, index) => (

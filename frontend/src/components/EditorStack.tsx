@@ -1,8 +1,8 @@
 import { LoaderCircle } from "lucide-react";
-import { memo } from "react";
+import { lazy, memo, Suspense } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { type PaneNode } from "../lib/panes";
-import { isGraphTab, isHomeTab, isCollectionTab, isWebTab, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isTerminalTab, isWebTab, useAppStore } from "../store";
 import { CollectionView } from "./collections/CollectionView";
 import { BrowserView } from "../browser/BrowserView";
 import { GraphView } from "./graph/GraphView";
@@ -13,6 +13,8 @@ import { CanvasView } from "./canvas/CanvasView";
 // Kept mounted while hidden, so they must not re-render when something else changes.
 const StackedBrowser = memo(BrowserView);
 const StackedGraph = memo(GraphView);
+// xterm and its renderer load with the first terminal tab, not at startup.
+const StackedTerminal = memo(lazy(() => import("../terminal/TerminalView")));
 
 interface EditorStackProps {
   pane: PaneNode;
@@ -40,6 +42,14 @@ export function EditorStack({ pane }: EditorStackProps) {
         }
         if (isCollectionTab(tabId)) {
           return pane.activeTabId === tabId ? <CollectionView key={tabId} tabId={tabId} /> : null;
+        }
+        if (isTerminalTab(tabId)) {
+          // Terminals stay mounted so the screen and the connection survive a tab switch.
+          return (
+            <Suspense key={tabId} fallback={null}>
+              <StackedTerminal tabId={tabId} active={pane.activeTabId === tabId} />
+            </Suspense>
+          );
         }
         if (isWebTab(tabId)) {
           // Browser tabs stay mounted so a live page keeps its state between switches.

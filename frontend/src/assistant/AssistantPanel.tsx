@@ -10,7 +10,9 @@ import {
   Copy,
   FileText,
   FileUp,
+  FolderTree,
   History,
+  Hourglass,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -34,6 +36,10 @@ import { ProvidersView } from "./ProvidersView";
 import { useAssistant } from "./store";
 import { ApprovalCard, ChangeList, QuestionCard, SourceList, ThinkingLoader, Timeline, changesOf, formatTokens, layoutReply, sourcesOf, useNow } from "./Activity";
 import { canContinue, retryLabel } from "./retry";
+import { FileCards } from "./FileCards";
+import { FileViewer } from "./FileViewer";
+import { onSandboxChange, sandboxApi } from "./sandbox";
+import { useFileViewer } from "./viewer";
 import { MODES } from "./tools";
 import type { AssistantMode, ChatMessage } from "./types";
 
@@ -65,6 +71,7 @@ export function AssistantPanel() {
     <div className="assistant">
       <AssistantHeader />
       {view === "providers" ? <ProvidersView /> : view === "history" ? <HistoryView /> : <ChatView />}
+      <FileViewer />
     </div>
   );
 }
@@ -136,6 +143,7 @@ function AssistantHeader() {
       ) : null}
       <h3 title={label}>{label}</h3>
       <div className="assistant-head-actions">
+        {view === "chat" ? <FilesButton /> : null}
         <LedgerButton />
         <button type="button" className={`icon-button ${view === "history" ? "is-on" : ""}`} onClick={() => setView(view === "history" ? "chat" : "history")} title="Chat history" aria-label="Chat history" aria-pressed={view === "history"}>
           <History size={15} />
@@ -151,6 +159,34 @@ function AssistantHeader() {
         </button>
       </div>
     </header>
+  );
+}
+
+/** Opens the chat's file viewer; the badge counts the files in its sandbox. */
+function FilesButton() {
+  const chatId = useAssistant((state) => state.chat.id);
+  const openViewer = useFileViewer((state) => state.openViewer);
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      void sandboxApi
+        .list(chatId)
+        .then((listing) => live && setCount(listing.usage.files))
+        .catch(() => live && setCount(0));
+    refresh();
+    const stop = onSandboxChange((changed) => changed === chatId && refresh());
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [chatId]);
+  const label = count ? `Files · ${count} in this chat's sandbox` : "Files";
+  return (
+    <button type="button" className="icon-button assistant-files-button" onClick={() => openViewer(chatId)} title={label} aria-label={label}>
+      <FolderTree size={15} />
+      {count ? <span className="assistant-files-badge">{count > 99 ? "99+" : count}</span> : null}
+    </button>
   );
 }
 
@@ -325,6 +361,49 @@ function RetryStatus({ wait }: { wait: NonNullable<ChatMessage["retrying"]> }) {
   );
 }
 
+/** The run used its step budget: keep going, keep going without asking again, or stop. */
+function ContinueCard({ messageId, paused }: { messageId: string; paused: { steps: number; more: number } }) {
+  const respond = useAssistant((state) => state.respond);
+  const id = `continue:${messageId}`;
+  return (
+    <div
+      className="approval assistant-continue"
+      role="alertdialog"
+      aria-label="Continue past the step limit"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          respond(id, false);
+        }
+      }}
+    >
+      <div className="approval-head">
+        <span className="approval-icon" aria-hidden="true">
+          <Hourglass size={15} />
+        </span>
+        <div className="approval-heading">
+          <span className="approval-kicker">Step limit reached</span>
+          <strong className="approval-title">Keep going?</strong>
+        </div>
+      </div>
+      <p className="approval-lead">
+        The assistant has taken {paused.steps} steps and isn't done yet. Let it continue for up to {paused.more} more, or stop here and pick it up later.
+      </p>
+      <div className="approval-actions">
+        <button type="button" className="primary-button" onClick={() => respond(id, true)} autoFocus>
+          Continue
+        </button>
+        <button type="button" className="secondary-button" onClick={() => respond(id, true, true)} title="Don't ask again in this chat">
+          Don't ask again
+        </button>
+        <button type="button" className="secondary-button" onClick={() => respond(id, false)} title="Stop (Esc)">
+          Stop here
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const AssistantMessage = memo(function AssistantMessage({ message, live, last }: { message: ChatMessage; live: boolean; last: boolean }) {
   const regenerate = useAssistant((state) => state.regenerate);
   const running = useAssistant((state) => state.running);
@@ -355,9 +434,11 @@ const AssistantMessage = memo(function AssistantMessage({ message, live, last }:
       ) : !started && !message.retrying ? (
         <ThinkingLoader since={message.createdAt} />
       ) : null}
-      <Timeline message={message} steps={layout.steps} live={live} waiting={live && layout.pending.length > 0} answering={Boolean(text)} />
+      <Timeline message={message} steps={layout.steps} live={live} waiting={live && (layout.pending.length > 0 || Boolean(message.paused))} answering={Boolean(text)} />
       {layout.pending.map((tool) => (tool.status === "asking" ? <QuestionCard key={tool.id} tool={tool} /> : <ApprovalCard key={tool.id} tool={tool} />))}
       {text ? <Markdown source={layout.answer} className={`assistant-md assistant-answer${live ? " is-streaming" : ""}`} onLink={openMarkdownLink} /> : null}
+      <FileCards tools={layout.files} />
+      {live && message.paused ? <ContinueCard messageId={message.id} paused={message.paused} /> : null}
       {live && message.retrying ? <RetryStatus wait={message.retrying} /> : null}
       {message.error ? (
         <div className="assistant-error" role="alert">

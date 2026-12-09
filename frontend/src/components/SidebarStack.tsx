@@ -301,6 +301,7 @@ export function SidebarStack({ side, available, layout, meta, renderBody, focuse
     splitDrag.current = { y: event.clientY, index, heights };
     document.body.classList.add("resizing", "resizing-rows");
     event.preventDefault();
+    try { (event.currentTarget as Element).setPointerCapture(event.pointerId); } catch { /* not capturable */ }
   };
 
   const visibleCount = groups.reduce((sum, group) => sum + group.tabs.length, 0);

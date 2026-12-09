@@ -25,7 +25,7 @@ const apply = (layout: RailLayout | undefined, patch: RailLayout | undefined) =>
 describe("railSlots / resolveRail", () => {
   it("lays out the built-ins by default, contributions by group and order", () => {
     const rail = resolveRail(slots, undefined);
-    expect(keys(rail.top)).toEqual(["builtin:tree", "builtin:browser", "builtin:graph", "builtin:today", "plugin:acme:inbox"]);
+    expect(keys(rail.top)).toEqual(["builtin:tree", "builtin:browser", "builtin:graph", "builtin:today", "builtin:terminal", "plugin:acme:inbox"]);
     expect(keys(rail.bottom)).toEqual(["plugin:acme:timer", "builtin:plugins", "builtin:settings", "builtin:workspaces"]);
     expect(rail.hidden).toEqual([]);
     expect(BUILTIN_RAIL_ITEMS.find((item) => item.id === "graph")).toMatchObject({ title: "Graph view", icon: "waypoints", group: "top" });
@@ -35,7 +35,7 @@ describe("railSlots / resolveRail", () => {
     const rail = resolveRail(slots, {
       items: { "builtin:graph": { group: "bottom", order: 1 }, "builtin:browser": { hidden: true }, "plugin:acme:inbox": { order: 0 } },
     });
-    expect(keys(rail.top)).toEqual(["plugin:acme:inbox", "builtin:tree", "builtin:today"]);
+    expect(keys(rail.top)).toEqual(["plugin:acme:inbox", "builtin:tree", "builtin:today", "builtin:terminal"]);
     expect(keys(rail.bottom)[0]).toBe("builtin:graph");
     expect(keys(rail.hidden)).toEqual(["builtin:browser"]);
   });
@@ -77,7 +77,7 @@ describe("normalizeRailLayout / mergeRailLayout", () => {
 describe("railPlacePatch / railMovePatch", () => {
   it("places a button at an index and renumbers its group", () => {
     const layout = apply(undefined, railPlacePatch(slots, undefined, "builtin:graph", { index: 0 }));
-    expect(keys(resolveRail(slots, layout).top)).toEqual(["builtin:graph", "builtin:tree", "builtin:browser", "builtin:today", "plugin:acme:inbox"]);
+    expect(keys(resolveRail(slots, layout).top)).toEqual(["builtin:graph", "builtin:tree", "builtin:browser", "builtin:today", "builtin:terminal", "plugin:acme:inbox"]);
     expect(layout?.items?.["builtin:graph"]).toEqual({ group: "top", order: 10 });
   });
 
@@ -112,6 +112,7 @@ describe("railPlacePatch / railMovePatch", () => {
       ["builtin:browser", false],
       ["builtin:graph", true],
       ["builtin:today", false],
+      ["builtin:terminal", false],
       ["plugin:acme:inbox", false],
     ]);
   });

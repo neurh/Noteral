@@ -8,7 +8,7 @@ import { editorBridge } from "../lib/editorBridge";
 import { paneList } from "../lib/panes";
 import { getPageBackground, normalizePageBackground, setPageBackground } from "../lib/pageBackground";
 import { pageContentStats, parseBlocks } from "../lib/pageStats";
-import { isGraphTab, isHomeTab, isCollectionTab, isWebTab } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isTerminalTab, isWebTab } from "../store";
 import { collectionTitle } from "../lib/collectionTab";
 import { useBrowserStore } from "../browser/store";
 import { activePageId, displayTitle, findMeta, kindOfMeta, requireMeta, store } from "./handlers";
@@ -176,7 +176,7 @@ export const STATS_HANDLERS: Record<string, Handler> = {
       focused: pane.id === state.focusedPaneId,
       maximized: pane.id === state.maximizedPaneId,
       activeTab: pane.activeTabId,
-      tabs: pane.tabs.map((tab) => {
+      tabs: pane.tabs.filter((tab) => !isTerminalTab(tab)).map((tab) => {
         const home = isHomeTab(tab);
         if (isWebTab(tab)) return { id: tab, pageId: "", title: useBrowserStore.getState().tab(tab).title, kind: "web" as const, active: tab === pane.activeTabId };
         if (isGraphTab(tab)) return { id: tab, pageId: "", title: "Graph", kind: "graph" as const, active: tab === pane.activeTabId };

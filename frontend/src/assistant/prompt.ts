@@ -11,11 +11,27 @@ export interface PromptContext {
   webAccess: boolean;
   /** Tools not sent up front, grouped by namespace ("" when every tool is sent). */
   catalog?: string;
+  /** The system shell sandbox.run can use: null/absent when only the built-in commands are on. */
+  shell?: { program: string; os: string; confined: boolean; note: string; ask: boolean } | null;
+}
+
+/** The sandbox line of the system prompt: which shells sandbox.run has and what each can do. */
+export function sandboxPromptLine(shell: PromptContext["shell"]): string {
+  const base =
+    "- This chat has a sandbox folder: a private scratch folder (no notes, no user data) where the user's attachments are copied under uploads/. Use it for archives, binary or large attachments, converting and generating files. Hand results over with assistant.showFiles and `path` (a folder is downloaded as a zip) instead of reading big files back into the chat. The folder is deleted with the chat.";
+  if (!shell) {
+    return `${base}\n- Work on files there with sandbox.run (built-in commands like ls, cat, grep, unzip, zip, tar, csv2json, json — not an OS shell, no network) and sandbox.write.`;
+  }
+  return [
+    base,
+    `- sandbox.run has two shells. \`shell: "system"\` (default) is the user's real shell (${shell.program} on ${shell.os}) in that folder: any installed program, the network (curl, wget, git clone, downloads) and package installs into the folder (python3 -m venv .venv, pip install --target, npm install, a downloaded binary in bin/). ${shell.confined ? `It is ${shell.note}, so system-wide installs (sudo, apt, brew, global npm/pip) can't work — don't try them.` : `It is ${shell.note}: never touch anything outside the folder, and never use sudo or system-wide installs.`} HOME and TMPDIR point inside the folder; each call is a fresh non-interactive shell (chain steps with &&, pass -y flags).${shell.ask ? " The user approves each system command first, so batch steps into one command and say what it is for." : ""}`,
+    `- \`shell: "builtin"\` runs the app's own commands (ls, cat, grep, unzip, zip, tar, csv2json, json…): no network, nothing outside the folder, no approval. Prefer it for quick looks at files; use sandbox.write to put text files there.`,
+  ].join("\n");
 }
 
 const MODE_RULES: Record<AssistantMode, string> = {
-  ask: `You are in **Ask** mode: you can read the user's notes, databases and app state, and search and read the web, but you cannot change anything. If the user asks for a change, explain what you would do and tell them to switch to Edit (content) or Creator (app) mode.`,
-  edit: `You are in **Edit** mode: you can read everything and change content — write and edit pages, create, rename, move and trash pages, and work with databases. You cannot change the app itself (appearance, layout, preferences, plugins); for that the user must switch to Creator mode.`,
+  ask: `You are in **Ask** mode: you can read the user's notes, databases and app state, and search and read the web, but you cannot change anything. If the user asks for a change, call assistant.switchMode (mode "edit" for content, "creator" for the app) with a one-line reason; the user approves it and you continue with the new tools. If they decline, explain what you would have done.`,
+  edit: `You are in **Edit** mode: you can read everything and change content — write and edit pages, create, rename, move and trash pages, and work with databases. You cannot change the app itself (appearance, layout, preferences, plugins); when that's needed, call assistant.switchMode with mode "creator" and a one-line reason, then continue once the user approves.`,
   creator: `You are in **Creator** mode: you can read and change content and also reshape the app itself — colors and fonts (appearance.setTokens), the look of individual components (appearance.styleComponent, appearance.addCss), layout, preferences, commands, and plugins (plugins.create writes and installs a sandboxed plugin; the user reviews it first).`,
 };
 
@@ -76,7 +92,7 @@ The open page is a canvas (a board of cards and lines), not a text page: editor.
 - After building, say in a sentence what you added; Ctrl+Z undoes it in one step.`,
     );
   } else {
-    lines.push(`- You can't change the canvas in Ask mode. Answer from what canvas.read returns, and suggest switching to Edit to build on it.`);
+    lines.push(`- You can't change the canvas in Ask mode. Answer from what canvas.read returns, and call assistant.switchMode ("edit") to build on it.`);
   }
   return lines.join("\n");
 }
@@ -99,7 +115,10 @@ export function systemPrompt(mode: AssistantMode, settings: AssistantSettings, c
 - Edit, don't rewrite: pages.edit changes part of any page by find/replace (copy the exact text from what you read). Rewrite a whole page only when asked or when most of it changes.
 - Batch work into few calls: databases.addRows / updateRows take many rows at once (never one call per row); one pages.edit / source.edit call can carry many edits.
 - Read only what you need (editor.getMarkdown with blockIds, source.get with startLine/endLine, queryRows with a limit). Don't re-read what is already in this conversation unless it may have changed.
-- Several independent lookups can be made in one turn — they run at the same time.${settings.agents !== false ? `
+- Several independent lookups can be made in one turn — they run at the same time.
+- When the user wants a file (an export, script, data, SVG, config…), hand it over with assistant.showFiles: it appears as a card with a preview and a Download button. Don't paste the file's content into the chat as well.
+${sandboxPromptLine(ctx.shell)}
+- When you need the user's input before going on, use ui.ask. For several related decisions, send them in one call with \`questions\` (up to 8). The user answers them one after another, in rounds, and you get every answer back at once. Use as many rounds as the task needs, but no more than that; for a single decision, pass just \`question\`.${settings.agents !== false ? `
 - For broad research or several independent questions, start sub-agents with agents.run ({ title, task }) — call it several times in one turn and they work in parallel, each with its own read-only tools (notes, databases${ctx.webAccess ? ", web" : ""}). Give each a self-contained task: it can't see this chat. Each returns a report; combine them into one answer. Don't use agents for a single quick lookup, and never for changes — you make the changes yourself.` : ""}
 ${ctx.catalog ? `- More tools exist than are loaded. Load what you need with tools.load (namespaces or method names) — once, before using them; they stay loaded for the chat. Catalog of tools you can load:\n${ctx.catalog}\n` : ""}- When a tool fails, read the error, fix the call and retry once; then explain the problem.
 - If the user declines an action, don't retry it; ask what they'd like instead.`,

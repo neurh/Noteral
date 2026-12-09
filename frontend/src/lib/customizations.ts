@@ -10,6 +10,10 @@ import { normalizeAppearance, renderAppearance } from "./appearance";
 import type { Appearance } from "./appearance";
 import { mergeRailLayout, normalizeRailLayout } from "./railLayout";
 import type { RailLayout } from "./railLayout";
+import { mergeTopBarLayout, normalizeTopBarLayout } from "./topBarLayout";
+import type { TopBarLayout } from "./topBarLayout";
+import { mergeChrome, normalizeChrome, renderChrome } from "./chrome";
+import type { ChromeStyles } from "./chrome";
 import { useMemo, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { contributions, emptySet, normalizeSet } from "./contributions";
@@ -40,8 +44,8 @@ export interface Look {
 /**
  * A layer is a named, switchable bundle of customizations: a look plus UI contributions
  * (sidebar tabs, status widgets, block and node types). The assistant writes each chat's
- * changes into its own layer so they can be reviewed, turned off, removed or exported as a
- * plugin from Plugins → Created.
+ * changes into its own layer. Layers are listed with the plugins in the plugin manager, where
+ * each can be turned off, renamed, exported to a .json file (and imported again) or removed.
  */
 export interface Layer extends Look, ContributionSet {
   id: string;
@@ -61,6 +65,16 @@ export interface Layer extends Look, ContributionSet {
   statusBar?: StatusBarLayout;
   /** Rail button layout changes; merged over earlier layers, under the user's own. */
   rail?: RailLayout;
+  /** Top bar layout changes; merged over earlier layers, under the user's own. */
+  topBar?: TopBarLayout;
+  /** Chrome styles (top bar, pane headers, tabs, sidebars, rail, status bar); merged field by field. */
+  chrome?: ChromeStyles;
+  /** How it shows in Plugins: a lucide icon name, "emoji:🎨", or a small image as a data: URL. */
+  icon?: string;
+  /** Accent for its icon, #rrggbb. */
+  color?: string;
+  /** Plugin store categories (see lib/pluginCategories); guessed from what it changes when unset. */
+  categories?: string[];
 }
 
 export interface SidebarGroup {
@@ -88,6 +102,10 @@ export interface Customizations extends Look {
   statusBar?: StatusBarLayout;
   /** Rail layout (which buttons show, in which group, in what order). */
   rail?: RailLayout;
+  /** Top bar layout (which items show, on which side, in what order). */
+  topBar?: TopBarLayout;
+  /** Chrome styles: sizes and colors of the app's frame, region by region (lib/chrome.ts). */
+  chrome?: ChromeStyles;
   /** Settings → Appearance picks (accent, palettes, font, corners, spacing…); absent at defaults. */
   appearance?: Appearance;
 }
@@ -250,7 +268,31 @@ function normalizeLayer(raw: unknown): Layer | undefined {
   if (statusBar) layer.statusBar = statusBar;
   const rail = normalizeRailLayout(value.rail);
   if (rail) layer.rail = rail;
+  const topBar = normalizeTopBarLayout(value.topBar);
+  if (topBar) layer.topBar = topBar;
+  const chrome = normalizeChrome(value.chrome);
+  if (chrome) layer.chrome = chrome;
+  const icon = normalizeLayerIcon(value.icon);
+  if (icon) layer.icon = icon;
+  if (typeof value.color === "string" && /^#[0-9a-fA-F]{6}$/.test(value.color)) layer.color = value.color.toLowerCase();
+  if (Array.isArray(value.categories)) {
+    const categories = [...new Set(value.categories.filter((c): c is string => typeof c === "string" && LAYER_CATEGORY.test(c)).map((c) => c.toLowerCase()))].slice(0, 3);
+    if (categories.length) layer.categories = categories;
+  }
   return layer;
+}
+
+const LAYER_CATEGORY = /^[a-z][a-z-]{1,23}$/;
+/** Uploaded layer icons are kept inline, so they stay small. */
+export const MAX_LAYER_ICON_BYTES = 256 * 1024;
+
+function normalizeLayerIcon(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const icon = value.trim();
+  if (/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(icon) && icon.length <= 64) return icon;
+  if (icon.startsWith("emoji:") && icon.length <= 38) return icon;
+  if (/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(icon) && icon.length <= Math.ceil((MAX_LAYER_ICON_BYTES * 4) / 3) + 40) return icon;
+  return undefined;
 }
 
 function normalizeSidebar(raw: unknown): SidebarLayout | undefined {
@@ -291,6 +333,10 @@ export function normalizeCustomizations(raw: unknown): Customizations {
   if (statusBar) doc.statusBar = statusBar;
   const rail = normalizeRailLayout(value.rail);
   if (rail) doc.rail = rail;
+  const topBar = normalizeTopBarLayout(value.topBar);
+  if (topBar) doc.topBar = topBar;
+  const chrome = normalizeChrome(value.chrome);
+  if (chrome) doc.chrome = chrome;
   const appearance = normalizeAppearance(value.appearance);
   if (appearance) doc.appearance = appearance;
   return doc;
@@ -332,6 +378,7 @@ export function renderCustomizations(doc: Customizations): string {
     const css = renderLook(layer);
     if (css) parts.push(`/* layer: ${layer.id.replace(/\*\//g, "")} */\n${css}`);
   }
+  parts.push(renderChrome(effectiveChrome(doc)));
   return parts.filter(Boolean).join("\n\n");
 }
 
@@ -406,6 +453,8 @@ function syncContributions() {
       !layer.sidebarTabs.length &&
       !layer.statusWidgets.length &&
       !layer.railItems?.length &&
+      !layer.topBarItems?.length &&
+      !layer.paneActions?.length &&
       !layer.blockTypes.length &&
       !layer.nodeTypes.length &&
       !layer.cardTypes?.length &&
@@ -420,6 +469,8 @@ function syncContributions() {
       sidebarTabs: layer.sidebarTabs,
       statusWidgets: layer.statusWidgets,
       railItems: layer.railItems ?? [],
+      topBarItems: layer.topBarItems ?? [],
+      paneActions: layer.paneActions ?? [],
       blockTypes: layer.blockTypes,
       nodeTypes: layer.nodeTypes,
       cardTypes: layer.cardTypes ?? [],
@@ -444,12 +495,59 @@ export function ensureLayer(doc: Customizations, id: string, init: Partial<Layer
   let layer = doc.layers.find((item) => item.id === id);
   if (!layer) {
     if (!LAYER_ID.test(id)) throw new Error("Layer ids are lowercase letters, digits, dots, dashes, colons or underscores.");
-    if (doc.layers.length >= MAX_LAYERS) throw new Error(`At most ${MAX_LAYERS} customization layers. Remove some in Plugins → Created.`);
+    if (doc.layers.length >= MAX_LAYERS) throw new Error(`At most ${MAX_LAYERS} customization layers. Remove some in Plugins.`);
     layer = newLayer(id, init.name, init);
     doc.layers.push(layer);
   }
   layer.updatedAt = Date.now();
   return layer;
+}
+
+/** Marks a .json file as an exported customization layer. */
+export const LAYER_FILE_KIND = "noteral.customization";
+
+/** A layer as a downloadable .json file ("Export" in the plugin manager). */
+export function layerFile(layer: Layer): string {
+  const { chatId: _chat, pluginId: _plugin, ...rest } = layer;
+  return `${JSON.stringify({ kind: LAYER_FILE_KIND, version: 1, layer: rest }, null, 2)}\n`;
+}
+
+/** A file name for an exported layer: its id with anything unsafe for file names replaced. */
+export function layerFileName(layer: Layer): string {
+  return `${layer.id.replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "customization"}.json`;
+}
+
+/**
+ * Reads an exported layer back (or a bare layer object, as "Copy as JSON" used to give).
+ * The result is the user's own layer: it does not keep the chat or plugin it came from.
+ */
+export function parseLayerFile(text: string): Layer {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("This file is not valid JSON.");
+  }
+  const value = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+  const inner = value && value.kind === LAYER_FILE_KIND ? value.layer : value;
+  const layer = normalizeLayer(inner);
+  if (!layer) throw new Error("This file is not a Noteral customization.");
+  delete layer.chatId;
+  delete layer.pluginId;
+  layer.source = "user";
+  layer.updatedAt = Date.now();
+  return layer;
+}
+
+/** Adds an imported layer, replacing one with the same id. */
+export function addLayer(doc: Customizations, layer: Layer): void {
+  const at = doc.layers.findIndex((item) => item.id === layer.id);
+  if (at >= 0) {
+    doc.layers[at] = { ...layer, createdAt: doc.layers[at].createdAt };
+    return;
+  }
+  if (doc.layers.length >= MAX_LAYERS) throw new Error(`At most ${MAX_LAYERS} customization layers. Remove some in Plugins.`);
+  doc.layers.push(layer);
 }
 
 export const customizations = {
@@ -525,6 +623,25 @@ export function effectiveRail(doc: Customizations): RailLayout | undefined {
 export function useRailLayout(): RailLayout | undefined {
   const doc = useCustomizations();
   return useMemo(() => effectiveRail(doc), [doc]);
+}
+
+/** The top bar layout in effect: live layers in order, then the user's own settings. */
+export function effectiveTopBar(doc: Customizations): TopBarLayout | undefined {
+  let out: TopBarLayout | undefined;
+  for (const layer of doc.layers) if (layer.topBar && layerIsLive(layer)) out = mergeTopBarLayout(out, layer.topBar);
+  return doc.topBar ? mergeTopBarLayout(out, doc.topBar) : out;
+}
+
+export function useTopBarLayout(): TopBarLayout | undefined {
+  const doc = useCustomizations();
+  return useMemo(() => effectiveTopBar(doc), [doc]);
+}
+
+/** The chrome styles in effect: live layers in order, then the user's own, field by field. */
+export function effectiveChrome(doc: Customizations): ChromeStyles | undefined {
+  let out: ChromeStyles | undefined;
+  for (const layer of doc.layers) if (layer.chrome && layerIsLive(layer)) out = mergeChrome(out, layer.chrome);
+  return doc.chrome ? mergeChrome(out, doc.chrome) : out;
 }
 
 export function useCustomizations(): Customizations {

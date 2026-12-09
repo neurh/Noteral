@@ -107,6 +107,7 @@ function Splitter({ splitter, rootRef }: { splitter: SplitterPlacement; rootRef:
     dragging.current = true;
     lastPosition.current = event[axis];
     setActive(true);
+    document.body.classList.add("is-pane-resizing");
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -126,6 +127,7 @@ function Splitter({ splitter, rootRef }: { splitter: SplitterPlacement; rootRef:
     if (!dragging.current) return;
     dragging.current = false;
     setActive(false);
+    document.body.classList.remove("is-pane-resizing");
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

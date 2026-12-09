@@ -331,6 +331,30 @@ function BehaviourSettings() {
           </span>
         </label>
       </fieldset>
+      <fieldset className="assistant-field">
+        <legend>Commands on your computer</legend>
+        <label className="assistant-radio">
+          <input type="radio" name="shellAccess" checked={(settings.shellAccess ?? "ask") === "ask"} onChange={() => updateSettings({ shellAccess: "ask" })} />
+          <span>
+            Ask before each command
+            <small>The assistant can run real programs in the chat's folder (installs, downloads, scripts). You approve each one.</small>
+          </span>
+        </label>
+        <label className="assistant-radio">
+          <input type="radio" name="shellAccess" checked={settings.shellAccess === "always"} onChange={() => updateSettings({ shellAccess: "always" })} />
+          <span>
+            Run without asking
+            <small>System commands run at once. Where the system can't confine them, they can change any of your files.</small>
+          </span>
+        </label>
+        <label className="assistant-radio">
+          <input type="radio" name="shellAccess" checked={settings.shellAccess === "off"} onChange={() => updateSettings({ shellAccess: "off" })} />
+          <span>
+            Built-in commands only
+            <small>No real programs, no network: only the app's own file commands (ls, grep, unzip…).</small>
+          </span>
+        </label>
+      </fieldset>
       <label className="assistant-check">
         <input type="checkbox" checked={settings.webAccess} onChange={(event) => updateSettings({ webAccess: event.target.checked })} />
         <span>Allow web search and reading pages (free, no key)</span>

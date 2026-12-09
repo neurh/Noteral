@@ -35,6 +35,14 @@ type RegistryEntry struct {
 	Description string   `json:"description"`
 	Repo        string   `json:"repo"`
 	Tags        []string `json:"tags,omitempty"`
+	// Categories, Keywords, Icon and Color let the store list a plugin before
+	// its release is fetched (same rules as the manifest fields).
+	Categories []string `json:"categories,omitempty"`
+	Keywords   []string `json:"keywords,omitempty"`
+	Icon       string   `json:"icon,omitempty"`
+	Color      string   `json:"color,omitempty"`
+	// Featured is set by the registry maintainers for the store's featured strip.
+	Featured bool `json:"featured,omitempty"`
 }
 
 // CommunityPlugin is a registry entry merged with local install state.
@@ -160,6 +168,7 @@ func ParseRegistry(data []byte) ([]RegistryEntry, int, error) {
 		if len(e.Tags) > 8 {
 			e.Tags = e.Tags[:8]
 		}
+		cleanRegistryListing(&e)
 		seen[e.ID] = true
 		out = append(out, e)
 	}
@@ -344,6 +353,11 @@ func (m *Manager) InstallFromGitHub(repo, expectedID string, approved []string) 
 	}
 	if len(assets.styles) > 0 {
 		files[StylesFile] = assets.styles
+	}
+	for name, data := range m.releaseImages(ctx, repo, assets.manifest) {
+		if _, taken := files[name]; !taken {
+			files[name] = data
+		}
 	}
 	return m.installFiles(files, GitHubSource(repo), installOptions{approved: approved, allowUpdate: true, expectedID: expectedID, enable: true})
 }

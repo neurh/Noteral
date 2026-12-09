@@ -27,6 +27,9 @@ import * as assets$0 from "../assets/models.js";
 import * as plugins$0 from "../plugins/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as sandbox$0 from "../sandbox/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -38,6 +41,21 @@ import * as web$0 from "../web/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * ArchiveList lists the members of a zip or tar given as base64 data (a file
+ * the assistant handed over inline).
+ */
+export function ArchiveList(name: string, base64Data: string): $CancellablePromise<sandbox$0.ArchiveEntry[] | null> {
+    return $Call.ByID(3460009836, name, base64Data);
+}
+
+/**
+ * ArchiveRead returns up to maxBytes of one member of a base64 archive.
+ */
+export function ArchiveRead(name: string, base64Data: string, member: string, maxBytes: number): $CancellablePromise<$models.SandboxFile> {
+    return $Call.ByID(3304707896, name, base64Data, member, maxBytes);
+}
 
 /**
  * BackupNow writes a manual backup of every workspace immediately.
@@ -225,6 +243,15 @@ export function ExportPageJSON(workspaceID: string, pageID: string): $Cancellabl
 
 export function ExportPageMarkdown(workspaceID: string, pageID: string): $CancellablePromise<$models.ExportResult> {
     return $Call.ByID(4156178810, workspaceID, pageID);
+}
+
+/**
+ * ExportPluginBundle packs an installed plugin into a zip that "Install from
+ * file" accepts and asks where to save it (default name <id>-<version>.zip).
+ * Returns the saved path, or "" when the user cancels.
+ */
+export function ExportPluginBundle(id: string): $CancellablePromise<string> {
+    return $Call.ByID(2739234679, id);
 }
 
 /**
@@ -595,6 +622,39 @@ export function RenamePage(workspaceID: string, pageID: string, title: string): 
 }
 
 /**
+ * UpdatePluginDetails changes the name, categories, keywords, icon or colour of
+ * a plugin made in Noteral (by the assistant or installed from a file) without
+ * reinstalling it. Nil fields stay as they are; iconData uploads an image.
+ */
+export function UpdatePluginDetails(id: string, details: plugins$0.Details): $CancellablePromise<plugins$0.Info> {
+    return $Call.ByID(3408569362, id, details);
+}
+
+/**
+ * PluginImage returns an icon, banner or screenshot from an installed
+ * plugin's bundle as a data: URL.
+ */
+export function PluginImage(id: string, path: string): $CancellablePromise<string> {
+    return $Call.ByID(2385531110, id, path);
+}
+
+/**
+ * CommunityPluginImage returns an image of a community plugin from its latest
+ * GitHub release (or its repository) as a data: URL, cached in memory.
+ */
+export function CommunityPluginImage(repo: string, path: string): $CancellablePromise<string> {
+    return $Call.ByID(1263547877, repo, path);
+}
+
+/**
+ * RenamePlugin changes the display name of a plugin made in Noteral (by the
+ * assistant or installed from a file). The id and version do not change.
+ */
+export function RenamePlugin(id: string, name: string): $CancellablePromise<plugins$0.Info> {
+    return $Call.ByID(2067959459, id, name);
+}
+
+/**
  * RenameTag renames a #tag (and its sub-tags) on every page, merging it into
  * the new name when that tag already exists. Each changed page gets a version.
  */
@@ -753,6 +813,21 @@ export function SaveSettings(settings: store$0.AppSettings): $CancellablePromise
 }
 
 /**
+ * SaveBinaryFile is SaveTextFile for bytes: `base64Data` is decoded and
+ * written to the chosen path. A cancelled dialog returns an empty path.
+ */
+export function SaveBinaryFile(title: string, filename: string, filterName: string, pattern: string, base64Data: string): $CancellablePromise<$models.ExportResult> {
+    return $Call.ByID(1702887816, title, filename, filterName, pattern, base64Data);
+}
+
+/**
+ * SaveTerminalSettings stores the frontend-owned terminal preferences.
+ */
+export function SaveTerminalSettings(settings: json$0.RawMessage): $CancellablePromise<void> {
+    return $Call.ByID(4292860162, settings);
+}
+
+/**
  * SaveTextFile asks where to save `content` (UTF-8 text the renderer built,
  * such as a CSV export) and writes it. `pattern` is a filter like "*.csv"; its
  * extension is added when the chosen name lacks it. A cancelled dialog returns
@@ -841,6 +916,28 @@ export function StartAIStream(requestID: string, providerID: string, model: stri
     return $Call.ByID(311563404, requestID, providerID, model, body);
 }
 
+/**
+ * TerminalClose ends a terminal session and everything started in it.
+ */
+export function TerminalClose(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1980734514, id);
+}
+
+/**
+ * TerminalList describes the running terminal sessions.
+ */
+export function TerminalList(): $CancellablePromise<$models.TerminalSessionInfo[]> {
+    return $Call.ByID(711562690);
+}
+
+/**
+ * TerminalStatus reports whether the terminal is available, the shell new
+ * sessions use and the saved terminal preferences.
+ */
+export function TerminalStatus(): $CancellablePromise<$models.TerminalStatus> {
+    return $Call.ByID(2245316376);
+}
+
 export function ToggleFavorite(workspaceID: string, pageID: string): $CancellablePromise<boolean> {
     return $Call.ByID(4022802562, workspaceID, pageID);
 }
@@ -877,4 +974,132 @@ export function WebSearch(query: string, limit: number): $CancellablePromise<web
  */
 export function WorkspaceFolder(parent: string, name: string): $CancellablePromise<string> {
     return $Call.ByID(4137753603, parent, name);
+}
+
+/**
+ * GetDownloadsDir is the folder save dialogs for assistant files open in.
+ */
+export function GetDownloadsDir(): $CancellablePromise<string> {
+    return $Call.ByID(1317704898);
+}
+
+/**
+ * RevealSandbox opens the chat's sandbox folder in the file manager.
+ */
+export function RevealSandbox(chatID: string): $CancellablePromise<void> {
+    return $Call.ByID(2696095598, chatID);
+}
+
+/**
+ * RevealSavedFile shows a file this app saved (via the methods above) in the
+ * file manager, selected.
+ */
+export function RevealSavedFile(p: string): $CancellablePromise<void> {
+    return $Call.ByID(2705305248, p);
+}
+
+/**
+ * SandboxArchive lists the members of a zip or tar in the sandbox.
+ */
+export function SandboxArchive(chatID: string, p: string): $CancellablePromise<sandbox$0.ArchiveEntry[] | null> {
+    return $Call.ByID(595106217, chatID, p);
+}
+
+/**
+ * SandboxArchiveRead returns up to maxBytes of one archive member.
+ */
+export function SandboxArchiveRead(chatID: string, p: string, member: string, maxBytes: number): $CancellablePromise<$models.SandboxFile> {
+    return $Call.ByID(1283880073, chatID, p, member, maxBytes);
+}
+
+/**
+ * SandboxCancel stops a running SandboxRun or SandboxRunSystem.
+ */
+export function SandboxCancel(runID: string): $CancellablePromise<void> {
+    return $Call.ByID(2139892383, runID);
+}
+
+/**
+ * SandboxClear deletes everything in the chat's sandbox.
+ */
+export function SandboxClear(chatID: string): $CancellablePromise<void> {
+    return $Call.ByID(1243370422, chatID);
+}
+
+/**
+ * SandboxList lists the chat's sandbox. A chat without one lists as empty.
+ */
+export function SandboxList(chatID: string): $CancellablePromise<$models.SandboxListing> {
+    return $Call.ByID(4158659565, chatID);
+}
+
+/**
+ * SandboxRead returns up to maxBytes of a sandbox file (0 for the most allowed).
+ */
+export function SandboxRead(chatID: string, p: string, maxBytes: number): $CancellablePromise<$models.SandboxFile> {
+    return $Call.ByID(2998355201, chatID, p, maxBytes);
+}
+
+/**
+ * SandboxRemove deletes a file or folder from the sandbox.
+ */
+export function SandboxRemove(chatID: string, p: string): $CancellablePromise<void> {
+    return $Call.ByID(2200676625, chatID, p);
+}
+
+/**
+ * SandboxRun runs a command line on the chat's sandbox. stdin feeds the first
+ * command. runID lets SandboxCancel stop it.
+ */
+export function SandboxRun(chatID: string, runID: string, command: string, stdin: string): $CancellablePromise<sandbox$0.Result> {
+    return $Call.ByID(1242453422, chatID, runID, command, stdin);
+}
+
+/**
+ * SandboxRunSystem runs a command line in the user's real shell with the
+ * chat's sandbox as its working directory. Output streams as
+ * "sandbox:output" events keyed by runID while it runs. timeoutSeconds 0
+ * means ten minutes (at most an hour). The renderer asks the user first.
+ */
+export function SandboxRunSystem(chatID: string, runID: string, command: string, stdin: string, timeoutSeconds: number): $CancellablePromise<sandbox$0.Result> {
+    return $Call.ByID(2753689839, chatID, runID, command, stdin, timeoutSeconds);
+}
+
+/**
+ * SandboxShell describes the system shell SandboxRunSystem uses for a chat.
+ */
+export function SandboxShell(chatID: string): $CancellablePromise<$models.SandboxShellInfo> {
+    return $Call.ByID(1077838477, chatID);
+}
+
+/**
+ * SandboxWrite stores base64 data at p. With unique, a taken name gets a
+ * " (2)" suffix instead of being replaced. It returns the entry written.
+ */
+export function SandboxWrite(chatID: string, p: string, base64Data: string, unique: boolean): $CancellablePromise<sandbox$0.Entry> {
+    return $Call.ByID(2841705320, chatID, p, base64Data, unique);
+}
+
+/**
+ * SaveDownload asks where to save a file the assistant made (base64 data),
+ * starting in the Downloads folder. A cancelled dialog returns an empty path.
+ */
+export function SaveDownload(filename: string, base64Data: string): $CancellablePromise<$models.ExportResult> {
+    return $Call.ByID(3543939143, filename, base64Data);
+}
+
+/**
+ * SaveDownloadsZip packs files into one zip and asks where to save it,
+ * starting in the Downloads folder.
+ */
+export function SaveDownloadsZip(chatID: string, zipName: string, files: $models.DownloadFile[] | null): $CancellablePromise<$models.ExportResult> {
+    return $Call.ByID(627925731, chatID, zipName, files);
+}
+
+/**
+ * SaveSandboxFile asks where to save a sandbox file, starting in Downloads.
+ * A folder is saved as a zip of its contents.
+ */
+export function SaveSandboxFile(chatID: string, p: string): $CancellablePromise<$models.ExportResult> {
+    return $Call.ByID(747785584, chatID, p);
 }

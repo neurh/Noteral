@@ -741,6 +741,23 @@ func TestGraphTabIsKept(t *testing.T) {
 	}
 }
 
+func TestTerminalTabIsKept(t *testing.T) {
+	st, _ := openTestStore(t)
+	if err := st.SaveUITabs("ws_default", []string{"pg_welcome", "term:mi3k2-1", "term:Bad Id"}, "term:mi3k2-1", nil, "", nil, nil); err != nil {
+		t.Fatalf("save tabs: %v", err)
+	}
+	snap, err := st.Snapshot("ws_default")
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if len(snap.Tabs) != 2 || snap.Tabs[1] != "term:mi3k2-1" {
+		t.Fatalf("unexpected tabs: %#v", snap.Tabs)
+	}
+	if snap.ActiveTabID != "term:mi3k2-1" || snap.ActivePageID != "" {
+		t.Fatalf("a terminal tab is not a page: active=%q page=%q", snap.ActiveTabID, snap.ActivePageID)
+	}
+}
+
 func TestWebTabsAndBrowserState(t *testing.T) {
 	st, _ := openTestStore(t)
 	if err := st.SaveUITabs("ws_default", []string{"web:abc-1", "pg_welcome", "web:BAD", "web:"}, "web:abc-1", nil, "", nil, nil); err != nil {

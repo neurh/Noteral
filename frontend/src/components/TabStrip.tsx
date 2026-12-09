@@ -14,6 +14,7 @@ import {
   Minimize2,
   Plus,
   Rows2,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import { HOME_TEMPLATE_LABELS } from "../lib/home";
@@ -27,13 +28,15 @@ import {
 import { paneList, type PaneNode } from "../lib/panes";
 import { hasReopenable } from "../lib/closedTabs";
 import { pageHref } from "../lib/pageHref";
-import { isGraphTab, isHomeTab, isCollectionTab, isVirtualTab, isWebTab, kindOf, useAppStore, type SaveState } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isTerminalTab, isVirtualTab, isWebTab, kindOf, useAppStore, type SaveState } from "../store";
+import { terminalTabTitle, useTerminalStore } from "../terminal/state";
 import { collectionTitle } from "../lib/collectionTab";
 import { CollectionTabIcon } from "./collections/CollectionIcon";
 import { useShallow } from "zustand/react/shallow";
 import { useBrowserStore } from "../browser/store";
 import { WebTabIcon } from "../browser/WebTabIcon";
 import { PageIcon } from "./PageIcon";
+import { PaneActions } from "./PaneActions";
 import { KindIcon } from "./KindIcon";
 import { selectPageStructure } from "../lib/pageSelectors";
 
@@ -234,6 +237,8 @@ export function TabStrip({ pane }: TabStripProps) {
     void popups.contextMenu(event, items, { width: 250 });
   };
 
+  const terminalTabs = useTerminalStore((state) => state.tabs);
+  const terminalHome = useTerminalStore((state) => state.status?.home);
   const titleFor = useCallback(
     (tabId: string) => {
       if (isHomeTab(tabId)) {
@@ -243,9 +248,10 @@ export function TabStrip({ pane }: TabStripProps) {
       if (isWebTab(tabId)) return webTabs[tabId]?.title || "New tab";
       if (isGraphTab(tabId)) return "Graph";
       if (isCollectionTab(tabId)) return collectionTitle(tabId);
+      if (isTerminalTab(tabId)) return terminalTabTitle(terminalTabs[tabId], terminalHome);
       return pageById.get(tabId)?.title || "Untitled";
     },
-    [homeTabs, pageById, webTabs],
+    [homeTabs, pageById, webTabs, terminalTabs, terminalHome],
   );
 
   const focusTab = useCallback(
@@ -417,6 +423,8 @@ export function TabStrip({ pane }: TabStripProps) {
               >
                 {home ? (
                   <House size={13} className="tab-home-icon" />
+                ) : isTerminalTab(tabId) ? (
+                  <SquareTerminal size={13} className="tab-home-icon" />
                 ) : isGraphTab(tabId) ? (
                   <Waypoints size={13} className="tab-home-icon" />
                 ) : isCollectionTab(tabId) ? (
@@ -458,8 +466,10 @@ export function TabStrip({ pane }: TabStripProps) {
           >
             <Plus size={15} />
           </button>
+          <PaneActions pane={pane} slot="tabs" />
         </div>
         <div className="tab-bar-actions">
+          <PaneActions pane={pane} slot="actions" />
           <button
             type="button"
             className="icon-button"
@@ -585,6 +595,8 @@ export function TabStrip({ pane }: TabStripProps) {
                           >
                             {home ? (
                               <House size={13} className="tab-home-icon" />
+                            ) : isTerminalTab(tabId) ? (
+                              <SquareTerminal size={13} className="tab-home-icon" />
                             ) : isGraphTab(tabId) ? (
                               <Waypoints size={13} className="tab-home-icon" />
                             ) : isCollectionTab(tabId) ? (

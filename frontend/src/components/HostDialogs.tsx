@@ -3,6 +3,7 @@ import { AlertTriangle, Search } from "lucide-react";
 import { dialogs, useCurrentDialog } from "../lib/dialogs";
 import type { AskRequest, ConfirmRequest, OpenDialog, PickRequest, PromptRequest } from "../lib/dialogs";
 import { AskForm } from "./AskForm";
+import { AskRounds } from "./AskRounds";
 import { Modal } from "./Modal";
 
 /**
@@ -67,6 +68,12 @@ function AskDialog({ dialog, request }: { dialog: OpenDialog; request: AskReques
   return (
     <Modal open title="Question" onClose={() => close(null)} width="small" className="host-dialog">
       <Source source={request.source} />
+      {request.questions?.length ? (
+        <>
+          {request.question ? <p className="ask-question ask-intro">{request.question}</p> : null}
+          <AskRounds questions={request.questions} onDone={(answer) => close(answer)} onCancel={() => close(null)} />
+        </>
+      ) : (
       <AskForm
         question={request.question}
         options={request.options}
@@ -76,6 +83,7 @@ function AskDialog({ dialog, request }: { dialog: OpenDialog; request: AskReques
         onAnswer={(answer) => close(answer)}
         onCancel={() => close(null)}
       />
+      )}
     </Modal>
   );
 }

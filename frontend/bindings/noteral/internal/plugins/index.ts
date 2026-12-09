@@ -6,6 +6,7 @@ export type {
     CommandContribution,
     CommunityPlugin,
     Contributions,
+    Details,
     Info,
     Manifest,
     MenuContribution,

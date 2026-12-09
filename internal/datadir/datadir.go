@@ -327,6 +327,21 @@ func (i Info) CustomWorkspaceRoot(id string) string {
 	return i.roots.m[id]
 }
 
+// CustomWorkspaceRoots lists every folder a workspace is kept in outside
+// WorkspacesDir.
+func (i Info) CustomWorkspaceRoots() []string {
+	if i.roots == nil {
+		return nil
+	}
+	i.roots.mu.RLock()
+	defer i.roots.mu.RUnlock()
+	out := make([]string, 0, len(i.roots.m))
+	for _, dir := range i.roots.m {
+		out = append(out, dir)
+	}
+	return out
+}
+
 // SetWorkspaceRoot records the folder a workspace lives in; "" goes back to
 // the default location. Info values not made by Resolve ignore it.
 func (i Info) SetWorkspaceRoot(id, dir string) {

@@ -46,7 +46,7 @@ const RESERVED = new Set(
   [
     // App
     "mod+k", "mod+p", "mod+n", "mod+t", "mod+w", "mod+s", "mod+b", "mod+f", "mod+h", "mod+\\", "mod+shift+\\",
-    "mod+,", "mod+shift+p", "mod+shift+t", "mod+shift+n", "mod+shift+f", "mod+shift+d", "mod+shift+a",
+    "mod+,", "mod+shift+p", "mod+shift+t", "mod+shift+n", "mod+shift+f", "mod+shift+d", "mod+shift+a", "mod+`", "mod+shift+`",
     // Editing
     "mod+z", "mod+y", "mod+shift+z", "mod+a", "mod+c", "mod+v", "mod+x", "mod+shift+v",
     "mod+i", "mod+u", "mod+e", "mod+shift+s", "mod+shift+x", "mod+shift+h", "mod+shift+e",

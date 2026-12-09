@@ -1,7 +1,8 @@
 /**
  * Files attached to a chat message: images (downscaled before sending), PDFs and text/code
- * files (inlined as text). Everything is read in the browser; nothing is uploaded anywhere
- * except to the chosen provider with the message.
+ * files (inlined as text), and any other file (a zip, a spreadsheet…), which isn't sent to the
+ * model but copied into the chat's sandbox folder for the assistant's commands. Everything is
+ * read in the browser; nothing is uploaded anywhere except to the chosen provider.
  */
 import type { Attachment } from "./types";
 
@@ -10,6 +11,8 @@ export const MAX_FILES = 8;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_PDF_BYTES = 12 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 512 * 1024;
+/** Other files only go to the sandbox folder. */
+export const MAX_OTHER_BYTES = 64 * 1024 * 1024;
 /** Long edge for images sent to the model (providers downscale past ~1.5k anyway). */
 const IMAGE_EDGE = 1568;
 
@@ -18,19 +21,21 @@ const TEXT_EXTENSIONS = new Set(
   "txt md markdown mdx csv tsv json jsonl yaml yml toml ini xml html htm css scss less js jsx ts tsx mjs cjs py rb go rs java kt swift c h cpp hpp cs php sh bash zsh sql graphql vue svelte log env conf cfg tex rst org".split(" "),
 );
 
-/** The accept attribute for the file picker. */
-export const ACCEPT = [...IMAGE_TYPES, "application/pdf", "text/*", ...[...TEXT_EXTENSIONS].map((ext) => `.${ext}`)].join(",");
+/** The accept attribute for the file picker: anything (other files go to the sandbox folder). */
+export const ACCEPT = "";
 
 function extension(name: string): string {
   const at = name.lastIndexOf(".");
   return at >= 0 ? name.slice(at + 1).toLowerCase() : "";
 }
 
-export function kindOf(file: { name: string; type: string }): Attachment["kind"] | null {
+export function kindOf(file: { name: string; type: string; size?: number }): Attachment["kind"] {
   if (IMAGE_TYPES.includes(file.type)) return "image";
   if (file.type === "application/pdf" || extension(file.name) === "pdf") return "pdf";
-  if (file.type.startsWith("text/") || file.type === "application/json" || TEXT_EXTENSIONS.has(extension(file.name))) return "text";
-  return null;
+  const textual = file.type.startsWith("text/") || file.type === "application/json" || TEXT_EXTENSIONS.has(extension(file.name));
+  // A big text file (a log, a CSV export) is still useful in the sandbox, where grep and head work on it.
+  if (textual && (file.size ?? 0) <= MAX_TEXT_BYTES) return "text";
+  return "file";
 }
 
 const newId = () => `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -97,7 +102,6 @@ const mb = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 export async function readAttachment(file: File): Promise<Attachment> {
   const kind = kindOf(file);
   const name = file.name || (kind === "image" ? "Pasted image" : "file");
-  if (!kind) throw new Error(`"${name}" can't be attached. Images, PDFs and text or code files work.`);
   if (kind === "image") {
     if (file.size > MAX_IMAGE_BYTES) throw new Error(`"${name}" is larger than ${mb(MAX_IMAGE_BYTES)}.`);
     const encoded = await encodeImage(file);
@@ -107,10 +111,12 @@ export async function readAttachment(file: File): Promise<Attachment> {
     if (file.size > MAX_PDF_BYTES) throw new Error(`"${name}" is larger than ${mb(MAX_PDF_BYTES)}.`);
     return { id: newId(), name, mime: "application/pdf", size: file.size, kind, data: base64(await file.arrayBuffer()) };
   }
-  if (file.size > MAX_TEXT_BYTES) throw new Error(`"${name}" is larger than ${Math.round(MAX_TEXT_BYTES / 1024)} KB. Attach a smaller part of it.`);
-  const text = await file.text();
-  if (/\u0000/.test(text.slice(0, 4096))) throw new Error(`"${name}" looks like a binary file.`);
-  return { id: newId(), name, mime: file.type || "text/plain", size: file.size, kind, data: text };
+  if (kind === "text") {
+    const text = await file.text();
+    if (!/\u0000/.test(text.slice(0, 4096))) return { id: newId(), name, mime: file.type || "text/plain", size: file.size, kind, data: text };
+  }
+  if (file.size > MAX_OTHER_BYTES) throw new Error(`"${name}" is larger than ${mb(MAX_OTHER_BYTES)}.`);
+  return { id: newId(), name, mime: file.type || "application/octet-stream", size: file.size, kind: "file", data: base64(await file.arrayBuffer()) };
 }
 
 /** "12 KB", "1.4 MB". */

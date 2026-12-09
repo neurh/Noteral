@@ -193,8 +193,8 @@ export async function runTool(
   chat?: { id: string; title: string },
 ): Promise<string> {
   if ("__invalid" in args) throw new Error("The arguments were not valid JSON. Send a JSON object that matches the tool's schema.");
-  // Each chat writes its look and UI changes into its own layer (Plugins → Created),
-  // so they can be inspected, switched off or removed as one unit.
+  // Each chat writes its look and UI changes into its own layer, listed as a customization
+  // plugin under Plugins, so they can be inspected, switched off, renamed or removed as one unit.
   const layer = chat ? { id: chatLayerId(chat.id), name: chat.title.trim() || "Assistant changes", chatId: chat.id } : undefined;
   const result = await callMethod(name, args, { caller: "assistant", ...(layer ? { layer } : {}) }, { tiers: MODE_TIERS[mode] });
   const text = typeof result === "string" ? result : JSON.stringify(result ?? null);
@@ -206,6 +206,10 @@ export async function runTool(
 const VERBS: Record<string, [string, string]> = {
   "agents.run": ["Running an agent", "Ran an agent"],
   "tools.load": ["Loading tools", "Loaded tools"],
+  "assistant.showFiles": ["Preparing files", "Shared files"],
+  "assistant.switchMode": ["Switching mode", "Switched mode"],
+  "sandbox.run": ["Running", "Ran"],
+  "sandbox.write": ["Writing file", "Wrote file"],
   "pages.edit": ["Editing a page", "Edited a page"],
   "source.list": ["Looking at what's built", "Looked at what's built"],
   "source.get": ["Reading source", "Read source"],
@@ -274,6 +278,18 @@ export function toolHint(name: string, args: Record<string, unknown>): string {
     }
   }
   if (name === LOAD_TOOL && Array.isArray(args.tools)) return args.tools.join(", ");
+  if (name === "assistant.showFiles" && Array.isArray(args.files)) {
+    return args.files
+      .map((file) => {
+        const { name: fileName, path } = (file ?? {}) as { name?: unknown; path?: unknown };
+        if (typeof fileName === "string" && fileName) return fileName;
+        return typeof path === "string" && path ? path.split("/").filter(Boolean).pop() || path : "file";
+      })
+      .join(", ");
+  }
+  if (name === "sandbox.run" && typeof args.command === "string") return args.command.length > 80 ? `${args.command.slice(0, 78)}…` : args.command;
+  if (name === "sandbox.write" && typeof args.path === "string") return args.path;
+  if (name === "assistant.switchMode") return MODES.find((mode) => mode.id === args.mode)?.label ?? String(args.mode ?? "");
   if (name === "databases.addRows" && Array.isArray(args.rows)) return `${args.rows.length} row${args.rows.length === 1 ? "" : "s"}`;
   if (name === "databases.updateRows" && Array.isArray(args.updates)) return `${args.updates.length} row${args.updates.length === 1 ? "" : "s"}`;
   const text = pick("query", "target", "title", "name", "text", "id", "pageId", "commandId", "component");

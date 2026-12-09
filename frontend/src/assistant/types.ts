@@ -41,7 +41,24 @@ export interface ToolPart {
   endedAt?: number;
   /** agents.run: the sub-agent's progress and report. */
   agent?: AgentRun;
+  /** sandbox.run on the system shell: where and how it runs (for the approval card and the timeline). */
+  sandbox?: SystemRunInfo;
 }
+
+/** A sandbox.run call on the user's real shell. */
+export interface SystemRunInfo {
+  shell: "system";
+  /** The shell program, e.g. /bin/zsh. */
+  program: string;
+  /** The chat's folder on disk (the working directory). */
+  folder: string;
+  confined: boolean;
+  /** The confinement state in a sentence. */
+  note: string;
+}
+
+/** sandbox.run's system shell: "ask" before each command, "always" run without asking, "off" built-in commands only. */
+export type ShellAccess = "ask" | "always" | "off";
 
 /** One tool call a sub-agent made (what the timeline shows of it). */
 export interface AgentStep {
@@ -100,18 +117,27 @@ export interface ChatMessage {
   compacting?: boolean;
   /** Assistant messages: set while waiting to retry a request that failed (live status). */
   retrying?: { attempt: number; of: number; at: number; reason: "network" | "busy" | "empty"; error: string };
+  /** Assistant messages: set while the run is waiting for the user to allow more steps (live status). */
+  paused?: { steps: number; more: number };
   /** A summary that replaced earlier messages when the chat was compacted. */
   summary?: { messages: number; at: number; auto: boolean };
 }
 
-/** A file attached to a user message. Images and PDFs are base64; text files are their text. */
+/**
+ * A file attached to a user message. Images and PDFs are base64; text files are their text.
+ * "file" is anything else (a zip, a spreadsheet…): it isn't sent to the model, only copied into
+ * the chat's sandbox folder, where the assistant opens it with sandbox.run. Every attachment is
+ * copied there on send (sandboxPath), and a "file"'s data is dropped once it's copied.
+ */
 export interface Attachment {
   id: string;
   name: string;
   mime: string;
   size: number;
-  kind: "image" | "pdf" | "text";
+  kind: "image" | "pdf" | "text" | "file";
   data: string;
+  /** Where the file was copied in the chat's sandbox, e.g. "uploads/site.zip". */
+  sandboxPath?: string;
 }
 
 export interface Chat {
@@ -158,6 +184,8 @@ export interface AssistantSettings {
   retries: number;
   /** Seconds to wait before each automatic retry. */
   retryDelay: number;
+  /** Whether sandbox.run may use the real system shell, and whether each command needs approval. */
+  shellAccess: ShellAccess;
 }
 
 export const DEFAULT_SETTINGS: AssistantSettings = {
@@ -179,6 +207,7 @@ export const DEFAULT_SETTINGS: AssistantSettings = {
   autoCompact: 80,
   retries: 3,
   retryDelay: 10,
+  shellAccess: "ask",
 };
 
 /** A tool in provider-neutral form. */

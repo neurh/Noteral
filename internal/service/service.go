@@ -546,6 +546,24 @@ func (s *AppService) SaveTextFile(title, filename, filterName, pattern, content 
 	return ExportResult{Path: path}, nil
 }
 
+// SaveBinaryFile is SaveTextFile for bytes: `base64Data` is decoded and
+// written to the chosen path. A cancelled dialog returns an empty path.
+func (s *AppService) SaveBinaryFile(title, filename, filterName, pattern, base64Data string) (ExportResult, error) {
+	data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(base64Data))
+	if err != nil {
+		return ExportResult{}, fmt.Errorf("invalid file data: %w", err)
+	}
+	path, err := s.saveDialog(title, filename, filterName, pattern)
+	if err != nil || path == "" {
+		return ExportResult{Path: path}, err
+	}
+	path = withPatternExt(path, pattern)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return ExportResult{}, err
+	}
+	return ExportResult{Path: path}, nil
+}
+
 // withPatternExt adds the extension of a "*.ext" filter pattern to path when
 // path does not already end with it (case-insensitively).
 func withPatternExt(path, pattern string) string {

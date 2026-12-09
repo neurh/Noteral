@@ -51,12 +51,12 @@ import { isStatusItemHidden, mergeStatusBar, normalizeStatusBar, normalizeStatus
 import type { StatusBarLayout, StatusItemLayout } from "../lib/statusLayout";
 import { devlog } from "../lib/devlog";
 import { pluginConfigure } from "../lib/pluginConfigure";
-import { dialogs } from "../lib/dialogs";
+import { askQuestionsOf, dialogs } from "../lib/dialogs";
 import { activateSidebarTab, availableTabs, hiddenSidebarTabs, moveSidebarTab, resolveSidebar, setSidebarGroups } from "../lib/sidebarLayout";
 import { viewHub } from "../lib/viewFrame";
 import { pluginRuntime } from "../plugins/runtime";
 import { loadOptions } from "../lib/pluginOptions";
-import { PERMISSIONS } from "./spec";
+import { PERMISSIONS, PLUGIN_CATEGORIES } from "./spec";
 import { POPUP_HANDLERS } from "./handlersPopups";
 import { applyEdits } from "./textEdits";
 import type { TextEdit } from "./textEdits";
@@ -297,6 +297,26 @@ const APPEARANCE_HANDLERS: Record<string, Handler> = {
       if (typeof p.name === "string" && p.name.trim()) layer.name = p.name.trim().slice(0, 80);
       if (typeof p.description === "string") layer.description = p.description.trim().slice(0, 400) || undefined;
       if (typeof p.enabled === "boolean") layer.enabled = p.enabled;
+      if (typeof p.icon === "string") {
+        const icon = p.icon.trim();
+        if (!icon) delete layer.icon;
+        else if (/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(icon) || (icon.startsWith("emoji:") && icon.length > 6)) layer.icon = icon;
+        else throw new Error(`icon must be a Lucide icon name such as "palette" or "emoji:🎨".`);
+      }
+      if (typeof p.color === "string") {
+        const color = p.color.trim().toLowerCase();
+        if (!color) delete layer.color;
+        else if (/^#[0-9a-f]{6}$/.test(color)) layer.color = color;
+        else throw new Error(`color must be a hex colour such as "#7c5cff".`);
+      }
+      if (Array.isArray(p.categories)) {
+        const known = new Set<string>(PLUGIN_CATEGORIES);
+        const categories = [...new Set(p.categories.map((id) => String(id).trim().toLowerCase()))];
+        const unknown = categories.filter((id) => !known.has(id));
+        if (unknown.length) throw new Error(`Unknown category "${unknown[0]}". Use up to 3 of: ${PLUGIN_CATEGORIES.join(", ")}.`);
+        if (categories.length) layer.categories = categories.slice(0, 3);
+        else delete layer.categories;
+      }
       result = layer;
     });
     return layerInfo(requireLayer(customizations.get(), result!.id));
@@ -326,21 +346,21 @@ const APPEARANCE_HANDLERS: Record<string, Handler> = {
 
 const ASK_HANDLERS: Record<string, Handler> = {
   "ui.ask": async (p, ctx): Promise<AskResult> => {
-    const options = ((p.options ?? []) as { label: string; description?: string }[])
-      .filter((option) => option && typeof option.label === "string" && option.label.trim())
-      .slice(0, 12)
-      .map((option, index) => ({ id: String(index), label: option.label.trim().slice(0, 120), ...(option.description ? { description: String(option.description).slice(0, 300) } : {}) }));
-    const allowText = p.allowText !== false;
-    if (!options.length && !allowText) throw new Error("ui.ask needs options, or allowText.");
+    const rounds = Array.isArray(p.questions) && p.questions.length > 0;
+    const questions = askQuestionsOf(p as Record<string, unknown>);
+    if (!questions.length) throw new Error(rounds ? "ui.ask: every item of questions needs a question." : "ui.ask needs a question.");
+    if (!rounds && !questions[0].options.length && p.allowText === false) throw new Error("ui.ask needs options, or allowText.");
+    const first = questions[0];
     const answer = await dialogs.ask({
-      question: String(p.question).slice(0, 600),
-      options,
-      multiple: Boolean(p.multiple),
-      allowText,
-      placeholder: typeof p.placeholder === "string" ? p.placeholder.slice(0, 120) : undefined,
+      question: rounds ? (typeof p.question === "string" ? p.question.slice(0, 600) : "") : first.question,
+      options: first.options,
+      multiple: first.multiple,
+      allowText: first.allowText,
+      placeholder: first.placeholder,
+      ...(rounds ? { questions } : {}),
       source: ctx.caller === "plugin" ? ctx.pluginName : undefined,
     });
-    return { answer: answer.answer, choices: answer.choices, cancelled: answer.cancelled };
+    return { answer: answer.answer, choices: answer.choices, cancelled: answer.cancelled, ...(answer.answers ? { answers: answer.answers } : {}) };
   },
 };
 
@@ -841,7 +861,7 @@ const MENU_HANDLERS: Record<string, Handler> = {
     if (!ctx.pluginId || ctx.caller !== "plugin") throw new Error("settings.define is only available to plugins.");
     const fields = (Array.isArray(p.fields) ? p.fields : []).map(normalizeSettingField);
     const bad = fields.findIndex((field) => !field);
-    if (bad >= 0) throw new Error(`Field ${bad + 1} is invalid: keys are letters, digits, . - _ and select fields need options.`);
+    if (bad >= 0) throw new Error(`Field ${bad + 1} is invalid: keys are letters, digits, . - _ and select and multiselect fields need options.`);
     const clean = fields.filter((field): field is NonNullable<typeof field> => Boolean(field)).slice(0, LIMITS.settings);
     await editSet(contributionTarget(ctx, undefined), ctx, (set) => {
       set.settings = clean;
@@ -1021,6 +1041,20 @@ interface ManifestInput {
   commands?: { id: string; title: string }[];
   statusItems?: { id: string; label: string }[];
   panels?: { id: string; title: string }[];
+  categories?: string[];
+  icon?: string;
+  color?: string;
+  keywords?: string[];
+}
+
+/** The listing fields (categories, icon, color, keywords) the assistant may set; the backend validates them. */
+function listingFields(input: { categories?: unknown; icon?: unknown; color?: unknown; keywords?: unknown }): Partial<Manifest> {
+  const out: Partial<Manifest> = {};
+  if (Array.isArray(input.categories)) out.categories = Array.from(new Set(input.categories.map((id) => String(id).trim().toLowerCase()).filter(Boolean)));
+  if (typeof input.icon === "string") out.icon = input.icon.trim();
+  if (typeof input.color === "string") out.color = input.color.trim().toLowerCase();
+  if (Array.isArray(input.keywords)) out.keywords = Array.from(new Set(input.keywords.map((word) => String(word).trim().toLowerCase().replace(/\s+/g, " ")).filter(Boolean)));
+  return out;
 }
 
 const PLUGIN_ID = /^[a-z0-9][a-z0-9.-]{1,63}$/;
@@ -1047,6 +1081,7 @@ function buildManifest(input: ManifestInput): Manifest {
       statusItems: input.statusItems ?? [],
       panels: input.panels ?? [],
     },
+    ...listingFields(input),
   } as Manifest;
 }
 
@@ -1079,6 +1114,16 @@ async function installPlugin(manifest: Manifest, code: string, styles: string, s
     info = { ...info, enabled: false };
   }
   return { ...pluginInfo(info), ...(test ? { test } : {}), health };
+}
+
+/** Keeps a plugin's appearance layer named after the plugin. */
+async function renamePluginLayer(pluginId: string, name: string) {
+  const layerId = pluginLayerId(pluginId);
+  if (!customizations.get().layers.some((layer) => layer.id === layerId && layer.name !== name)) return;
+  await editCustomizations((draft) => {
+    const layer = draft.layers.find((item) => item.id === layerId);
+    if (layer) layer.name = name.slice(0, 80);
+  });
 }
 
 function summarizeTest(result: PluginTestResult): string {
@@ -1120,9 +1165,28 @@ const PLUGIN_HANDLERS: Record<string, Handler> = {
       manifest.permissions = Array.from(new Set(p.permissions as string[]));
     }
     if (typeof p.description === "string") manifest.description = p.description;
-    if (!replaced && !p.permissions && typeof p.description !== "string") throw new Error("Nothing to change: pass edits, permissions or description.");
+    const name = typeof p.name === "string" ? p.name.trim() : "";
+    if (typeof p.name === "string" && !name) throw new Error("name can't be empty.");
+    const renamed = Boolean(name) && name !== manifest.name;
+    const listing = listingFields(p);
+    const relisted = Object.keys(listing).length > 0;
+    if (!replaced && !p.permissions && typeof p.description !== "string" && !(typeof p.version === "string" && p.version)) {
+      if (!renamed && !relisted) throw new Error("Nothing to change: pass edits, permissions, description, name, categories, icon, color or keywords.");
+      // Listing details alone need no reinstall: same code, same version.
+      const info = await api.updatePluginDetails(manifest.id, { ...(renamed ? { name } : {}), ...listing });
+      await store().loadPlugins();
+      if (renamed) await renamePluginLayer(manifest.id, info.manifest.name);
+      return { ...pluginInfo(info), health: await pluginRuntime.health(manifest.id), version: info.manifest.version, replaced: 0 };
+    }
+    if (renamed) manifest.name = name;
+    for (const [key, value] of Object.entries(listing) as [keyof Manifest, unknown][]) {
+      // "" and [] clear a field.
+      if (value === "" || (Array.isArray(value) && !value.length)) delete manifest[key];
+      else (manifest as unknown as Record<string, unknown>)[key] = value;
+    }
     manifest.version = typeof p.version === "string" && p.version ? p.version : bumpPatch(manifest.version);
     const result = await installPlugin(manifest, code, styles, Boolean(p.skipTest));
+    if (renamed) await renamePluginLayer(manifest.id, manifest.name);
     return { ...result, version: manifest.version, replaced };
   },
   "plugins.logs": (p): LogEntryInfo[] => {
@@ -1267,7 +1331,9 @@ export const UI_HANDLERS: Record<string, Handler> = {
   ...POPUP_HANDLERS,
 };
 
-/** Exposed for the Created tab and tests. */
+/** Exposed for the plugin manager and tests. */
 export { lookOf, pluginLayerId };
 /** Shared with handlersCanvas (card types are contributions like node types). */
 export { contributionTarget, editSet, ownerInfo, ownerOf, typeClash };
+/** Shared with handlersChrome (top bar, pane header buttons, chrome styles). */
+export { appearanceTarget, keyOf, layerFor, viewLayerId };

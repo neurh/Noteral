@@ -15,6 +15,8 @@ import {
   CircleHelp,
   Compass,
   Database,
+  FileDown,
+  FilePen,
   FileText,
   FolderTree,
   Globe,
@@ -25,6 +27,7 @@ import {
   Puzzle,
   Search,
   Settings2,
+  Repeat2,
   ShieldAlert,
   ShieldCheck,
   SquareTerminal,
@@ -32,18 +35,24 @@ import {
   X,
 } from "lucide-react";
 import { AskForm } from "../components/AskForm";
+import { AskRounds } from "../components/AskRounds";
+import { askQuestionsOf } from "../lib/dialogs";
+import type { AskRoundAnswer } from "../lib/dialogs";
 import { openMarkdownLink } from "../lib/links";
 import { Markdown } from "../lib/markdownView";
 import { useAppStore } from "../store";
 import { AGENT_TOOL } from "./agents";
+import { SHOW_FILES_TOOL, SWITCH_MODE_TOOL, parseMode } from "./builtins";
 import { useFollow } from "./follow";
+import { SANDBOX_RUN_TOOL, SANDBOX_WRITE_TOOL, parseRunResult } from "./sandbox";
+import { TerminalBlock } from "./Terminal";
 import { changesOf } from "./ledger";
 import type { Change } from "./ledger";
 import { hostOf, searchResults, sourcesOf } from "./sources";
 import type { Source } from "./sources";
 import { useAssistant } from "./store";
-import { toolHint, toolLabel, toolSpec } from "./tools";
-import type { AgentRun, AgentStep, ChatMessage, Part, ToolPart, ToolStatus } from "./types";
+import { MODES, toolHint, toolLabel, toolSpec } from "./tools";
+import type { AgentRun, AgentStep, ChatMessage, Part, SystemRunInfo, ToolPart, ToolStatus } from "./types";
 
 // ── time ───────────────────────────────────────────────────────────────────
 
@@ -86,6 +95,8 @@ export interface ReplyLayout {
   answer: string;
   /** Approval and question cards waiting for the user. */
   pending: ToolPart[];
+  /** assistant.showFiles calls that finished: their files are shown as download cards. */
+  files: ToolPart[];
 }
 
 const isWaiting = (status: ToolStatus) => status === "awaiting" || status === "asking";
@@ -97,6 +108,7 @@ export function layoutReply(parts: Part[]): ReplyLayout {
   });
   const steps: Step[] = [];
   const pending: ToolPart[] = [];
+  const files: ToolPart[] = [];
   let answer = "";
   parts.forEach((part, index) => {
     if (part.type === "text") {
@@ -131,12 +143,13 @@ export function layoutReply(parts: Part[]): ReplyLayout {
       steps.push({ kind: "agent", key: part.id, tool: part });
       return;
     }
+    if (part.name === SHOW_FILES_TOOL && part.status === "done") files.push(part);
     // Runs of the same tool ("Read 5 pages") fold into one step.
     const last = steps[steps.length - 1];
     if (last?.kind === "tools" && last.name === part.name) last.tools.push(part);
     else steps.push({ kind: "tools", key: part.id, name: part.name, tools: [part] });
   });
-  return { steps, answer, pending };
+  return { steps, answer, pending, files };
 }
 
 const PLURALS: Record<string, [string, string]> = {
@@ -185,6 +198,10 @@ function toolsHint(tools: ToolPart[]): string {
 function ToolIcon({ name, size = 13 }: { name: string; size?: number }) {
   const props = { size, "aria-hidden": true } as const;
   if (name === AGENT_TOOL) return <Bot {...props} />;
+  if (name === SHOW_FILES_TOOL) return <FileDown {...props} />;
+  if (name === SWITCH_MODE_TOOL) return <Repeat2 {...props} />;
+  if (name === SANDBOX_RUN_TOOL) return <SquareTerminal {...props} />;
+  if (name === SANDBOX_WRITE_TOOL) return <FilePen {...props} />;
   if (name === "web.search" || name === "web.fetch" || name.startsWith("network.")) return <Globe {...props} />;
   if (name.startsWith("search.")) return <Search {...props} />;
   if (/moveToTrash|remove|delete/i.test(name)) return <Trash2 {...props} />;
@@ -394,8 +411,11 @@ function ThinkingStep({ step, now, live }: { step: Extract<Step, { kind: "thinki
 }
 
 function ToolStep({ name, tools, now }: { name: string; tools: ToolPart[]; now: number }) {
-  const [open, setOpen] = useState(false);
+  // null: not toggled yet. A command running on the system shell opens by itself so its
+  // output can be watched live; it stays as the user leaves it.
+  const [toggled, setOpen] = useState<boolean | null>(null);
   const status = stepStatus(tools);
+  const open = toggled ?? (name === SANDBOX_RUN_TOOL && status === "running" && tools.some((tool) => tool.sandbox?.shell === "system"));
   const ms = stepDuration(tools, now);
   const hint = toolsHint(tools);
   const results = name === "web.search" ? tools.flatMap((tool) => (tool.status === "done" ? searchResults(tool.result) : [])) : [];
@@ -407,7 +427,7 @@ function ToolStep({ name, tools, now }: { name: string; tools: ToolPart[]; now: 
         {status === "running" ? <LoaderCircle size={13} className="spin" /> : status === "error" ? <CircleAlert size={13} /> : status === "declined" ? <X size={13} /> : <ToolIcon name={name} />}
       </span>
       <div className="activity-body">
-        <button type="button" className="activity-row" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <button type="button" className="activity-row" onClick={() => setOpen(!open)} aria-expanded={open}>
           <span className={`activity-label${status === "running" ? " shimmer" : ""}`}>{toolsLabel(name, tools)}</span>
           {hint ? <span className="activity-hint" title={hint}>{hint}</span> : null}
           {ms !== null && (status === "running" || ms >= 1000) ? <span className="activity-time">{formatDuration(ms)}</span> : null}
@@ -442,6 +462,27 @@ function SourceHosts({ hosts }: { hosts: string[] }) {
 }
 
 function CallDetail({ tool }: { tool: ToolPart }) {
+  if (tool.name === SANDBOX_RUN_TOOL) {
+    const result = parseRunResult(tool.result);
+    const system = tool.sandbox?.shell === "system" || result?.shell === "system";
+    return (
+      <TerminalBlock
+        runId={tool.status === "running" && system ? tool.id : undefined}
+        run={{
+          shell: system ? "system" : "builtin",
+          confinement: result?.confinement ?? tool.sandbox?.note,
+          command: String(tool.args.command ?? ""),
+          stdin: typeof tool.args.stdin === "string" ? tool.args.stdin : undefined,
+          output: result?.output,
+          exitCode: result?.exitCode,
+          truncated: result?.truncated,
+          changed: result?.changed,
+          running: tool.status === "running" || tool.status === "pending",
+          error: tool.error,
+        }}
+      />
+    );
+  }
   const sources = tool.name === "web.search" && tool.status === "done" ? searchResults(tool.result) : [];
   return (
     <div className="activity-call">
@@ -580,39 +621,59 @@ interface AskArgs {
   multiple?: boolean;
   allowText?: boolean;
   placeholder?: string;
+  questions?: unknown[];
 }
 
 function AnsweredStep({ tool }: { tool: ToolPart }) {
   const args = (tool.args ?? {}) as AskArgs;
   let reply = "";
   let cancelled = false;
+  let rounds: AskRoundAnswer[] | undefined;
   try {
-    const parsed = JSON.parse(tool.result ?? "{}") as { answer?: string; cancelled?: boolean };
+    const parsed = JSON.parse(tool.result ?? "{}") as { answer?: string; cancelled?: boolean; answers?: AskRoundAnswer[] };
     reply = parsed.answer ?? "";
     cancelled = Boolean(parsed.cancelled);
+    rounds = Array.isArray(parsed.answers) ? parsed.answers : undefined;
   } catch {
     reply = tool.result ?? "";
   }
+  const pairs = rounds?.length ? rounds.map((round) => ({ q: round.question, a: round.answer, skipped: round.cancelled })) : [{ q: args.question ?? "", a: reply, skipped: cancelled }];
   return (
     <li className="activity-step is-answered">
       <span className="activity-rail" aria-hidden="true">
         <CircleHelp size={13} />
       </span>
       <div className="activity-body">
-        <div className="activity-answered">
-          <span className="activity-answered-q">{args.question}</span>
-          <span className={`activity-answered-a${cancelled ? " is-skipped" : ""}`}>{cancelled ? "Skipped" : reply || "—"}</span>
-        </div>
+        {pairs.map((pair, index) => (
+          <div className="activity-answered" key={index}>
+            <span className="activity-answered-q">{pair.q}</span>
+            <span className={`activity-answered-a${pair.skipped ? " is-skipped" : ""}`}>{pair.skipped ? "Skipped" : pair.a || "—"}</span>
+          </div>
+        ))}
       </div>
     </li>
   );
 }
 
-/** The assistant asked a question (ui.ask): answer it right in the chat. */
+/** The assistant asked a question (ui.ask): answer it right in the chat — one, or several in rounds. */
 export function QuestionCard({ tool }: { tool: ToolPart }) {
   const answer = useAssistant((state) => state.answer);
   const args = (tool.args ?? {}) as AskArgs;
-  const options = (args.options ?? []).filter((item) => item?.label).map((item, index) => ({ id: String(index), label: String(item.label), description: item.description ? String(item.description) : undefined }));
+  const rounds = Array.isArray(args.questions) && args.questions.length > 0;
+  const questions = useMemo(() => askQuestionsOf((tool.args ?? {}) as Record<string, unknown>), [tool.args]);
+  const skip = () => answer(tool.id, { answer: "", choices: [], cancelled: true });
+  if (rounds && questions.length) {
+    return (
+      <div className="assistant-question is-rounds" role="group" aria-label="Questions from the assistant">
+        <div className="assistant-question-title">
+          <CircleHelp size={13} aria-hidden /> <span>{args.question || `${questions.length} question${questions.length === 1 ? "" : "s"} from the assistant`}</span>
+        </div>
+        <AskRounds compact questions={questions} onDone={(reply) => answer(tool.id, reply)} onCancel={skip} />
+      </div>
+    );
+  }
+  const single = questions[0];
+  const options = single?.options ?? [];
   return (
     <div className="assistant-question" role="group" aria-label="Question from the assistant">
       <div className="assistant-question-title">
@@ -627,7 +688,7 @@ export function QuestionCard({ tool }: { tool: ToolPart }) {
         allowText={args.allowText !== false || !options.length}
         placeholder={args.placeholder ?? (options.length ? "Or type your own answer…" : "Type your answer…")}
         onAnswer={(reply) => answer(tool.id, reply)}
-        onCancel={() => answer(tool.id, { answer: "", choices: [], cancelled: true })}
+        onCancel={skip}
         submitLabel="Send answer"
       />
     </div>
@@ -656,6 +717,14 @@ function humanKey(key: string) {
 /** What an approval-gated call will do, in a sentence and a few fields. */
 function describeCall(tool: ToolPart): { lead: ReactNode; fields: [string, string][] } {
   const args = (tool.args ?? {}) as Record<string, unknown>;
+  if (tool.name === SWITCH_MODE_TOOL) {
+    const target = MODES.find((mode) => mode.id === parseMode(args.mode));
+    const reason = typeof args.reason === "string" ? args.reason.trim() : "";
+    return {
+      lead: reason ? <>{reason}</> : <>The assistant needs {target?.label ?? "another"} mode to go on.</>,
+      fields: target ? [[`${target.label} mode`, target.summary]] : [],
+    };
+  }
   if (tool.name === "plugins.create") {
     const manifest = (args.manifest ?? {}) as { name?: string; permissions?: string[]; description?: string; version?: string };
     const code = typeof args.code === "string" ? args.code : "";
@@ -694,12 +763,81 @@ function describeCall(tool: ToolPart): { lead: ReactNode; fields: [string, strin
 }
 
 export function ApprovalCard({ tool }: { tool: ToolPart }) {
+  if (tool.name === SANDBOX_RUN_TOOL && tool.sandbox?.shell === "system") return <ShellApprovalCard tool={tool} info={tool.sandbox} />;
+  return <ToolApprovalCard tool={tool} />;
+}
+
+/** Asks before a command runs on the user's real shell: the command, where it runs, and how confined it is. */
+function ShellApprovalCard({ tool, info }: { tool: ToolPart; info: SystemRunInfo }) {
+  const respond = useAssistant((state) => state.respond);
+  const command = String(tool.args.command ?? "");
+  const stdin = typeof tool.args.stdin === "string" ? tool.args.stdin : "";
+  const program = info.program.split(/[\\/]/).pop() || info.program;
+  return (
+    <div
+      className={`approval approval-shell${info.confined ? "" : " is-danger"}`}
+      role="alertdialog"
+      aria-label="Allow: run a command on your computer"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          respond(tool.id, false);
+        }
+      }}
+    >
+      <div className="approval-head">
+        <span className="approval-icon" aria-hidden="true">
+          {info.confined ? <SquareTerminal size={15} /> : <ShieldAlert size={15} />}
+        </span>
+        <div className="approval-heading">
+          <span className="approval-kicker">{info.confined ? `Runs in ${program} on your computer` : `Runs in ${program} · not confined`}</span>
+          <strong className="approval-title">Run this command?</strong>
+        </div>
+      </div>
+      <pre className="approval-command">
+        <span aria-hidden="true">$ </span>
+        {command}
+      </pre>
+      {stdin ? (
+        <details className="approval-stdin">
+          <summary>Input · {stdin.split("\n").length} lines</summary>
+          <pre>{stdin.length > 4000 ? `${stdin.slice(0, 4000)}\n…` : stdin}</pre>
+        </details>
+      ) : null}
+      <dl className="approval-fields">
+        <div>
+          <dt>Folder</dt>
+          <dd title={info.folder}>{info.folder || "This chat's folder"}</dd>
+        </div>
+        <div>
+          <dt>Access</dt>
+          <dd>{info.note.replace(/^./, (letter) => letter.toUpperCase())}</dd>
+        </div>
+      </dl>
+      <div className="approval-actions">
+        <button type="button" className={info.confined ? "primary-button" : "primary-button primary-danger"} onClick={() => respond(tool.id, true)} autoFocus>
+          Run
+        </button>
+        <button type="button" className="secondary-button" onClick={() => respond(tool.id, true, true)} title="Run system commands in this chat without asking">
+          Always in this chat
+        </button>
+        <button type="button" className="secondary-button" onClick={() => respond(tool.id, false)} title="Decline (Esc)">
+          Decline
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ToolApprovalCard({ tool }: { tool: ToolPart }) {
   const respond = useAssistant((state) => state.respond);
   const [raw, setRaw] = useState(false);
   const spec = toolSpec(tool.name);
   const destructive = Boolean(spec?.confirm);
   const { lead, fields } = describeCall(tool);
-  const title = (spec?.summary ?? tool.name).replace(/\.$/, "");
+  const switching = tool.name === SWITCH_MODE_TOOL;
+  const target = switching ? MODES.find((mode) => mode.id === parseMode(tool.args?.mode)) : undefined;
+  const title = switching ? `Switch to ${target?.label ?? "another"} mode` : (spec?.summary ?? tool.name).replace(/\.$/, "");
   return (
     <div
       className={`approval${destructive ? " is-danger" : ""}`}
@@ -714,10 +852,10 @@ export function ApprovalCard({ tool }: { tool: ToolPart }) {
     >
       <div className="approval-head">
         <span className="approval-icon" aria-hidden="true">
-          {destructive ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
+          {switching ? <Repeat2 size={15} /> : destructive ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
         </span>
         <div className="approval-heading">
-          <span className="approval-kicker">{destructive ? "Can't be undone easily" : "Needs your OK"}</span>
+          <span className="approval-kicker">{switching ? "Change mode?" : destructive ? "Can't be undone easily" : "Needs your OK"}</span>
           <strong className="approval-title">{title}</strong>
         </div>
         <span className="approval-method">
@@ -738,15 +876,15 @@ export function ApprovalCard({ tool }: { tool: ToolPart }) {
       {raw ? <pre className="approval-raw">{JSON.stringify(tool.args, null, 2)}</pre> : null}
       <div className="approval-actions">
         <button type="button" className={destructive ? "primary-button primary-danger" : "primary-button"} onClick={() => respond(tool.id, true)} autoFocus>
-          Allow
+          {switching ? `Switch to ${target?.label ?? "it"}` : "Allow"}
         </button>
-        {!destructive ? (
+        {!destructive && !switching ? (
           <button type="button" className="secondary-button" onClick={() => respond(tool.id, true, true)} title={`Don't ask again for ${tool.name} in this chat`}>
             Always in this chat
           </button>
         ) : null}
         <button type="button" className="secondary-button" onClick={() => respond(tool.id, false)} title="Decline (Esc)">
-          Decline
+          {switching ? "Stay" : "Decline"}
         </button>
         <button type="button" className="approval-raw-toggle" onClick={() => setRaw((value) => !value)} aria-pressed={raw}>
           {raw ? "Hide JSON" : "JSON"}

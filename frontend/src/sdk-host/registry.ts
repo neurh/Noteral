@@ -13,13 +13,14 @@ import { STATS_HANDLERS } from "./handlersStats";
 import { PLUGIN_HANDLERS } from "./handlersPlugin";
 import { DOCS_HANDLERS } from "./handlersDocs";
 import { CANVAS_HANDLERS } from "./handlersCanvas";
+import { CHROME_SDK_HANDLERS } from "./handlersChrome";
 
 export type HandlerFn = (params: Record<string, unknown>, ctx: CallContext) => unknown;
 
 let merged: Record<string, HandlerFn> | undefined;
 
 export function allHandlers(): Record<string, HandlerFn> {
-  merged ??= { ...HANDLERS, ...DATABASE_HANDLERS, ...HOME_HANDLERS, ...UI_HANDLERS, ...SOURCE_HANDLERS, ...STATS_HANDLERS, ...PLUGIN_HANDLERS, ...DOCS_HANDLERS, ...CANVAS_HANDLERS } as Record<string, HandlerFn>;
+  merged ??= { ...HANDLERS, ...DATABASE_HANDLERS, ...HOME_HANDLERS, ...UI_HANDLERS, ...SOURCE_HANDLERS, ...STATS_HANDLERS, ...PLUGIN_HANDLERS, ...DOCS_HANDLERS, ...CANVAS_HANDLERS, ...CHROME_SDK_HANDLERS } as Record<string, HandlerFn>;
   return merged;
 }
 

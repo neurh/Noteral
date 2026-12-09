@@ -4,10 +4,12 @@
  */
 import { commandRegistry } from "../lib/commands";
 import { contributions } from "../lib/contributions";
-import type { RailItemContribution } from "../lib/contributions";
+import type { RailItemContribution, StatusPopupDef } from "../lib/contributions";
 import { BUILTIN_SIDEBAR_TABS, customizations } from "../lib/customizations";
 import { mergeRailLayout, normalizeRailLayout } from "../lib/railLayout";
 import type { RailLayout } from "../lib/railLayout";
+import { mergeTopBarLayout, normalizeTopBarLayout } from "../lib/topBarLayout";
+import type { TopBarLayout } from "../lib/topBarLayout";
 import { popups } from "../lib/popups";
 import type { PopupRect } from "../lib/popups";
 import { activateSidebarTab, availableTabs } from "../lib/sidebarLayout";
@@ -47,8 +49,29 @@ export function setRailItemHidden(key: string, hidden: boolean) {
   saveRailLayout({ items: { [key]: { hidden } } });
 }
 
-function railRect(key: string): PopupRect | undefined {
-  const element = document.querySelector(`[data-rail-key="${CSS.escape(key)}"]`);
+/** Merge a change into the user's own top bar layout (which wins over layers'). */
+export function saveTopBarLayout(patch: TopBarLayout | undefined) {
+  if (!patch) return;
+  editUserDoc((draft) => {
+    const next = normalizeTopBarLayout(mergeTopBarLayout(draft.topBar, patch));
+    if (next) draft.topBar = next;
+    else delete draft.topBar;
+  });
+}
+
+/** Forget the user's own top bar layout and top bar style (layers' and plugins' still apply). */
+export function resetTopBarLayout() {
+  editUserDoc((draft) => {
+    delete draft.topBar;
+    if (draft.chrome?.topbar) {
+      delete draft.chrome.topbar;
+      if (!Object.keys(draft.chrome).length) delete draft.chrome;
+    }
+  });
+}
+
+function rectOf(attr: string, key: string, scope?: Element | null): PopupRect | undefined {
+  const element = (scope ?? document).querySelector(`[${attr}="${CSS.escape(key)}"]`);
   if (!element) return undefined;
   const r = element.getBoundingClientRect();
   return { x: r.left, y: r.top, width: r.width, height: r.height };
@@ -69,14 +92,42 @@ function fail(error: unknown) {
   useAppStore.getState().notify(error instanceof Error ? error.message : String(error), "error");
 }
 
-/** Click on a contributed button: run its command, toggle its popover or toggle its sidebar tab. */
-export function runRailItem(item: RailItemContribution) {
+/** Where a contributed button lives, for its click payload, anchor and popover. */
+export interface ButtonSurface {
+  /** "rail", "topBar" or "paneHeader": the `source` plugin commands get. */
+  source: string;
+  /** The data attribute the button carries its key in, e.g. "data-rail-key". */
+  attr: string;
+  /** Where the popover opens by default. */
+  placement: NonNullable<StatusPopupDef["placement"]>;
+  /** Look for the button inside this element (pane headers repeat the same key per pane). */
+  scope?: Element | null;
+  /** More fields for plugin commands (paneId, tabId…). */
+  context?: Record<string, unknown>;
+  /** The popover's name; defaults to `${source}:${id}`. */
+  name?: string;
+}
+
+type ContributedButton = Pick<RailItemContribution, "id" | "key" | "owner" | "permissions" | "command" | "popup"> & { tab?: string };
+
+/** The popover's data, with the surface's context (pane, tab, page) added to an object (or given alone). */
+function popupData(data: unknown, context: Record<string, unknown> | undefined): unknown {
+  if (!context) return data ?? null;
+  if (data === undefined || data === null) return { ...context };
+  if (typeof data === "object" && !Array.isArray(data)) return { ...(data as Record<string, unknown>), ...context };
+  return data;
+}
+
+/** Click on a contributed button (rail, top bar, pane header): run its command, toggle its popover or its sidebar tab. */
+export function runContributedButton(item: ContributedButton, surface: ButtonSurface) {
   const state = useAppStore.getState();
   if (item.command) {
     const own = item.owner.kind === "plugin" ? commandRegistry.get(`plugin:${item.owner.id}:${item.command}`) : undefined;
     if (own) {
-      const anchor = railRect(item.key);
-      void pluginRuntime.runMenuCommand(item.owner.id, item.command, { source: "rail", item: item.id, ...(anchor ? { anchor } : {}) }).catch(fail);
+      const anchor = rectOf(surface.attr, item.key, surface.scope);
+      void pluginRuntime
+        .runMenuCommand(item.owner.id, item.command, { source: surface.source, item: item.id, ...(anchor ? { anchor } : {}), ...surface.context })
+        .catch(fail);
       return;
     }
     const command = commandRegistry.get(item.command);
@@ -88,22 +139,22 @@ export function runRailItem(item: RailItemContribution) {
     return;
   }
   if (item.popup) {
-    const anchor = railRect(item.key);
+    const anchor = rectOf(surface.attr, item.key, surface.scope);
     void popups
       .popover(
         {
           owner: item.owner,
           permissions: item.permissions,
           html: item.popup.html,
-          data: item.popup.data ?? null,
-          name: `rail:${item.id}`,
+          data: popupData(item.popup.data, surface.context),
+          name: surface.name ?? `${surface.source}:${item.id}`,
           ...(anchor ? { anchor } : {}),
-          placement: item.popup.placement ?? "right-start",
+          placement: item.popup.placement ?? surface.placement,
           ...(item.popup.width ? { width: item.popup.width } : {}),
           ...(item.popup.height ? { height: item.popup.height } : {}),
           ...(item.popup.bare ? { bare: true } : {}),
           ...(item.popup.persistent ? { persistent: true } : {}),
-          ignore: `[data-rail-key="${item.key.replace(/["\\]/g, "")}"]`,
+          ignore: `[${surface.attr}="${item.key.replace(/["\\]/g, "")}"]`,
         },
         { toggle: true },
       )
@@ -122,4 +173,9 @@ export function runRailItem(item: RailItemContribution) {
   activateSidebarTab(key, availableTabs(contributions.current().sidebarTabs.map((tab) => tab.key)));
   if (!state.settings.rightOpen) state.updateSettings({ rightOpen: true });
   state.setRightTab(key);
+}
+
+/** Click on a rail button. */
+export function runRailItem(item: RailItemContribution) {
+  runContributedButton(item, { source: "rail", attr: "data-rail-key", placement: "right-start", name: `rail:${item.id}` });
 }

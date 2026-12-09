@@ -1,6 +1,6 @@
 # Noteral plugin SDK
 
-> Noteral is a local-first notes app. Plugins are sandboxed iframes that call a versioned App API (SDK 2.3.3) over postMessage. A plugin is a manifest.json + one bundled main.js (+ optional styles.css), published as a GitHub Release and listed in the community registry.
+> Noteral is a local-first notes app. Plugins are sandboxed iframes that call a versioned App API (SDK 2.3.6) over postMessage. A plugin is a manifest.json + one bundled main.js (+ optional styles.css), published as a GitHub Release and listed in the community registry.
 
 Rules for agents writing plugins:
 - Extend `Plugin`, put setup in `onload()`, and finish main.js with `register(MyPlugin)`. Use `this.addCommand`, `this.registerEvent`, `this.registerInterval` so cleanup is automatic.
@@ -133,7 +133,7 @@ Rules for agents writing plugins:
 - appearance.removeCss({id, layer?}) → Customizations [appearance] — Remove a CSS snippet.
 - appearance.reset({scope?, layer?}) → Customizations [appearance] — Reset customizations (all, or only tokens, CSS snippets or component styles).
 - appearance.listLayers({}) → LayerInfo[] [appearance] — List customization layers: switchable bundles of looks, sidebar tabs, status widgets, block and page types.
-- appearance.setLayer({id, name?, description?, enabled?}) → LayerInfo [appearance] — Create a layer or change its name, description or on/off state.
+- appearance.setLayer({id, name?, description?, enabled?, icon?, color?, categories?}) → LayerInfo [appearance] — Create a layer or change its name (rename it), description, on/off state, or how it shows in Plugins (icon, color, categories).
 - appearance.setLayerPermissions({id, permissions}) → LayerInfo [appearance] — Set the App API permissions a layer's HTML views (tabs, widgets, blocks, pages) run with.
 - appearance.removeLayer({id}) → void [appearance] — Delete a layer and everything it adds.
 - commands.list({query?}) → CommandInfo[] — List every command in the command palette.
@@ -142,7 +142,7 @@ Rules for agents writing plugins:
 - ui.confirm({title, message?, confirmLabel?, danger?}) → boolean [ui.modal] — Ask the user to confirm something.
 - ui.prompt({title, message?, placeholder?, value?, multiline?}) → string | null [ui.modal] — Ask the user to type a value. Resolves to null when cancelled.
 - ui.pick({title, items}) → string | null [ui.modal] — Ask the user to pick one item from a list. Resolves to the id or null.
-- ui.ask({question, options?, multiple?, allowText?, placeholder?}) → AskResult [ui.modal] — Ask the user a question with choices and/or a free-text answer, and wait for the reply.
+- ui.ask({question?, options?, multiple?, allowText?, placeholder?, questions?}) → AskResult [ui.modal] — Ask the user one question, or several in rounds, with choices and/or a free-text answer, and wait for the reply.
 - ui.menu({items, x?, y?, anchor?, placement?, width?, filter?}) → string | null [ui.modal] — Open a menu (context menu or dropdown) and wait for the choice. Resolves to the chosen item id, or null when dismissed.
 - ui.showModal({html, title?, subtitle?, data?, width?, height?, dismissible?, bare?}) → unknown [ui.modal] — Open a modal dialog that renders your HTML, and wait until it closes. Resolves to the value passed to noteral.close(value) (or noteral.setData), or null when dismissed.
 - ui.popover({html, data?, x?, y?, anchor?, placement?, offset?, width?, height?, maxHeight?, name?, toggle?, bare?, persistent?, escape?}) → unknown [ui.modal] — Open a small floating panel with your HTML next to an element or point; it closes on outside click or Escape. Resolves to the value passed to noteral.close(value), or null.
@@ -183,6 +183,20 @@ Rules for agents writing plugins:
 - rail.getLayout({}) → RailLayoutInfo — The rail layout in effect (per-button group/order/hidden overrides) and every button with where it shows now.
 - rail.configure({items?, reset?, layer?}) → RailLayoutInfo [ui.rail] — Customize the whole rail: move any button (built-in or added) between the top and bottom groups, reorder or hide it; reset: true restores the default rail.
 - rail.setItemLayout({key, group?, order?, index?, hidden?, layer?}) → RailLayoutInfo [ui.rail] — Show, hide or move one rail button (built-in or added): change its group, give it an order, or put it at an index among the visible buttons of its group.
+- topBar.list({}) → TopBarItemInfo[] — List the top bar items (built-in and added by plugins or layers) with where each shows now: side, order, position and whether it is hidden.
+- topBar.setItem({id, title, icon, label?, tooltip?, side?, order?, command?, popup?, tab?, badge?, tone?, active?, layer?}) → TopBarItemInfo [ui.topbar] — Add or replace a button on the top bar: an icon (and optional label) with a tooltip and badge; a click runs a command, opens a popover under it or shows one of your sidebar tabs.
+- topBar.updateItem({id, title?, icon?, label?, tooltip?, side?, order?, command?, popup?, tab?, badge?, tone?, active?, layer?}) → unknown [ui.topbar] — Change some fields of one of your top bar buttons (badge, icon, label, active, action…) without resending it; null removes a field.
+- topBar.removeItem({id, layer?}) → void [ui.topbar] — Remove one of your top bar buttons. Built-in items can't be removed; hide them with topBar.setItemLayout.
+- topBar.getLayout({}) → TopBarLayoutInfo — The top bar layout in effect (per-item side/order/hidden overrides), its style fields, and every item with where it shows now.
+- topBar.configure({items?, height?, background?, border?, color?, paddingX?, gap?, itemGap?, searchWidth?, search?, reset?, layer?}) → TopBarLayoutInfo [ui.topbar] — Customize the whole top bar: move any item (built-in or added) between the left, center and right, reorder or hide it, and set its height, background, border, padding, gaps and search width; reset: true restores the default top bar.
+- topBar.setItemLayout({key, side?, order?, index?, hidden?, layer?}) → TopBarLayoutInfo [ui.topbar] — Show, hide or move one top bar item (built-in or added): change its side, give it an order, or put it at an index among the visible items of its side.
+- paneHeader.list({}) → PaneActionInfo[] — List the buttons added to pane headers (by plugins or layers) with their slot, order and owner.
+- paneHeader.setAction({id, title, icon, tooltip?, slot?, order?, panes?, command?, popup?, badge?, tone?, active?, layer?}) → PaneActionInfo [ui.panes] — Add or replace a button in every pane header: beside the split and maximize buttons, or at the end of the tab strip after the + button. A click runs a command or opens a popover under it.
+- paneHeader.updateAction({id, title?, icon?, tooltip?, slot?, order?, panes?, command?, popup?, badge?, tone?, active?, layer?}) → unknown [ui.panes] — Change some fields of one of your pane header buttons (badge, icon, active, action…) without resending it; null removes a field.
+- paneHeader.removeAction({id, layer?}) → void [ui.panes] — Remove one of your pane header buttons.
+- layout.getChrome({layer?}) → ChromeInfo — The style of the app frame in effect (top bar, pane headers, tabs, sidebars, rail, status bar), what this caller set itself, and every region's fields with their kind, range and current value.
+- layout.setChrome({region?, style?, styles?, replace?, layer?}) → ChromeInfo [appearance] — Style a region of the app frame: heights, widths, padding, gaps, radii and colours of the top bar, pane headers, tabs, sidebars, sidebar headers, rail and status bar, plus switches such as hiding tab icons or close buttons.
+- layout.resetChrome({region?, layer?}) → ChromeInfo [appearance] — Clear the chrome styles this caller set: one region, or every region when none is given.
 - menus.list({menu?}) → MenuItemInfo[] — List custom items in app menus (optionally one menu).
 - menus.addItem({id, menu, title, icon?, command, kinds?, nodeTypes?, blockTypes?, danger?, layer?}) → MenuItemInfo [menus] — Add or update an item in an app menu: the page "…" menu, tree item menu, block menu, sidebar tab menu or status bar menu.
 - menus.removeItem({id, layer?}) → void [menus] — Remove a custom menu item.
@@ -262,6 +276,8 @@ Rules for agents writing plugins:
 - search.read (medium): Run full-text searches across the workspace.
 - ui.status (low): Show text and widgets in the status bar.
 - ui.rail (low): Add buttons to the left rail, and move or hide its buttons.
+- ui.topbar (low): Add buttons to the top bar, and move, hide or restyle its items.
+- ui.panes (low): Add buttons to pane headers and the tab strip.
 - ui.notify (low): Show toast notifications.
 - ui.panel (low): Add tabs to the right sidebar.
 - ui.modal (low): Ask you to confirm, type an answer or pick from a list.
@@ -292,7 +308,7 @@ Rules for agents writing plugins:
 <!-- docs/plugins/README.md -->
 # Writing Noteral plugins
 
-Noteral plugins are small JavaScript bundles that run in a sandboxed iframe and talk to the app through a versioned API (**SDK 2.3.3**). A plugin can read and edit pages (blocks, text, formatting, the cursor and selection), query and reshape databases (views, filters, sorts, properties), add commands with keyboard shortcuts, sidebar tabs, status-bar widgets, editor blocks, page-tree item types and Home widgets, restyle the app, call the network (including a local server with `network.local`), keep private data in its own storage, add `@`-style suggestion menus to the editor, expose an API to other plugins, and react to page lifecycle events. It can do only what its manifest declares and the user approved.
+Noteral plugins are small JavaScript bundles that run in a sandboxed iframe and talk to the app through a versioned API (**SDK 2.3.6**). A plugin can read and edit pages (blocks, text, formatting, the cursor and selection), query and reshape databases (views, filters, sorts, properties), add commands with keyboard shortcuts, sidebar tabs, status-bar widgets, editor blocks, page-tree item types and Home widgets, restyle the app, call the network (including a local server with `network.local`), keep private data in its own storage, add `@`-style suggestion menus to the editor, expose an API to other plugins, and react to page lifecycle events. It can do only what its manifest declares and the user approved.
 
 - **[Manifest](manifest.md)**: every `manifest.json` field
 - **[Extending the interface](ui.md)**: sidebar tabs, status-bar widgets, custom blocks, custom page types, Home, appearance layers, testing
@@ -595,6 +611,18 @@ await this.app.rail.configure({ reset: true });                         // drop 
 
 Plugin commands run from a rail button get `{ source: "rail", item, anchor }`. Layout changes from a plugin apply while it runs and sit under the user's own layout, which users edit by right-clicking the rail or in Settings → Appearance → Rail. Settings (`builtin:settings`) can't be hidden. `rail.list` and `rail.getLayout` need no permission.
 
+## Top bar, pane headers and frame styles
+
+The same pattern covers the rest of the window frame. With `ui.topbar`, `topBar.setItem` / `updateItem` / `removeItem` add up to 6 buttons to the top bar (left, center or right; a command, popover or sidebar tab on click), and `topBar.setItemLayout` / `configure` move or hide any item, built-in (`builtin:sidebarLeft`, `builtin:search`, `builtin:assistant`, `builtin:sidebarRight`) or added, and set the bar's height, background, border, padding and search width. With `ui.panes`, `paneHeader.setAction` adds buttons to every pane header, beside split/maximize or after the + new tab button; commands get the clicked `paneId`, `tabId` and `pageId`.
+
+With `appearance`, `layout.setChrome({ region, style })` restyles any region (`app`, `topbar`, `paneHeader`, `tabs`, `sidebarHeader`, `leftSidebar`, `rightSidebar`, `rail`, `statusBar`): heights, widths, padding, radii, colours, and switches such as `tabs.close: "always"` or `tabs.icons: "hidden"`. Values are checked lengths, colours and keywords, never raw CSS, and everything reverts when the plugin is disabled. `layout.getChrome()` lists every field with its range. See [Extending the interface](ui.md#top-bar) for examples.
+
+```ts
+await this.app.topBar.setItem({ id: "sync", title: "Sync now", icon: "refresh-cw", command: "sync" });
+await this.app.paneHeader.setAction({ id: "reading", title: "Reading mode", icon: "book-open", command: "toggleReading" });
+await this.app.layout.setChrome({ region: "tabs", style: { height: 26, indicator: "bottom", close: "always" } });
+```
+
 ## Floating overlays
 
 An overlay is an HTML view pinned above the whole app (a HUD, timer, mini player, sticky note or a full-window effect). It doesn't change the layout. It needs the `ui.overlay` permission:
@@ -659,7 +687,7 @@ this.registerPropertyType({
 
 Ask for the smallest set that works. The install screen lists each permission with its risk level, and an update that adds permissions asks again. The full vocabulary is in the [API reference](../sdk/api-reference.md#permissions); the common ones:
 
-- **Low**: `editor.read`, `navigation`, `layout`, `menus`, `canvas`, `ui.status`, `ui.rail`, `ui.notify`, `ui.panel`, `ui.modal`, `settings.read`, `settings.write`, `assets.read`, `assets.write`, `workspaces.read`
+- **Low**: `editor.read`, `navigation`, `layout`, `menus`, `canvas`, `ui.status`, `ui.rail`, `ui.topbar`, `ui.panes`, `ui.notify`, `ui.panel`, `ui.modal`, `settings.read`, `settings.write`, `assets.read`, `assets.write`, `workspaces.read`
 - **Medium**: `editor.write`, `pages.read`, `databases.read`, `search.read`, `ui.styles`, `ui.overlay`, `appearance`, `preferences`, `clipboard`
 - **High**: `pages.write`, `databases.write`, `workspaces.write`, `commands.execute`, `network` (any HTTP request through the app, which can send data off the device), `network.local` (`network` plus localhost and the local network, e.g. Ollama on `http://127.0.0.1:11434`)
 
@@ -701,6 +729,11 @@ Every plugin ships a `manifest.json` next to its entry file. Noteral validates i
   "repo": "ada/noteral-reading-time",
   "entry": "main.js",
   "permissions": ["editor.read", "ui.status", "settings.read", "settings.write"],
+  "categories": ["productivity", "editor"],
+  "keywords": ["reading", "words", "time"],
+  "icon": "icon.png",
+  "color": "#2f8f6b",
+  "screenshots": ["screenshot-1.png"],
   "contributes": {
     "commands": [{ "id": "set-speed", "title": "Reading time: set reading speed", "keywords": "wpm words", "shortcut": "Mod+Alt+R" }],
     "statusItems": [{ "id": "reading-time", "label": "Reading time" }],
@@ -724,6 +757,21 @@ Every plugin ships a `manifest.json` next to its entry file. Noteral validates i
 | `entry` | yes | The bundled script, normally `main.js`. One file; no imports at runtime. |
 | `permissions` | yes | Array from the vocabulary below. Use `[]` when you need none. Unknown names are rejected. |
 | `contributes` | no | Static UI surfaces, listed on the review screen (see below). |
+| `categories` | no | Up to 3 of the store's categories (below), lowercase, no duplicates. Plugins → Community and Installed filter by them. Without any, the app guesses from the permissions, contributions and description. |
+| `keywords` | no | Up to 12 search words, each at most 32 characters. Lowercased and deduplicated. |
+| `icon` | no | The plugin's icon in Plugins: a [Lucide](https://lucide.dev/icons) name (`"timer"`, lowercase with dashes, ≤ 64 characters), an emoji (`"emoji:⏱️"`) or an image in the bundle (`"icon.png"`: png, jpg, webp, gif or svg, ≤ 3 MB; square, 128 px or more, looks best). |
+| `color` | no | Hex colour `#rrggbb` for the icon tile. Without it the tile follows the app's accent. |
+| `banner` | no | A wide image in the bundle (about 4:1) shown at the top of the plugin's page. |
+| `screenshots` | no | Up to 8 images in the bundle, shown in a gallery that opens full window. |
+| `worksWith` | no | Up to 8 ids of other plugins that pair well with this one. The plugin's page links to them (installed or in Community). |
+
+### Categories
+
+`appearance` (Themes & appearance) · `templates` (Templates) · `editor` (Blocks & editor) · `views` (Pages & views) · `databases` (Databases) · `home` (Widgets & Home) · `panels` (Sidebar & panels) · `navigation` (Navigation & search) · `productivity` (Productivity) · `ai` (AI) · `integrations` (Integrations & sync) · `import-export` (Import & export) · `developer` (Developer tools).
+
+### Images
+
+`icon`, `banner` and `screenshots` are paths relative to the manifest: no leading `/`, no `..`, no hidden files, at most 200 characters, and the file's content must really be the image its extension says (SVGs must contain `<svg`). Keep them at the top level: `noteral-plugin release` and the release workflow upload top-level images as release assets, and the app downloads them with the plugin. For a plugin that isn't installed yet, the store loads images from the latest release first and the repository's default branch second, so images in a folder also work while the repository is public. The app checks the type and size and caches them; plugins never load remote images themselves.
 
 Older plugins may ship `plugin.json` instead of `manifest.json`. It is still read, but new plugins should use `manifest.json`.
 
@@ -735,7 +783,7 @@ Older plugins may ship `plugin.json` instead of `manifest.json`. It is still rea
 | `statusItems` | `id`, `label`, `description?` | Space in the status bar, filled with `this.setStatus(id, text)`. |
 | `panels` | `id`, `title`, `description?` | A right-sidebar panel, filled with `this.setPanel(id, { markdown, actions })`. |
 | `menus` | `id`, `menu` (`page` · `tree` · `block` · `tab` · `status`), `title`, `command`, `icon?`, `kinds?`, `nodeTypes?`, `blockTypes?`, `danger?` | An item in an app menu. Choosing it runs the plugin's `command` and passes it a `MenuContext` (see [ui.md](ui.md#menu-items)). Needs `menus`. |
-| `settings` | `key`, `type` (`toggle` · `text` · `textarea` · `number` · `slider` · `select` · `color`), `label`, `description?`, `section?`, `placeholder?`, `default?`, `options?` (select), `min?` / `max?` / `step?` | Fields on the plugin's **Options** screen. Read them with `this.getOptions()`. |
+| `settings` | `key`, `type` (`toggle` · `text` · `textarea` · `number` · `slider` · `select` · `color` · `secret` · `multiselect` · `list` · `keybinding` · `date`), `label`, `description?`, `section?`, `placeholder?`, `default?`, `options?` (select, multiselect), `min?` / `max?` / `step?`, `maxItems?` (list, multiselect; 1–500) | Fields on the plugin's **Options** screen. Read them with `this.getOptions()`. |
 
 Commands added only through `addCommand` don't need a manifest entry. Declaring them is still nice, because users see them before they install.
 
@@ -777,6 +825,8 @@ Commands added only through `addCommand` don't need a manifest entry. Declaring 
 | `network` | HTTP requests through the app (no localhost or private ranges) | high |
 | `ui.status`, `ui.notify`, `ui.panel`, `ui.modal` | Status items, toasts, panels, confirm/prompt/pick dialogs | low |
 | `ui.rail` | Add buttons to the left rail; move or hide its buttons | low |
+| `ui.topbar` | Add buttons to the top bar; move, hide or restyle its items | low |
+| `ui.panes` | Add buttons to pane headers and the tab strip | low |
 | `ui.styles` | Inject CSS into the app | medium |
 
 The generated [API reference](../sdk/api-reference.md) lists which methods each permission unlocks. Its source of truth is `PERMISSIONS` in `frontend/src/sdk-host/spec.ts`, and the Go validator (`internal/plugins/plugins.go`) mirrors the same list.
@@ -790,6 +840,7 @@ A release (or a zip for *Install from file*) contains:
 | `manifest.json` | yes | 256 KB |
 | the `entry` file (`main.js`) | yes | 2 MB |
 | `styles.css` | no | 512 KB; loaded with the plugin, removed on unload |
+| `icon`, `banner`, `screenshots` images | no | 3 MB each, 12 MB together; see [Images](#images) |
 
 A zip for *Install from file* may hold at most 400 files and 20 MB, and each file at most 5 MB.
 
@@ -805,6 +856,9 @@ SDK 2 lets a plugin add real interface rather than only Markdown panels: right-s
 | Right-sidebar tab | `sidebar.setTab`, `removeTab`, `openTab`, `setLayout`, `moveTab`, `list` | `ui.panel` (layout calls: `layout`) |
 | Status-bar widget | `statusBar.setWidget`, `removeWidget`, `list` | `ui.status` |
 | Rail button | `rail.setItem`, `updateItem`, `removeItem`, `setItemLayout`, `configure`, `getLayout`, `list` | `ui.rail` (`list`/`getLayout`: none) |
+| Top bar | `topBar.setItem`, `updateItem`, `removeItem`, `setItemLayout`, `configure`, `getLayout`, `list` | `ui.topbar` (`list`/`getLayout`: none) |
+| Pane header button | `paneHeader.setAction`, `updateAction`, `removeAction`, `list` | `ui.panes` (`list`: none) |
+| Frame style (chrome) | `layout.setChrome`, `resetChrome`, `getChrome` | `appearance` (`getChrome`: none) |
 | Editor block | `blocks.registerType`, `unregisterType`, `listTypes`, `insert`, `setData` | `blocks` (`insert`/`setData`: `editor.write`) |
 | Page-tree item type | `nodes.registerType`, `unregisterType`, `listTypes`, `create`, `getData`, `setData` | `nodes` (`create`/`setData`: `pages.write`) |
 | Canvas card | `canvas.registerCardType`, `unregisterCardType`, `listCardTypes`, `read`, `addCards`, `updateCard`, `removeCards`, `connect` | `canvas` (`read`: `pages.read`; `listCardTypes`: none) |
@@ -1036,7 +1090,24 @@ this.onOptionsChange((next, changed) => {
 });
 ```
 
-Field types are `toggle`, `text`, `textarea`, `number`, `slider` (`min`/`max`/`step`), `select` (`options: [{ value, label }]`) and `color`. Values are saved with the plugin's data, coerced to the field's type, and missing values fall back to `default`. Each change raises the `settings:changed` event. `getOptions` needs `settings.read`.
+Field types:
+
+| Type | Value | Notes |
+| --- | --- | --- |
+| `toggle` | boolean | |
+| `text`, `textarea` | string | `placeholder` |
+| `number`, `slider` | number | `min` / `max` / `step` |
+| `select` | string | `options: [{ value, label }]` |
+| `multiselect` | string[] | `options`, `maxItems`; the default must use option values |
+| `list` | string[] | the user adds, removes and reorders entries; `maxItems` (default 50) |
+| `color` | `#rrggbb` | |
+| `secret` | string | masked with a show button, never exported, no `default` (API keys, tokens) |
+| `keybinding` | string | records a shortcut such as `"Mod+Shift+K"` (≤ 40 characters) |
+| `date` | `YYYY-MM-DD` | |
+
+Values are saved with the plugin's data, coerced to the field's type, and missing values fall back to `default`. Each change raises the `settings:changed` event. `getOptions` needs `settings.read`.
+
+Users reach the fields from the gear on the plugin's row, its page in Plugins, the command palette (*Configure &lt;plugin&gt;*) and `this.app.settings.openOptions()`. With more than a few fields the screen gets a search box. Its footer resets everything to the defaults and exports or imports the values as a JSON file (secrets stay out of the file).
 
 ## Status-bar widgets
 
@@ -1053,7 +1124,7 @@ Set `command` on a text widget to run one of your commands when it's clicked. Th
 
 ## Rail buttons
 
-The rail is the narrow strip of buttons on the far left. Its built-in buttons have the keys `builtin:tree` (page tree), `builtin:browser`, `builtin:graph` (graph view), `builtin:today` (today's daily note), `builtin:plugins`, `builtin:settings` and `builtin:workspaces`, in a top and a bottom group. With `ui.rail` a plugin can add up to 6 buttons of its own and move or hide any button:
+The rail is the narrow strip of buttons on the far left. Its built-in buttons have the keys `builtin:tree` (page tree), `builtin:browser`, `builtin:graph` (graph view), `builtin:today` (today's daily note), `builtin:terminal` (a system terminal tab), `builtin:plugins`, `builtin:settings` and `builtin:workspaces`, in a top and a bottom group. With `ui.rail` a plugin can add up to 6 buttons of its own and move or hide any button:
 
 ```ts
 // a button that shows one of your sidebar tabs (pressed while it is open; a second click hides the sidebar):
@@ -1068,13 +1139,73 @@ await this.app.rail.configure({ items: { "builtin:browser": { hidden: true } } }
 
 Plugin commands run from a rail button get `{ source: "rail", item, anchor }`. A plugin's layout changes live in its own layer and apply while it runs; the user's own layout always wins. Users right-click any rail button (Move up/down, Move to the other group, Hide, Customize rail…) or use Settings → Appearance → Rail, and Reset puts everything back. Settings can be moved but never hidden, so nobody can lock the user out. `rail.list` shows every button with its group, order, index and whether it is hidden.
 
+## Top bar
+
+The top bar runs across the top of the window. Its built-in items are `builtin:sidebarLeft` (left sidebar toggle), `builtin:search` (the search box), `builtin:assistant` (the AI button, joined to the search box while it directly follows it) and `builtin:sidebarRight` (inspector toggle), on a left, a center and a right side. The window controls and the focus-mode exit button are not items and always show. With `ui.topbar` a plugin can add up to 6 buttons, move or hide any item, and restyle the bar:
+
+```ts
+// a button that runs one of your commands (it gets { source: "topBar", item, anchor }):
+await this.app.topBar.setItem({ id: "sync", title: "Sync now", icon: "refresh-cw", label: "Sync", side: "right", command: "sync" });
+// or one that opens a popover under it, or shows one of your sidebar tabs:
+await this.app.topBar.setItem({ id: "inbox", title: "Inbox", icon: "inbox", side: "left", tab: "inbox", badge: 3, tone: "accent" });
+await this.app.topBar.updateItem({ id: "inbox", badge: null }); // merge a change; null removes a field
+// move or hide any item, built-in or added (index counts the visible items of the side):
+await this.app.topBar.setItemLayout({ key: "builtin:assistant", side: "right", index: 0 });
+// several items and the bar's look in one call:
+await this.app.topBar.configure({
+  items: { "builtin:search": { side: "left", order: 15 }, "builtin:sidebarRight": { hidden: true } },
+  height: 38, background: "var(--bg-raised)", border: "var(--border)", search: "compact",
+});
+await this.app.topBar.configure({ reset: true }); // back to the default top bar
+```
+
+`configure` takes the style fields of the `topbar` chrome region (below) next to `items`. Users right-click the top bar for Move left/right, Move to, Hide, the hidden items and Reset top bar.
+
+## Pane header buttons
+
+Every pane has a header: its tab strip, then the split, maximize and ⌄ menu buttons. With `ui.panes` a plugin can add up to 6 buttons there, either beside the action buttons (`slot: "actions"`, the default) or at the end of the tab strip after the + button (`slot: "tabs"`):
+
+```ts
+await this.app.paneHeader.setAction({ id: "reading", title: "Reading mode", icon: "book-open", command: "toggleReading" });
+await this.app.paneHeader.setAction({ id: "stats", title: "Page stats", icon: "chart-bar", slot: "tabs", panes: "focused", popup: { html: "…", width: 260 } });
+await this.app.paneHeader.updateAction({ id: "reading", active: true });
+```
+
+A command gets `{ source: "paneHeader", item, anchor, paneId, tabId, pageId? }`, and a popover's `noteral.props.data` gets the same `paneId`, `tabId` and `pageId`, so you know which pane was clicked. `panes: "focused"` shows the button only on the focused pane.
+
+## Frame styles (chrome)
+
+Every part of the app frame can be restyled from CSS variables through one method, `layout.setChrome({ region, style })`. Values are checked: lengths are px numbers (or `"12px"`) within a range, colours are hex, `rgb()`/`hsl()`, `var(--token)`, `color-mix()` or a CSS colour name, and switches take one of a few words. Unknown fields or values out of range are errors; nothing is written as raw CSS.
+
+| Region | Fields |
+| --- | --- |
+| `app` | `background`, `panelGap` (0-24) |
+| `topbar` | `height` (28-80), `background`, `border`, `color`, `paddingX` (0-48), `gap` (0-32), `itemGap` (0-24), `searchWidth` (160-800), `search` (`full` \| `compact`) |
+| `paneHeader` | `height` (28-72), `background`, `inactiveBackground`, `border`, `paddingX` (0-32), `gap` (0-24), `actions` (`always` \| `hover` \| `hidden`) |
+| `tabs` | `height` (20-48), `minWidth`, `maxWidth`, `radius` (0-16), `fontSize` (9-18), `gap`, `color`, `background`, `hoverBackground`, `activeColor`, `activeBackground`, `activeBorder`, `indicatorColor`, `indicator` (`none` \| `top` \| `bottom`), `icons` (`show` \| `hidden`), `close` (`auto` \| `always` \| `hidden`), `newTab` (`show` \| `hidden`) |
+| `sidebarHeader` | `height` (28-72), `background`, `border` |
+| `leftSidebar` | `background`, `border`, `frame`, `radius` (0-24) |
+| `rightSidebar` | `background`, `border`, `radius` (0-24) |
+| `rail` | `width` (40-96), `background`, `buttonSize` (24-56), `gap` (0-24), `iconColor`, `activeBackground`, `activeColor`, `indicator` (`show` \| `hidden`) |
+| `statusBar` | `background`, `color`, `border` (height, padding, font size and gap: `statusBar.configure`) |
+
+```ts
+await this.app.layout.setChrome({ region: "tabs", style: { height: 26, radius: 4, indicator: "bottom", close: "always", icons: "hidden" } });
+await this.app.layout.setChrome({ styles: { rail: { width: 48, buttonSize: 32 }, paneHeader: { height: 38, actions: "hover" } } });
+await this.app.layout.setChrome({ region: "tabs", style: { radius: null } }); // null clears a field
+await this.app.layout.resetChrome({ region: "tabs" }); // or resetChrome() for every region
+const { styles, own, regions } = await this.app.layout.getChrome(); // in effect, yours, and every field with its range
+```
+
+Like other appearance changes, a plugin's frame styles live in its own layer: they apply while it runs and revert as soon as it is disabled or uninstalled. The assistant writes its chat layer (or the user's settings with `layer: "base"`). `replace: true` replaces a region's fields instead of merging them.
+
 ## Home
 
 Home views are grids of widgets on a background. With `home`, a plugin can create a view (`createView`), change its layout (`updateView`, including view-level `css`), set the background (presets, a solid color or a gradient), and add widgets. Widget types include notes, clocks, quick links, pages and an `html` widget, which is a view like the ones above and can persist its data. `home.widgetTypes()` lists them all.
 
 ## Appearance layers
 
-Style changes are stored as **layers**, which the user can inspect, turn off or remove under *Plugins → Created*. A plugin's tokens, component styles and CSS go into its own layer, `plugin:<id>`, which is removed when the plugin is uninstalled.
+Style changes are stored as **layers**. The user sees each one as a customization in the plugin manager (*Plugins → Installed* and *Plugins → Created*), where it can be inspected, turned off, renamed, exported or removed. A plugin's tokens, component styles and CSS go into its own layer, `plugin:<id>`, which is removed when the plugin is uninstalled.
 
 ```ts
 await this.app.appearance.setTokens({ light: { accent: "#2f6f5e" }, dark: { accent: "#7cc4ae" } });
@@ -1123,7 +1254,7 @@ await db.addRow({ Name: "New", Status: "Todo" });
 Community plugins live on GitHub, with nothing to host and no Noteral account:
 
 - **Your repo** holds the code. Each version is a **GitHub Release** with `manifest.json` and `main.js` (and optionally `styles.css`) attached as assets.
-- **The registry** is [`registry/community-plugins.json`](../../registry/community-plugins.json) in the public plugin hub, [neurh/noteral-plugins](https://github.com/neurh/noteral-plugins). It's a list of `{ id, name, author, description, repo, tags }`. You get listed through a pull request once. After that, every new release reaches users as an update.
+- **The registry** is [`registry/community-plugins.json`](../../registry/community-plugins.json) in the public plugin hub, [neurh/noteral-plugins](https://github.com/neurh/noteral-plugins). It's a list of `{ id, name, author, description, repo, tags, categories, keywords, icon, color, featured }`. You get listed through a pull request once. After that, every new release reaches users as an update.
 
 The `noteral-plugin` CLI does the whole thing through the [GitHub CLI](https://cli.github.com). It's one file with no dependencies, and every plugin repo keeps a copy in `scripts/noteral-plugin.mjs`.
 
@@ -1212,7 +1343,7 @@ npm run submit -- --tags writing,stats
 `submit`:
 
 1. Reads your repo's **latest release** the way the app does: manifest asset, entry asset, sizes, matching `repo` and `id`. It stops if the release can't be installed.
-2. Builds your registry entry from the released `manifest.json`, then checks for id and repo conflicts with plugins that are already listed.
+2. Builds your registry entry from the released `manifest.json` (its `categories`, `keywords`, `icon` and `color` included), then checks for id and repo conflicts with plugins that are already listed.
 3. Forks `neurh/noteral-plugins` to your account if you can't push to it. It reuses an existing fork without touching your other branches.
 4. Commits the one-entry change to a `plugin/<id>` branch through the GitHub API, so no clone is needed, and opens the pull request with your permissions and a checklist. If that pull request is already open, it updates it.
 
@@ -1242,7 +1373,8 @@ Run `npm run release` again. That's all: no pull request.
 - An update that **adds permissions** marks them *new*, and the user must approve them again. An update with the same permissions installs in one click.
 - Saved data (`saveData`) survives updates. Changing `id` creates a different plugin, so don't.
 - Set `minAppVersion` when you start using a newer API. Older apps then show "requires Noteral x.y.z" instead of installing something that fails.
-- Changing the name, description or tags in the store means running `npm run submit` again, which opens an update pull request.
+- Changing the name, description, tags, categories, keywords, icon or colour in the store means running `npm run submit` again, which opens an update pull request. Banner and screenshots come from each release, so a new release updates them.
+- `featured` is set by registry maintainers only. Featured plugins head the Community tab; `submit` keeps the flag when it updates an entry.
 
 ## What the checks enforce
 
@@ -1256,7 +1388,8 @@ The CLI, the registry bot and the app share these rules. `sdk/cli/noteral-plugin
 | `permissions` | from the [list](manifest.md#permissions), no duplicates |
 | assets | `manifest.json` ≤ 256 KB, entry (top-level, default `main.js`) ≤ 2 MB, `styles.css` ≤ 512 KB |
 | repo | public, and the same as the manifest's `repo`; one plugin per repo |
-| registry entry | only `id, name, author, description, repo, tags`; ≤ 8 tags |
+| listing | ≤ 3 known `categories`, ≤ 12 `keywords` (≤ 32 chars), `icon` a Lucide name, `emoji:…` or bundle image, `color` `#rrggbb`, `banner` and ≤ 8 `screenshots` bundle images (≤ 3 MB each), ≤ 8 `worksWith` ids; see [manifest.json](manifest.md#fields) |
+| registry entry | only `id, name, author, description, repo, tags, categories, keywords, icon, color, featured`; ≤ 8 tags. Invalid listing fields are dropped by the app rather than hiding the plugin. |
 
 The bot also flags things for the human reviewer: minified or obfuscated code, `eval`, long embedded base64, network calls without the `network` permission (or the reverse), a repo owned by someone other than the pull request's author, and a missing license. It records the entry file's SHA-256 in its comment.
 
@@ -1315,12 +1448,20 @@ The three-way switch in the composer decides which tools the model gets. The mod
 | **Edit** | Ask + content: write and restructure pages, insert/replace blocks, create and fill databases, open and close pages | drafting, rewriting, reorganizing |
 | **Creator** | Edit + app: theme tokens, component styles, custom CSS, layout, preferences, commands, workspaces, **create plugins** | making Noteral yours |
 
+### Switching mode from the chat
+
+When you ask for something the current mode can't do, for example "add this to the page" in Ask mode or "make a plugin for it" in Edit mode, the assistant calls `assistant.switchMode({ mode, reason })`. A *Change mode?* card shows its reason and what the new mode allows. **Switch to Edit** (or Creator, or Ask) moves the chat, and the composer's mode switch, to that mode. The new tools are sent from the next step, and the assistant carries on with the task in the same reply. **Stay** (or **Esc**) keeps the mode, and the assistant works within it. A tool refused for the mode tells the model to ask for the switch rather than give up.
+
 ### Approvals
 
 Under *Settings → Behaviour → Ask before*:
 
 - **Destructive actions only** (default): moving pages to the trash, switching or creating workspaces, resetting the appearance, and installing a generated plugin wait for an approval card in the chat.
 - **Every change**: every non-read call waits for approval. *Allow for this chat* skips the question for that tool until you start a new chat. Destructive actions always ask.
+
+### Step limit
+
+A reply may take up to *Max steps* tool-call rounds (default 24). When it reaches that limit and still isn't done, it doesn't stop on its own. A *Keep going?* card asks first. **Continue** allows another *Max steps* rounds. **Don't ask again** keeps going without asking for the rest of the chat. **Stop here** (or **Esc**) ends the reply, and **Retry** or "continue" picks it up later from the last finished step.
 
 Press **Esc** or the stop button to stop at any point. Tools that haven't run are marked as not run, and nothing half-finished is retried.
 
@@ -1334,12 +1475,59 @@ Work and answer are kept apart:
 - **Thinking.** A live thinking step streams the last lines of the model's reasoning with its own timer. Before the first token there is a small thinking loader.
 - **Answer.** The final text is rendered on its own as Markdown (tables, code, links), below the timeline.
 - **Changes.** If the reply changed anything (pages created, blocks rewritten, styles set, plugins installed), a *Changes* list follows the answer, with links to the pages it touched.
+- **Files.** When you ask for a file (a CSV export, a script, an SVG, a zip…), the assistant hands it over with `assistant.showFiles`, and each file appears as a card under the answer: type, size, a short peek for text and images, an **open** button and **Download**. Several files form one group with **Download all as zip**. See [Files and the sandbox](#files-and-the-sandbox).
 - **Sources.** Every web page the assistant searched or read is listed as a source card (pages it actually read come first), with the site and title. Search steps show the hosts as chips.
 
 ### When a request fails
 
 - **Automatic retry.** If a stream fails for a passing reason (connection lost or timed out, provider rate-limited, overloaded or returning a 5xx, or a stream that ends empty), the same request is sent again after *Seconds between retries*, up to *Retry failed requests* times. The reply shows the countdown ("Connection lost — retrying in 8s (retry 1 of 3)") with **Retry now**; **Stop** cancels the wait. Stopping, bad requests (400/401/403/404, invalid keys, context too long, blocked content) and the output limit are never retried. Sub-agents and compaction summaries retry the same way.
 - **Retry.** When a reply failed or was stopped after finishing some steps, **Retry** continues from the last step: finished tool calls and the text and thinking before them are kept, the failed step (and any calls that never ran) is dropped, and the model picks up from there. **Start over** (or **Regenerate**, when there is nothing to keep) runs the reply again from your message. `/retry` continues when it can.
+
+## Files and the sandbox
+
+Every chat has its own sandbox folder, `<data folder>/ai/sandboxes/<chat id>/`, where the assistant can make, unpack and convert files without touching your notes or anything else on your computer. It is deleted with the chat. Files you attach to a message are copied into `uploads/` there, so "unzip the file I attached" or "turn this CSV into JSON" works directly.
+
+**Commands.** `sandbox.run({ command, stdin?, shell?, timeout? })` runs a command line with the chat's folder as its working directory, and `sandbox.write({ path, content, encoding? })` writes a file (text, or base64 for binary). `sandbox.run` has two shells:
+
+- **System** (`shell: "system"`, the default when your computer has a shell): your real shell — `$SHELL` (bash, zsh, dash…) or `/bin/sh -c` on Linux and macOS, PowerShell (or `cmd` when it is missing) on Windows. Every program you have installed works, and the network is on, so the assistant can `curl` or `wget` files, `git clone` a repository, or install packages *into the folder*: `python3 -m venv .venv && .venv/bin/pip install pandas`, `pip install --target lib …`, `npm install …`, a downloaded binary in `bin/`. The command runs non-interactively (no terminal, no prompts), its output streams into the reply while it runs, and it stops after 10 minutes unless the assistant sets `timeout` (up to an hour). **Stop** ends it and everything it started.
+- **Built-in** (`shell: "builtin"`): commands built into Noteral. No program on your computer is started, there is no network, and a path can never leave the folder (absolute paths, `..`, and links that point outside are refused, and archives can't unpack outside it). They work the same on every system and need no approval, so the assistant uses them for quick looks at files.
+
+**How the system shell is held to the folder.** `HOME`, `TMPDIR` and the package-manager caches (pip, npm, yarn, Go, Cargo…) point inside the folder (in `.home/` and `.tmp/`, which the file viewer doesn't list). Environment variables that look like tokens, keys or passwords, your provider API keys, the SSH agent and session buses are not passed on. Beyond that it depends on the system:
+
+| System | Confinement |
+| --- | --- |
+| Linux with [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) installed | The command sees the whole system read-only, with your home folder, mounted drives (`/media`, `/mnt`), Noteral's data folder and any workspace folders hidden, and `/tmp` empty. Only the chat's folder can be written. Programs in `~/.local/bin`, `~/.cargo/bin`, `~/go/bin` and similar stay usable (read-only). `sudo` and system-wide installs fail. |
+| macOS | `sandbox-exec` with a profile to the same effect: writes only inside the chat's folder, your home folder and Noteral's data unreadable. |
+| Linux without bubblewrap, Windows, others | **Not confined.** The command runs with your user account's full access to files; only the working directory and the environment point at the folder. The approval card says so in red. |
+
+**Approval.** Before each system command, the reply shows a card with the command, the folder it runs in and the confinement line, with **Run**, **Always in this chat** and **Decline** (Esc). *Settings → Assistant → Behaviour → Commands on your computer* picks *Ask before each command* (the default), *Run without asking*, or *Built-in commands only* (the assistant isn't offered the system shell at all). Built-in commands and `sandbox.write` never ask.
+
+The built-in commands:
+
+- Files: `ls`, `tree`, `find`, `stat`, `du`, `file`, `mkdir`, `touch`, `cp`, `mv`, `rm`, `rmdir`, `cd`, `pwd`
+- Text: `cat`, `read` (line ranges), `head`, `tail`, `wc`, `grep`, `sort`, `uniq`, `cut`, `tr`, `replace`, `diff`, `echo`, `seq`, `write`, `append`, `tee`
+- Archives: `zip`, `unzip` (`-l` to list), `tar` (`-c`/`-x`/`-t`, `-z` for gzip), `gzip`, `gunzip`
+- Data: `csv2json`, `json2csv`, `json` (pretty-print or pick a path), `base64`, `xxd`, `sha256sum`, `md5sum`
+- `help` lists them all with their options.
+
+Pipes (`|`), `&&`, `||`, `;`, redirection (`>`, `>>`, `<`), quotes and globs (`*.csv`) work, and a built-in command stops after two minutes. Output is capped at 48 KB per command on either shell (the start and the end are kept). A single file can be up to 100 MB, and a chat can hold up to 10,000 files and folders for the built-in commands; there is no limit on the folder's total size. When a limit is hit, the error says which one, so the assistant can clean up and continue.
+
+Sandbox tools are offered in every mode. They appear in the reply's timeline as terminal steps with the command and its output; system commands carry a *system* tag, and the files a command added, changed or removed are listed under it.
+
+**Handing files over.** `assistant.showFiles` takes either inline files (`{ name, content, encoding, mimeType, description }`, up to 8 MB each) or sandbox paths (`{ path, description }`, any size within the limits; a folder is handed over as a zip). Up to 10 files per call.
+
+**Downloads.** **Download** opens the save dialog in your Downloads folder (on Linux, the `XDG_DOWNLOAD_DIR` from `~/.config/user-dirs.dirs` when it is set). After saving, the card shows where the file went and **Show in folder**.
+
+**The file viewer.** The folder button in the panel header (with a file count) and the open button on every card open the viewer: the sandbox as a tree on the left (the reply's inline files on top) and tabs for up to 12 open files. Only the assistant runs commands; the viewer is for looking at, adding, downloading and deleting files. It previews:
+
+- text and code with line numbers and syntax highlighting; Markdown rendered or as source
+- images and SVG (fit or actual size), PDF, audio and video
+- CSV and TSV as a table with a filter, JSON as a collapsible tree
+- zip and tar archives as a listing; open a file inside without unpacking it
+- HTML in an isolated frame, without scripts unless you turn them on, and never with network access or access to Noteral
+- anything else as hex
+
+Every file has search (Ctrl+F), wrap, copy and download, and a footer with its type, size and lines. You can drop files from your computer onto the viewer to add them to `uploads/`, download or delete any file or folder from the tree, download everything as one zip, show the folder in your file manager, or empty the sandbox.
 
 ## Sub-agents
 
@@ -1351,7 +1539,7 @@ The assistant changes existing things with small find-and-replace edits instead 
 
 - **Pages**: `pages.edit({ pageId, edits: [{ find, replace, all? }] })`. Only the blocks an edit touches are replaced in an open page; the rest keep their ids, and one undo reverts the edit.
 - **Things it built**: `source.list` lists the HTML/CSS behind sidebar tabs, status widgets, block and page types, Home widgets and views, CSS snippets and component styles. `source.get` reads one (or a line range), and `source.edit` patches it.
-- **Plugins**: `plugins.edit({ id, file: "code" | "styles", edits })` patches a plugin's code, tests it in the sandbox, bumps the patch version and reinstalls it after your approval.
+- **Plugins**: `plugins.edit({ id, file: "code" | "styles", edits })` patches a plugin's code, tests it in the sandbox, bumps the patch version and reinstalls it after your approval. `plugins.edit({ id, name, categories, icon, color, keywords })` changes its name and how it shows in Plugins (up to 3 categories, a Lucide icon name or `emoji:…`, a `#rrggbb` colour, up to 12 search keywords). Details alone are saved in place: the id and version stay the same and nothing is reinstalled. Only plugins made by the assistant or installed from a file can be edited or renamed.
 
 Each `find` must match once (whitespace differences are tolerated). If any edit misses, nothing changes and the error points at the closest line.
 
@@ -1388,15 +1576,17 @@ While it writes plugin code, the assistant looks things up with `plugins.docs`: 
 
 When it writes a plugin with `plugins.create`, the assistant first runs it in a throwaway sandbox with `plugins.test`. If it throws or logs errors, the assistant reads the error, fixes the code and tests again. After installing, it checks the plugin's start-up health and reads `plugins.logs` when something fails. You see the name, permissions and size in an approval card. Approving installs it as **Made by assistant**.
 
-### Layers: turning changes on and off
+### Customizations are plugins
 
-Every chat writes its appearance and interface changes into its own **layer** (`chat:<id>`): tokens, component styles, CSS snippets, sidebar tabs, status widgets, block and page types. *Plugins → Created* lists every layer with a summary. From there you can:
+Every chat writes its appearance and interface changes into its own customization (a **layer**, `chat:<id>`): tokens, component styles, CSS snippets, sidebar tabs, status widgets, block and page types. Each one is listed in the plugin manager as a plugin, next to the plugins the assistant wrote, under *Plugins → Installed* (everything) and *Plugins → Created* (what you and the assistant made). A plugin's own appearance layer (`plugin:<id>`) is part of that plugin and is not listed separately. Each customization has the same row and page as a plugin:
 
-- turn a layer (or all of them) off and on without losing it,
-- **Inspect** it: token swatches, each component style and CSS snippet (each can be toggled or removed), and what it added to the interface,
-- copy it as JSON, or remove it.
+- a switch to turn it off and on without losing it,
+- **Edit details**: name, icon (a Lucide icon, an emoji or an uploaded image), colour and up to 3 categories. The assistant can set them too, with `appearance.setLayer({ id, name, icon, color, categories })`. Without categories, Plugins places it by what it changes (tokens and styles under *Themes & appearance*, block types under *Blocks & editor*, and so on),
+- **Export**, which saves it as a `.json` file. *Install from file* takes that file back (it asks first and replaces a customization with the same id),
+- **What it changes**: token swatches, each component style and CSS snippet (each can be toggled or removed), and what it added to the interface,
+- **Remove**.
 
-Plugins the assistant made are listed on the same tab. `appearance.reset` (always confirmed) clears a layer or everything.
+Plugins have **Export** too. It saves a `.zip` (`<id>-<version>.zip`) that *Install from file* installs again; your saved plugin settings are not included. Plugins the assistant made, or that you installed from a file, also have **Edit details** (name, icon or image, colour, categories and keywords). `appearance.reset` (always confirmed) clears a customization or everything.
 
 ## The composer
 
@@ -1405,7 +1595,7 @@ Plugins the assistant made are listed on the same tab. `appearance.reset` (alway
 - **/ commands**: `/new`, `/retry`, `/compact` (summarise the chat so far, in place), `/model`, `/think <level>`, `/web`, `/history`, `/settings`, `/ask`, `/edit`, `/creator`, and prompt shortcuts such as `/summarize`, `/explain`, `/todos`, `/fix`, `/rewrite`, `/translate <language>`, `/outline`, `/table`, `/theme`, `/plugin`, `/widget`, `/home`.
 - **Model and thinking**: the model button shows just the model name (the provider is in its tooltip and menu). The thinking chip next to it picks a level (Auto, Off, Low, Medium, High, Max) from the ones the model supports. It is sent as adaptive thinking + effort for current Claude models, a thinking budget for older Claude and Gemini 2.5, `thinkingLevel` for Gemini 3, and `reasoning_effort` for OpenAI reasoning models.
 - **Context ring**: shows how much of the model's context window the chat uses, from the provider's own token count plus an estimate for anything added since. Click it for the numbers and a *Compact chat* button.
-- **Questions**: with `ui.ask`, the assistant can stop and ask you to choose between options (or type an answer) inside the chat, and then continue.
+- **Questions**: with `ui.ask`, the assistant can stop and ask you to choose between options (or type an answer) inside the chat, and then continue. For several decisions it sends them together as rounds (`questions`, up to 8). The card steps through them one at a time with a progress indicator, **Back**, **Skip** (this question) and **Skip all**, then sends every answer in one go. The assistant chooses how many rounds to ask.
 
 ## Web search and fetch
 
@@ -1422,7 +1612,7 @@ Both are free and need no API key:
 | Web access | on | Sends `web.search` / `web.fetch`. |
 | Sub-agents | on | Lets the assistant use `agents.run`. |
 | Run at once | 4 | How many agents and parallel reads run together (1–8). |
-| Max steps | 24 | Tool-call rounds per reply before the assistant pauses and asks you to continue. |
+| Max steps | 24 | Tool-call rounds per reply before the assistant asks whether to keep going (another round of the same size each time you allow it). |
 | Max output tokens | 8192 | Per step. |
 | Temperature | provider default | |
 | Auto-compact | 80% | Summarize older turns when the context is this full (50–95%, or off). |
@@ -1452,7 +1642,7 @@ Point coding agents at [`docs/sdk/llms.txt`](sdk/llms.txt) (index plus every met
 ---
 
 <!-- Generated by scripts/build-sdk.mjs from frontend/src/sdk-host/spec.ts. Do not edit. -->
-# App API reference (SDK 2.3.3)
+# App API reference (SDK 2.3.6)
 
 Every method below is callable from plugins as `this.app.<namespace>.<method>(params)` and,
 where marked, by the in-app assistant as a tool named `<namespace>_<method>`.
@@ -1485,6 +1675,8 @@ All methods take one params object and return a promise.
 - [`sidebar`](#sidebar)
 - [`statusBar`](#statusBar)
 - [`rail`](#rail)
+- [`topBar`](#topBar)
+- [`paneHeader`](#paneHeader)
 - [`menus`](#menus)
 - [`blocks`](#blocks)
 - [`nodes`](#nodes)
@@ -2769,6 +2961,57 @@ Open an app dialog (command palette, library, plugins, settings, workspaces) or 
 | --- | --- | --- | --- |
 | `overlay` | `"palette" \| "library" \| "plugins" \| "settings" \| "workspaces" \| "none"` | yes | Dialog to open; "none" closes. |
 
+### `layout.getChrome`
+
+The style of the app frame in effect (top bar, pane headers, tabs, sidebars, rail, status bar), what this caller set itself, and every region's fields with their kind, range and current value.
+
+**Permission:** none · **Returns:** `ChromeInfo` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+### `layout.setChrome`
+
+Style a region of the app frame: heights, widths, padding, gaps, radii and colours of the top bar, pane headers, tabs, sidebars, sidebar headers, rail and status bar, plus switches such as hiding tab icons or close buttons.
+
+Regions and fields (lengths are px numbers or "12px" in the range shown; colours are hex, rgb()/hsl(), var(--token), color-mix() or a CSS colour name; null clears a field):
+- app: background, panelGap (0-24)
+- topbar: height (28-80), background, border, color, paddingX (0-48), gap (0-32), itemGap (0-24), searchWidth (160-800), search (full | compact)
+- paneHeader: height (28-72), background, inactiveBackground, border, paddingX (0-32), gap (0-24), actions (always | hover | hidden)
+- tabs: height (20-48), minWidth (40-300), maxWidth (80-480), radius (0-16), fontSize (9-18), gap (0-16), color, background, hoverBackground, activeColor, activeBackground, activeBorder, indicatorColor, indicator (none | top | bottom), icons (show | hidden), close (auto | always | hidden), newTab (show | hidden)
+- sidebarHeader: height (28-72), background, border
+- leftSidebar: background, border, frame, radius (0-24)
+- rightSidebar: background, border, radius (0-24)
+- rail: width (40-96), background, buttonSize (24-56), gap (0-24), iconColor, activeBackground, activeColor, indicator (show | hidden)
+- statusBar: background, color, border
+The status bar's height, padding, font size and gap are set with statusBar.configure. Everything is checked before anything is written; unknown fields and values out of range are errors, never raw CSS. Plugins write their own layer (applies while they run, so the frame reverts when the plugin is turned off or removed); the assistant writes its chat layer, or the user's settings with layer: "base". replace: true replaces the region's fields instead of merging.
+
+**Permission:** `appearance` · **Returns:** `ChromeInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `region` | `"app" \| "topbar" \| "paneHeader" \| "tabs" \| "sidebarHeader" \| "leftSidebar" \| "rightSidebar" \| "rail" \| "statusBar"` |  | Frame region. |
+| `style` | `Record<string, unknown>` |  | Fields for that region, e.g. { height: 30, activeBackground: "var(--accent-soft)" }. |
+| `styles` | `Record<string, unknown>` |  | Several regions at once: { tabs: { … }, rail: { … } }. |
+| `replace` | `boolean` |  | Replace the region's fields instead of merging. Default `false`. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+```ts
+await noteral.app.layout.setChrome({ region: "tabs", style: { height: 26, radius: 4, indicator: "bottom", close: "always" } });
+```
+
+### `layout.resetChrome`
+
+Clear the chrome styles this caller set: one region, or every region when none is given.
+
+**Permission:** `appearance` · **Returns:** `ChromeInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `region` | `"app" \| "topbar" \| "paneHeader" \| "tabs" \| "sidebarHeader" \| "leftSidebar" \| "rightSidebar" \| "rail" \| "statusBar"` |  | Frame region. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
 ## search
 
 ### `search.query`
@@ -2838,7 +3081,7 @@ Declare (replace) the fields of the plugin's Options screen at runtime.
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `fields` | `{ /** Option key (letters, digits, . - _). */ key: string; /** Control. */ type: "toggle" \| "text" \| "textarea" \| "number" \| "slider" \| "select" \| "color"; /** Label. */ label?: string; /** Help text under the control. */ description?: string; /** Heading to group under. */ section?: string; /** Placeholder (text fields). */ placeholder?: string; /** Default value. */ default?: unknown; /** Choices (select). */ options?: { /** Stored value. */ value: string; /** Label. */ label?: string; }[]; /** Minimum (number, slider). */ min?: number; /** Maximum (number, slider). */ max?: number; /** Step (number, slider). */ step?: number; }[]` | yes | Fields, in order. |
+| `fields` | `{ /** Option key (letters, digits, . - _). */ key: string; /** Control: toggle, text, textarea, number, slider, select, color, secret (masked; kept out of exported settings; no default), multiselect (string[] of option values), list (string[] the user edits), keybinding (a shortcut such as "Mod+Shift+K"), date (YYYY-MM-DD). */ type: "toggle" \| "text" \| "textarea" \| "number" \| "slider" \| "select" \| "color" \| "secret" \| "multiselect" \| "list" \| "keybinding" \| "date"; /** Label. */ label?: string; /** Help text under the control. */ description?: string; /** Heading to group under. */ section?: string; /** Placeholder (text fields). */ placeholder?: string; /** Default value. */ default?: unknown; /** Choices (select, multiselect). */ options?: { /** Stored value. */ value: string; /** Label. */ label?: string; }[]; /** Minimum (number, slider). */ min?: number; /** Maximum (number, slider). */ max?: number; /** Step (number, slider). */ step?: number; /** Most entries (list, multiselect). Default 50. */ maxItems?: number; }[]` | yes | Fields, in order. |
 
 ### `settings.openOptions`
 
@@ -3001,7 +3244,7 @@ Reset customizations (all, or only tokens, CSS snippets or component styles).
 
 List customization layers: switchable bundles of looks, sidebar tabs, status widgets, block and page types.
 
-The assistant writes each chat's changes to its own layer; plugins get one too. Users manage them in Plugins → Created.
+The assistant writes each chat's changes to its own layer; plugins get one too. Users see each one as a customization in the plugin manager (Plugins → Installed / Created), where it can be turned off, renamed, exported to a file or removed.
 
 **Permission:** `appearance` · **Returns:** `LayerInfo[]` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
 
@@ -3009,7 +3252,7 @@ No parameters.
 
 ### `appearance.setLayer`
 
-Create a layer or change its name, description or on/off state.
+Create a layer or change its name (rename it), description, on/off state, or how it shows in Plugins (icon, color, categories).
 
 **Permission:** `appearance` · **Returns:** `LayerInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
 
@@ -3019,6 +3262,9 @@ Create a layer or change its name, description or on/off state.
 | `name` | `string` |  | Name. |
 | `description` | `string` |  | What it changes. |
 | `enabled` | `boolean` |  | On or off. |
+| `icon` | `string` |  | Icon in Plugins: a Lucide name such as "palette" or "emoji:🎨". "" restores the default. |
+| `color` | `string` |  | Icon tile colour, #rrggbb. "" uses the app accent. |
+| `categories` | `Array<"appearance" \| "templates" \| "editor" \| "views" \| "databases" \| "home" \| "panels" \| "navigation" \| "productivity" \| "ai" \| "integrations" \| "import-export" \| "developer">` |  | Up to 3 Plugins categories. [] lets Plugins place it by what it changes. |
 
 ### `appearance.setLayerPermissions`
 
@@ -3118,19 +3364,20 @@ Ask the user to pick one item from a list. Resolves to the id or null.
 
 ### `ui.ask`
 
-Ask the user a question with choices and/or a free-text answer, and wait for the reply.
+Ask the user one question, or several in rounds, with choices and/or a free-text answer, and wait for the reply.
 
-For the assistant this renders an inline question card in the chat; for plugins a dialog. Use it to clarify requirements or let the user choose between options instead of guessing. Returns { answer, choices, cancelled }.
+For the assistant this renders an inline question card in the chat; for plugins a dialog. Use it to clarify requirements or let the user choose between options instead of guessing. Pass `question` for one question. Pass `questions` (up to 8) to ask several in one go: the user answers them one after another with Back, Skip and Skip all, and `question` becomes an optional intro. Returns { answer, choices, cancelled }, plus `answers` (one { question, answer, choices, cancelled } per round) when `questions` was used.
 
 **Permission:** `ui.modal` · **Returns:** `AskResult` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `question` | `string` | yes | The question. |
+| `question` | `string` |  | The question (with `questions`: an optional intro line). |
 | `options` | `{ /** Choice label. */ label: string; /** One-line explanation. */ description?: string; }[]` |  | Choices. |
 | `multiple` | `boolean` |  | Allow picking several choices. Default `false`. |
 | `allowText` | `boolean` |  | Allow a typed answer (always on when there are no options). Default `true`. |
 | `placeholder` | `string` |  | Placeholder for the typed answer. |
+| `questions` | `{ /** The question. */ question: string; /** Choices. */ options?: { /** Choice label. */ label: string; /** One-line explanation. */ description?: string; }[]; /** Allow picking several choices. */ multiple?: boolean; /** Allow a typed answer (always on when there are no options). */ allowText?: boolean; /** Placeholder for the typed answer. */ placeholder?: string; }[]` |  | Several questions asked in rounds, one after another. Each takes the same fields as a single ask. |
 
 ### `ui.menu`
 
@@ -3624,7 +3871,7 @@ Show, hide, move, reorder or resize one status bar item (built-in or custom).
 
 List the rail buttons (built-in and added by plugins or layers) with where each shows now: group, order, position and whether it is hidden.
 
-Built-in keys: builtin:tree (page tree), builtin:browser, builtin:graph (graph view), builtin:today (today's daily note), builtin:plugins, builtin:settings, builtin:workspaces. Added buttons use their contribution key ("plugin:<plugin id>:<id>"). Order is top group first, then bottom, then hidden buttons.
+Built-in keys: builtin:tree (page tree), builtin:browser, builtin:graph (graph view), builtin:today (today's daily note), builtin:terminal (a system terminal tab), builtin:plugins, builtin:settings, builtin:workspaces. Added buttons use their contribution key ("plugin:<plugin id>:<id>"). Order is top group first, then bottom, then hidden buttons.
 
 **Permission:** none · **Returns:** `RailItemInfo[]` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
 
@@ -3713,7 +3960,7 @@ No parameters.
 
 Customize the whole rail: move any button (built-in or added) between the top and bottom groups, reorder or hide it; reset: true restores the default rail.
 
-Item keys come from rail.list (built-ins: builtin:tree, builtin:browser, builtin:graph, builtin:today, builtin:plugins, builtin:settings, builtin:workspaces; a short id like "graph" or your own button id also works). Settings (builtin:settings) can be moved but never hidden, so the user can always get back. Changes merge with the current layout; reset: true starts over. Plugins write their own layer (applies while they run, under the user's own layout); the assistant writes its chat layer, or the user's settings with layer: "base".
+Item keys come from rail.list (built-ins: builtin:tree, builtin:browser, builtin:graph, builtin:today, builtin:terminal, builtin:plugins, builtin:settings, builtin:workspaces; a short id like "graph" or your own button id also works). Settings (builtin:settings) can be moved but never hidden, so the user can always get back. Changes merge with the current layout; reset: true starts over. Plugins write their own layer (applies while they run, under the user's own layout); the assistant writes its chat layer, or the user's settings with layer: "base".
 
 **Permission:** `ui.rail` · **Returns:** `RailLayoutInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
 
@@ -3747,6 +3994,218 @@ Show, hide or move one rail button (built-in or added): change its group, give i
 ```ts
 await noteral.app.rail.setItemLayout({ key: "builtin:graph", group: "top", index: 0 });
 ```
+
+## topBar
+
+### `topBar.list`
+
+List the top bar items (built-in and added by plugins or layers) with where each shows now: side, order, position and whether it is hidden.
+
+Built-in keys: builtin:sidebarLeft (left sidebar toggle), builtin:search (the search box), builtin:assistant (the AI button; it joins the search box while it directly follows it), builtin:sidebarRight (inspector toggle). Added buttons use their contribution key ("plugin:<plugin id>:<id>"). The window controls and the focus-mode exit button aren't items and always show. Order is left, center, right, then hidden items.
+
+**Permission:** none · **Returns:** `TopBarItemInfo[]` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
+
+No parameters.
+
+```ts
+const items = await noteral.app.topBar.list();
+```
+
+### `topBar.setItem`
+
+Add or replace a button on the top bar: an icon (and optional label) with a tooltip and badge; a click runs a command, opens a popover under it or shows one of your sidebar tabs.
+
+Give what a click should do: `command` (an app command id, or one of your plugin's commands, which then gets { source: "topBar", item, anchor }), `popup` (your HTML in a popover under the button; a second click closes it) or `tab` (a sidebar tab id or key; the button shows pressed while it is open). Buttons go to the right side unless `side` says otherwise, after the built-ins (they use orders 10 and 20); the user's own top bar layout always wins. At most 6 buttons per plugin or layer. Use topBar.updateItem for badges and live state.
+
+**Permission:** `ui.topbar` · **Returns:** `TopBarItemInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | Button id (letters, digits, dots, dashes, underscores). |
+| `title` | `string` | yes | Name, shown as the tooltip and in the right-click menu. |
+| `icon` | `string` | yes | Icon: an emoji or a Lucide icon name such as "chart-line". |
+| `label` | `string` |  | Short text after the icon (keep it to a word or two). |
+| `tooltip` | `string` |  | Longer hover text (defaults to the title). |
+| `side` | `"left" \| "center" \| "right"` |  | Top bar side. |
+| `order` | `number` |  | Order within the side (lower first; built-ins use 10, 20). Default `50`. |
+| `command` | `string` |  | Command id to run on click (see commands.list). |
+| `popup` | `unknown` |  | Popover opened by a click, under the button: { html, width?, height?, placement?, bare?, persistent?, data? } (or just the html string). Default placement: bottom-end. |
+| `tab` | `string` |  | Sidebar tab to show on click: a tab id (yours first) or key from sidebar.list. |
+| `badge` | `unknown` |  | Small pill on the button's corner: a count or short label (max 12 chars). |
+| `tone` | `"default" \| "muted" \| "accent" \| "success" \| "warning" \| "danger"` |  | Badge colour. |
+| `active` | `boolean` |  | Draw the button pressed (e.g. while your panel is open). |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+```ts
+await noteral.app.topBar.setItem({ id: "sync", title: "Sync now", icon: "refresh-cw", side: "right", command: "sync" });
+```
+
+### `topBar.updateItem`
+
+Change some fields of one of your top bar buttons (badge, icon, label, active, action…) without resending it; null removes a field.
+
+Cheap enough for live counts. title and icon can be changed but not removed, and the button must keep a command, popup or tab.
+
+**Permission:** `ui.topbar` · **Returns:** `unknown` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | Button id. |
+| `title` | `string` |  | Name. |
+| `icon` | `string` |  | Icon: an emoji or a Lucide icon name such as "chart-line". |
+| `label` | `unknown` |  | Short text after the icon. null removes it. |
+| `tooltip` | `unknown` |  | Hover text. null removes it. |
+| `side` | `"left" \| "center" \| "right"` |  | Top bar side. |
+| `order` | `number` |  | Order within the side. |
+| `command` | `unknown` |  | Command id to run on click. null removes it. |
+| `popup` | `unknown` |  | Popover opened by a click (see topBar.setItem). null removes it. |
+| `tab` | `unknown` |  | Sidebar tab to show on click. null removes it. |
+| `badge` | `unknown` |  | Badge text or count. null removes it. |
+| `tone` | `unknown` |  | Badge colour. null removes it. |
+| `active` | `unknown` |  | Draw the button pressed. null removes it. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+```ts
+await noteral.app.topBar.updateItem({ id: "sync", badge: pending || null, tone: "warning" });
+```
+
+### `topBar.removeItem`
+
+Remove one of your top bar buttons. Built-in items can't be removed; hide them with topBar.setItemLayout.
+
+**Permission:** `ui.topbar` · **Returns:** `void` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | Button id. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+### `topBar.getLayout`
+
+The top bar layout in effect (per-item side/order/hidden overrides), its style fields, and every item with where it shows now.
+
+**Permission:** none · **Returns:** `TopBarLayoutInfo` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
+
+No parameters.
+
+### `topBar.configure`
+
+Customize the whole top bar: move any item (built-in or added) between the left, center and right, reorder or hide it, and set its height, background, border, padding, gaps and search width; reset: true restores the default top bar.
+
+Item keys come from topBar.list (built-ins: builtin:sidebarLeft, builtin:search, builtin:assistant, builtin:sidebarRight; a short id like "search" or your own button id also works). Style fields are the "topbar" region of layout.setChrome: height (28-80 px), background, border, color (colours: hex, rgb()/hsl(), var(--token), color-mix() or a name), paddingX (0-48), gap (0-32), itemGap (0-24), searchWidth (160-800) and search ("full" or "compact"); null clears one. Changes merge with the current layout; reset: true clears this target's top bar layout and style first. Plugins write their own layer (applies while they run, so it reverts when the plugin is turned off); the assistant writes its chat layer, or the user's settings with layer: "base".
+
+**Permission:** `ui.topbar` · **Returns:** `TopBarLayoutInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `items` | `Record<string, unknown>` |  | Per item: { side?: left\|center\|right, order? (-1000..1000, lower first), hidden? }, keyed by item key. |
+| `height` | `unknown` |  | Bar height in px (28-80, default 46). A number or "12px"; null clears it. |
+| `background` | `unknown` |  | Bar background (default transparent). Hex, rgb()/hsl(), var(--token), color-mix() or a CSS colour name; null clears it. |
+| `border` | `unknown` |  | Line under the bar (default none). Hex, rgb()/hsl(), var(--token), color-mix() or a CSS colour name; null clears it. |
+| `color` | `unknown` |  | Icon colour of the bar's buttons. Hex, rgb()/hsl(), var(--token), color-mix() or a CSS colour name; null clears it. |
+| `paddingX` | `unknown` |  | Left and right padding in px (0-48, default 10). A number or "12px"; null clears it. |
+| `gap` | `unknown` |  | Space between the left, center and right groups in px (0-32, default 12). A number or "12px"; null clears it. |
+| `itemGap` | `unknown` |  | Space between buttons in a group in px (0-24). A number or "12px"; null clears it. |
+| `searchWidth` | `unknown` |  | Widest the center group grows in px (160-800, default 430). A number or "12px"; null clears it. |
+| `search` | `unknown` |  | Search box: "full" (label and shortcut) or "compact" (icon only); null clears it. |
+| `reset` | `boolean` |  | Clear this target's top bar layout and style first. Default `false`. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+```ts
+await noteral.app.topBar.configure({ items: { "builtin:search": { side: "left", order: 5 } }, height: 40, border: "var(--border)" });
+```
+
+### `topBar.setItemLayout`
+
+Show, hide or move one top bar item (built-in or added): change its side, give it an order, or put it at an index among the visible items of its side.
+
+`index` (0 = first) renumbers that side's visible items 10, 20, 30… so it lands exactly there; use either index or order.
+
+**Permission:** `ui.topbar` · **Returns:** `TopBarLayoutInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `key` | `string` | yes | Item key or id (see topBar.list). |
+| `side` | `"left" \| "center" \| "right"` |  | Top bar side. |
+| `order` | `number` |  | Order within the side (lower first). |
+| `index` | `number` |  | Position among the side's visible items, 0 = first. |
+| `hidden` | `boolean` |  | Hide it (false shows it again). |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+```ts
+await noteral.app.topBar.setItemLayout({ key: "builtin:assistant", side: "right", index: 0 });
+```
+
+## paneHeader
+
+### `paneHeader.list`
+
+List the buttons added to pane headers (by plugins or layers) with their slot, order and owner.
+
+**Permission:** none · **Returns:** `PaneActionInfo[]` · **Callers:** plugins, assistant · **Assistant modes:** Ask, Edit, Creator
+
+No parameters.
+
+### `paneHeader.setAction`
+
+Add or replace a button in every pane header: beside the split and maximize buttons, or at the end of the tab strip after the + button. A click runs a command or opens a popover under it.
+
+`command` (an app command id, or one of your plugin's commands, which then gets { source: "paneHeader", item, anchor, paneId, tabId, pageId? } so you know which pane was clicked) or `popup` (your HTML under the button; its noteral.props.data gets the same paneId, tabId and pageId). slot "actions" (default) puts it first in the header's action buttons; "tabs" puts it after the + new tab button. panes: "focused" shows it only on the focused pane. At most 6 buttons per plugin or layer.
+
+**Permission:** `ui.panes` · **Returns:** `PaneActionInfo` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | Button id (letters, digits, dots, dashes, underscores). |
+| `title` | `string` | yes | Name, shown as the tooltip. |
+| `icon` | `string` | yes | Icon: an emoji or a Lucide icon name such as "chart-line". |
+| `tooltip` | `string` |  | Longer hover text (defaults to the title). |
+| `slot` | `"actions" \| "tabs"` |  | Where in the pane header: actions (beside split / maximize) or tabs (after the + new tab button). |
+| `order` | `number` |  | Order within the slot (lower first). Default `50`. |
+| `panes` | `"all" \| "focused"` |  | Which panes show it. Default `"all"`. |
+| `command` | `string` |  | Command id to run on click (see commands.list). |
+| `popup` | `unknown` |  | Popover opened by a click, under the button: { html, width?, height?, placement?, bare?, persistent?, data? } (or just the html string). |
+| `badge` | `unknown` |  | Small pill on the button's corner: a count or short label (max 12 chars). |
+| `tone` | `"default" \| "muted" \| "accent" \| "success" \| "warning" \| "danger"` |  | Badge colour. |
+| `active` | `boolean` |  | Draw the button pressed. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+```ts
+await noteral.app.paneHeader.setAction({ id: "focus", title: "Reading mode", icon: "book-open", command: "toggleReading" });
+```
+
+### `paneHeader.updateAction`
+
+Change some fields of one of your pane header buttons (badge, icon, active, action…) without resending it; null removes a field.
+
+**Permission:** `ui.panes` · **Returns:** `unknown` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | Button id. |
+| `title` | `string` |  | Name. |
+| `icon` | `string` |  | Icon: an emoji or a Lucide icon name such as "chart-line". |
+| `tooltip` | `unknown` |  | Hover text. null removes it. |
+| `slot` | `"actions" \| "tabs"` |  | Where in the pane header: actions (beside split / maximize) or tabs (after the + new tab button). |
+| `order` | `number` |  | Order within the slot. |
+| `panes` | `"all" \| "focused"` |  | Which panes show it. |
+| `command` | `unknown` |  | Command id to run on click. null removes it. |
+| `popup` | `unknown` |  | Popover opened by a click (see paneHeader.setAction). null removes it. |
+| `badge` | `unknown` |  | Badge text or count. null removes it. |
+| `tone` | `unknown` |  | Badge colour. null removes it. |
+| `active` | `unknown` |  | Draw the button pressed. null removes it. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
+
+### `paneHeader.removeAction`
+
+Remove one of your pane header buttons.
+
+**Permission:** `ui.panes` · **Returns:** `void` · **Callers:** plugins, assistant · **Assistant modes:** Creator
+
+| Param | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | Button id. |
+| `layer` | `string` |  | Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. "base" writes the base look. |
 
 ## menus
 
@@ -4522,9 +4981,9 @@ Read an installed plugin's manifest, code and styles.
 
 ### `plugins.edit`
 
-Change an installed plugin's code or styles by find-and-replace, then test and reinstall it.
+Change an installed plugin's code, styles or details by find-and-replace, then test and reinstall it.
 
-Read it with plugins.getSource (or source.get plugin:<id>) first. The patch version is bumped automatically. Can also update permissions or description. Same test run and health check as plugins.create.
+Read it with plugins.getSource (or source.get plugin:<id>) first. The patch version is bumped automatically. Can also update permissions, description, and how it shows in Plugins: the display name (name; the id never changes), categories, icon, color and keywords. Passing only those listing details saves them in place: no reinstall, no test run, same version. Same test run and health check as plugins.create otherwise. Only plugins made by the assistant or installed from a file can be edited.
 
 **Permission:** none · **Returns:** `PluginInstallResult & { version: string; replaced: number }` · **Callers:** assistant · **Assistant modes:** Creator · **Asks first**
 
@@ -4535,6 +4994,11 @@ Read it with plugins.getSource (or source.get plugin:<id>) first. The patch vers
 | `edits` | `{ /** Exact text to replace (include enough context to be unique). */ find: string; /** Replacement text ("" deletes). */ replace: string; /** Replace every occurrence. */ all?: boolean; }[]` |  | Edits, applied in order. |
 | `permissions` | `string[]` |  | Replace the permission list. |
 | `description` | `string` |  | New description. |
+| `name` | `string` |  | New display name shown in Plugins (the id stays the same). |
+| `categories` | `Array<"appearance" \| "templates" \| "editor" \| "views" \| "databases" \| "home" \| "panels" \| "navigation" \| "productivity" \| "ai" \| "integrations" \| "import-export" \| "developer">` |  | Replace its categories in Plugins (up to 3; [] clears them). |
+| `icon` | `string` |  | Its icon in Plugins: a lucide icon name (e.g. "timer") or "emoji:⏱️"; "" restores the default. |
+| `color` | `string` |  | Accent colour of its icon as #rrggbb; "" restores the app accent. |
+| `keywords` | `string[]` |  | Replace its search keywords (lowercase, up to 12, each ≤ 32 characters). |
 | `version` | `string` |  | Explicit new version (default: bump patch). |
 | `skipTest` | `boolean` |  | Install even if the test run reports errors. Default `false`. |
 
@@ -4548,7 +5012,7 @@ code is plain JavaScript run in a sandbox. It must call Noteral.register(class e
 
 | Param | Type | Required | Notes |
 | --- | --- | --- | --- |
-| `manifest` | `{ /** Reverse-DNS id, e.g. com.assistant.word-goal. */ id: string; /** Name. */ name: string; /** Semver, e.g. 1.0.0. */ version: string; /** What it does. */ description: string; /** Permissions the code needs. */ permissions?: string[]; /** Commands it adds. */ commands?: { /** Command id (lowercase, dashes). */ id: string; /** Title. */ title: string; }[]; /** Status bar items. */ statusItems?: { /** Item id. */ id: string; /** Label. */ label: string; }[]; /** Sidebar panels. */ panels?: { /** Panel id. */ id: string; /** Title. */ title: string; }[]; }` | yes |  |
+| `manifest` | `{ /** Reverse-DNS id, e.g. com.assistant.word-goal. */ id: string; /** Name. */ name: string; /** Semver, e.g. 1.0.0. */ version: string; /** What it does. */ description: string; /** Permissions the code needs. */ permissions?: string[]; /** Commands it adds. */ commands?: { /** Command id (lowercase, dashes). */ id: string; /** Title. */ title: string; }[]; /** Status bar items. */ statusItems?: { /** Item id. */ id: string; /** Label. */ label: string; }[]; /** Sidebar panels. */ panels?: { /** Panel id. */ id: string; /** Title. */ title: string; }[]; /** Where it is listed in Plugins (up to 3). */ categories?: Array<"appearance" \| "templates" \| "editor" \| "views" \| "databases" \| "home" \| "panels" \| "navigation" \| "productivity" \| "ai" \| "integrations" \| "import-export" \| "developer">; /** Its icon in Plugins: a lucide icon name (e.g. "timer") or "emoji:⏱️". */ icon?: string; /** Accent colour of its icon, #rrggbb. */ color?: string; /** Search keywords (lowercase). */ keywords?: string[]; }` | yes |  |
 | `code` | `string` | yes | Plugin JavaScript. |
 | `styles` | `string` |  | Optional CSS (needs ui.styles). |
 | `skipTest` | `boolean` |  | Install even if the test run reports errors. Default `false`. |
@@ -4636,6 +5100,8 @@ Subscribe with `this.registerEvent(name, handler)`. Events are only computed whi
 | `search.read` | medium | **Search.** Run full-text searches across the workspace. |
 | `ui.status` | low | **Status bar.** Show text and widgets in the status bar. |
 | `ui.rail` | low | **Rail buttons.** Add buttons to the left rail, and move or hide its buttons. |
+| `ui.topbar` | low | **Top bar.** Add buttons to the top bar, and move, hide or restyle its items. |
+| `ui.panes` | low | **Pane header buttons.** Add buttons to pane headers and the tab strip. |
 | `ui.notify` | low | **Notifications.** Show toast notifications. |
 | `ui.panel` | low | **Sidebar tabs.** Add tabs to the right sidebar. |
 | `ui.modal` | low | **Dialogs.** Ask you to confirm, type an answer or pick from a list. |
@@ -5131,6 +5597,12 @@ export interface LayerInfo extends Look {
   permissions: string[];
   chatId?: string;
   pluginId?: string;
+  /** How it shows in Plugins: a Lucide name, "emoji:…" or an uploaded image (data: URL). */
+  icon?: string;
+  /** Icon tile colour, #rrggbb. */
+  color?: string;
+  /** Plugins categories it is listed under (set by the user or the assistant). */
+  categories?: string[];
   sidebarTabs: SidebarTabDefinition[];
   statusWidgets: StatusWidgetDefinition[];
   blockTypes: BlockTypeDefinition[];
@@ -5420,6 +5892,91 @@ export interface RailLayoutInfo {
   buttons: RailItemInfo[];
 }
 
+export type TopBarSide = "left" | "center" | "right";
+
+export interface TopBarItemInfo {
+  /** Use this key with topBar.setItemLayout / topBar.configure (built-ins: "builtin:<id>"). */
+  key: string;
+  id: string;
+  title: string;
+  /** Lucide icon name for built-ins; the emoji or icon name given for contributed buttons. */
+  icon: string;
+  /** Where it shows now (after the layout). */
+  side: TopBarSide;
+  order: number;
+  /** Position among the visible items of its side (0-based); -1 when hidden. */
+  index: number;
+  hidden: boolean;
+  builtin: boolean;
+  owner?: ContributionOwnerInfo;
+  /** What a click does on a contributed button. */
+  command?: string;
+  tab?: string;
+  popup?: boolean;
+  label?: string;
+  badge?: string;
+  tooltip?: string;
+  active?: boolean;
+}
+
+export interface TopBarItemLayoutInfo {
+  hidden?: boolean;
+  side?: TopBarSide;
+  order?: number;
+}
+
+export interface TopBarLayoutInfo {
+  /** The saved per-item overrides (the user's own merged over layers'). */
+  items: Record<string, TopBarItemLayoutInfo>;
+  /** Every item with its effective placement: left, then center, then right, then hidden. */
+  buttons: TopBarItemInfo[];
+  /** The top bar's chrome style in effect (height, background…; see layout.getChrome). */
+  style: Record<string, number | string>;
+}
+
+export interface PaneActionInfo {
+  /** Unique across the app, e.g. "plugin:com.acme.x:summarize". */
+  key: string;
+  id: string;
+  title: string;
+  icon: string;
+  /** "actions": beside split / maximize. "tabs": after the + new tab button. */
+  slot: "actions" | "tabs";
+  order: number;
+  /** "focused": only in the focused pane's header. */
+  panes: "all" | "focused";
+  owner: ContributionOwnerInfo;
+  command?: string;
+  popup?: boolean;
+  badge?: string;
+  tooltip?: string;
+  active?: boolean;
+}
+
+/** The chrome regions layout.setChrome styles. */
+export type ChromeRegion = "app" | "topbar" | "paneHeader" | "tabs" | "sidebarHeader" | "leftSidebar" | "rightSidebar" | "rail" | "statusBar";
+
+export interface ChromeFieldInfo {
+  name: string;
+  /** "length" takes pixels (a number or "12px"), "color" a CSS color, "enum" one of `values`. */
+  kind: "length" | "color" | "enum";
+  description: string;
+  min?: number;
+  max?: number;
+  values?: string[];
+  /** The value in effect, when one is set. */
+  value?: number | string;
+}
+
+export interface ChromeInfo {
+  /** The styles in effect per region: the user's own merged over enabled layers' and running plugins'. */
+  styles: Partial<Record<ChromeRegion, Record<string, number | string>>>;
+  /** What the caller's own target holds (the plugin's layer, the assistant layer or the base document). */
+  own: Partial<Record<ChromeRegion, Record<string, number | string>>>;
+  /** Every region and the fields it takes. */
+  regions: Record<ChromeRegion, ChromeFieldInfo[]>;
+}
+
 export interface BlockTypeInfo {
   type: string;
   title: string;
@@ -5575,7 +6132,8 @@ export interface MenuItemInfo {
 
 export interface SettingFieldInfo {
   key: string;
-  type: "toggle" | "text" | "textarea" | "number" | "slider" | "select" | "color";
+  /** secret is masked and left out of exported settings; multiselect and list hold string[]; date is YYYY-MM-DD. */
+  type: "toggle" | "text" | "textarea" | "number" | "slider" | "select" | "color" | "secret" | "multiselect" | "list" | "keybinding" | "date";
   label: string;
   description?: string;
   default?: unknown;
@@ -5583,6 +6141,8 @@ export interface SettingFieldInfo {
   min?: number;
   max?: number;
   step?: number;
+  /** Most entries a list or multiselect holds. */
+  maxItems?: number;
   placeholder?: string;
   section?: string;
 }
@@ -5634,9 +6194,21 @@ export interface HomeWidgetTypeInfo {
 }
 
 export interface AskResult {
-  /** The typed answer, or the chosen labels joined with ", ". */
+  /** The typed answer, or the chosen labels joined with ", ". With `questions`: one "Question: answer" line per round. */
   answer: string;
   choices: string[];
+  /** True when nothing was answered (every round skipped). */
+  cancelled: boolean;
+  /** With `questions`: one answer per question, in order. */
+  answers?: AskRoundResult[];
+}
+
+/** One round of a multi-question ui.ask. */
+export interface AskRoundResult {
+  question: string;
+  answer: string;
+  choices: string[];
+  /** This question was skipped. */
   cancelled: boolean;
 }
 

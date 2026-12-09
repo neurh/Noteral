@@ -1080,6 +1080,9 @@ const (
 	graphTabPrefix = "graph:"
 	// collectionTabPrefix marks a collection tab ("col:images").
 	collectionTabPrefix = "col:"
+	// terminalTabPrefix marks a terminal tab; the tab id names its shell
+	// session (internal/terminal).
+	terminalTabPrefix = "term:"
 )
 
 func isHomeTabID(id string) bool { return isReservedTabID(id, homeTabPrefix) }
@@ -1090,10 +1093,12 @@ func isGraphTabID(id string) bool { return isReservedTabID(id, graphTabPrefix) }
 
 func isCollectionTabID(id string) bool { return isReservedTabID(id, collectionTabPrefix) }
 
-// isVirtualTabID reports whether a tab is a Home, browser, graph or collection
-// tab rather than a page.
+func isTerminalTabID(id string) bool { return isReservedTabID(id, terminalTabPrefix) }
+
+// isVirtualTabID reports whether a tab is a Home, browser, graph, collection
+// or terminal tab rather than a page.
 func isVirtualTabID(id string) bool {
-	return isHomeTabID(id) || isWebTabID(id) || isGraphTabID(id) || isCollectionTabID(id)
+	return isHomeTabID(id) || isWebTabID(id) || isGraphTabID(id) || isCollectionTabID(id) || isTerminalTabID(id)
 }
 
 func isReservedTabID(id, prefix string) bool {

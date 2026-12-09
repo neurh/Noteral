@@ -40,6 +40,11 @@ const ACCEPTED_IMAGES = "image/png,image/jpeg,image/gif,image/webp,image/avif,im
 const MAX_UPLOAD = 8 * 1024 * 1024;
 const PAGE_SIZE = 144;
 
+function acceptedLabel(accept: string): string {
+  const names = accept.split(",").map((type) => (type.split("/")[1] ?? type).replace("+xml", "").replace("jpeg", "JPG").toUpperCase());
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}` : names[0] ?? "image";
+}
+
 function iconLabel(name: string): string {
   return name.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
 }
@@ -179,9 +184,22 @@ interface IconPickerDialogProps {
   onPick: (value: string) => void;
   /** What the icon is for, shown under the title. Defaults to a page. */
   subtitle?: string;
+  /** Saves an uploaded image somewhere other than the page's assets (e.g. a plugin bundle). */
+  upload?: IconUpload;
+  /** Show the "From link" tab. Defaults to true. */
+  allowLink?: boolean;
 }
 
-export function IconPickerDialog({ open, onClose, workspaceId, pageId, current, onPick, subtitle }: IconPickerDialogProps) {
+export interface IconUpload {
+  /** The `accept` attribute and the MIME types allowed. */
+  accept: string;
+  maxBytes: number;
+  /** One line under "Use your own image". */
+  note: string;
+  save: (file: File) => Promise<void>;
+}
+
+export function IconPickerDialog({ open, onClose, workspaceId, pageId, current, onPick, subtitle, upload: customUpload, allowLink = true }: IconPickerDialogProps) {
   const [tab, setTab] = useState<"icons" | "emoji" | "upload" | "link">("icons");
   const [query, setQuery] = useState("");
   const [emojiGroup, setEmojiGroup] = useState<number | "all">("all");
@@ -286,16 +304,22 @@ export function IconPickerDialog({ open, onClose, workspaceId, pageId, current, 
   async function upload(file: File | undefined) {
     setUploadError("");
     if (!file) return;
-    if (!file.type.startsWith("image/") || !ACCEPTED_IMAGES.split(",").includes(file.type)) {
-      setUploadError("Choose a PNG, JPG, GIF, WebP, AVIF or BMP image.");
+    const accepted = (customUpload?.accept ?? ACCEPTED_IMAGES).split(",");
+    const maxBytes = customUpload?.maxBytes ?? MAX_UPLOAD;
+    if (!file.type.startsWith("image/") || !accepted.includes(file.type)) {
+      setUploadError(customUpload ? `Choose a ${acceptedLabel(customUpload.accept)} image.` : "Choose a PNG, JPG, GIF, WebP, AVIF or BMP image.");
       return;
     }
-    if (file.size > MAX_UPLOAD) {
-      setUploadError("That image is larger than 8 MB. Choose a smaller one.");
+    if (file.size > maxBytes) {
+      setUploadError(`That image is larger than ${Math.round(maxBytes / 1024 / 1024)} MB. Choose a smaller one.`);
       return;
     }
     setUploading(true);
     try {
+      if (customUpload) {
+        await customUpload.save(file);
+        return;
+      }
       const data = await fileToBase64(file);
       const asset = await api.saveAsset(workspaceId, pageId, file.name, data);
       onPick(`upload:${asset.url}`);
@@ -344,9 +368,11 @@ export function IconPickerDialog({ open, onClose, workspaceId, pageId, current, 
           <button type="button" role="tab" aria-selected={tab === "upload"} className={tab === "upload" ? "active" : ""} onClick={() => { setTab("upload"); setPopover(null); }}>
             <Upload size={15} /> Upload
           </button>
-          <button type="button" role="tab" aria-selected={tab === "link"} className={tab === "link" ? "active" : ""} onClick={() => { setTab("link"); setPopover(null); }}>
-            <Link2 size={15} /> From link
-          </button>
+          {allowLink ? (
+            <button type="button" role="tab" aria-selected={tab === "link"} className={tab === "link" ? "active" : ""} onClick={() => { setTab("link"); setPopover(null); }}>
+              <Link2 size={15} /> From link
+            </button>
+          ) : null}
         </div>
 
         {tab === "icons" || tab === "emoji" ? (
@@ -499,11 +525,11 @@ export function IconPickerDialog({ open, onClose, workspaceId, pageId, current, 
           >
             <span className="upload-emblem"><ImagePlus size={25} /></span>
             <h3>Use your own image</h3>
-            <p>PNG, JPG, GIF, WebP, AVIF or BMP · up to 8 MB. It stays in this workspace.</p>
+            <p>{customUpload?.note ?? "PNG, JPG, GIF, WebP, AVIF or BMP · up to 8 MB. It stays in this workspace."}</p>
             <input
               ref={fileInput}
               type="file"
-              accept={ACCEPTED_IMAGES}
+              accept={customUpload?.accept ?? ACCEPTED_IMAGES}
               hidden
               onChange={(event) => { void upload(event.target.files?.[0]); event.target.value = ""; }}
             />
@@ -514,7 +540,7 @@ export function IconPickerDialog({ open, onClose, workspaceId, pageId, current, 
           </div>
         ) : null}
 
-        {tab === "link" ? (
+        {tab === "link" && allowLink ? (
           <ImageLinkField
             preview="square"
             title="An icon from the web"

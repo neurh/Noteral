@@ -35,7 +35,7 @@ function measureTokens(message: ChatMessage): number {
     else chars += JSON.stringify(part.args ?? {}).length + (part.result?.length ?? 0) + (part.error?.length ?? 0);
   }
   for (const mention of message.mentions ?? []) chars += (mention.content?.length ?? 0) + 60;
-  for (const file of message.attachments ?? []) chars += file.kind === "text" ? file.data.length : file.kind === "image" ? 6000 : Math.min(file.data.length, 400_000) / 3;
+  for (const file of message.attachments ?? []) chars += file.kind === "text" ? file.data.length : file.kind === "image" ? 6000 : file.kind === "file" ? 200 : Math.min(file.data.length, 400_000) / 3;
   return Math.ceil(chars / 4);
 }
 

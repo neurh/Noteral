@@ -211,3 +211,86 @@ func TestCompareVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestExportZipRoundTripsAndRename(t *testing.T) {
+	manager, _ := testManager(t)
+	manifest := Manifest{ID: "com.example.export", Name: "Export Me", Version: "1.2.3", SDKVersion: SDKVersion, Entry: "main.js",
+		Permissions: []string{"ui.notify", "settings.read"}}
+	if _, err := manager.InstallGenerated(manifest, "export function activate() {}", ".x { color: red; }", manifest.Permissions, "assistant"); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(manager.info.PluginsDir, manifest.ID)
+	if err := os.MkdirAll(filepath.Join(base, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "assets", "icon.svg"), []byte("<svg/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "settings.json"), []byte(`{"secret":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	renamed, err := manager.Rename(manifest.ID, "  Exported  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Manifest.Name != "Exported" || renamed.Manifest.Version != "1.2.3" {
+		t.Fatalf("rename = %+v", renamed.Manifest)
+	}
+	if _, err := manager.Rename(manifest.ID, ""); err == nil {
+		t.Fatal("expected an empty name to be rejected")
+	}
+
+	man, data, err := manager.ExportZip(manifest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if man.Name != "Exported" {
+		t.Fatalf("exported manifest name = %q", man.Name)
+	}
+	zipPath := filepath.Join(t.TempDir(), "com.example.export-1.2.3.zip")
+	if err := os.WriteFile(zipPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range reader.File {
+		names = append(names, f.Name)
+	}
+	_ = reader.Close()
+	if got := strings.Join(names, ","); got != "manifest.json,assets/icon.svg,main.js,styles.css" {
+		t.Fatalf("zip files = %s", got)
+	}
+
+	inspected, err := manager.InspectZip(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inspected.ID != manifest.ID || inspected.Name != "Exported" || inspected.Entry != "main.js" {
+		t.Fatalf("inspected = %+v", inspected)
+	}
+
+	if err := manager.Uninstall(manifest.ID); err != nil {
+		t.Fatal(err)
+	}
+	info, err := manager.InstallFromZip(zipPath, inspected.Permissions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Manifest.Name != "Exported" {
+		t.Fatalf("reinstalled = %+v", info.Manifest)
+	}
+	_, code, css, err := manager.Source(manifest.ID)
+	if err != nil || code != "export function activate() {}" || css != ".x { color: red; }" {
+		t.Fatalf("source after round trip = %q %q %v", code, css, err)
+	}
+	if _, err := os.Stat(filepath.Join(manager.info.PluginsDir, manifest.ID, "assets", "icon.svg")); err != nil {
+		t.Fatal("extra files should survive the round trip")
+	}
+	if _, err := os.Stat(filepath.Join(manager.info.PluginsDir, manifest.ID, "settings.json")); err == nil {
+		t.Fatal("settings.json must not be exported")
+	}
+}

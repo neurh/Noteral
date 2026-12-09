@@ -43,7 +43,7 @@ const (
 	sdkMajorMin = 1
 	sdkMajorMax = 2
 	// SDKVersion is the newest plugin SDK this host implements.
-	SDKVersion = "2.3.3"
+	SDKVersion = "2.3.6"
 )
 
 // ManifestFile and LegacyManifestFile are the two accepted manifest names. New
@@ -72,6 +72,20 @@ type Manifest struct {
 	Entry       string        `json:"entry"`
 	Permissions []string      `json:"permissions"`
 	Contributes Contributions `json:"contributes"`
+	// Categories places the plugin in the store: 1–3 of Categories.
+	Categories []string `json:"categories,omitempty"`
+	// Keywords are extra search terms (max 12, 32 characters each).
+	Keywords []string `json:"keywords,omitempty"`
+	// Icon is a lucide icon name, "emoji:…" or an image in the bundle.
+	Icon string `json:"icon,omitempty"`
+	// Color is the hex accent of the plugin's glyph, e.g. "#7c5cff".
+	Color string `json:"color,omitempty"`
+	// Banner is a wide image in the bundle shown on the details page.
+	Banner string `json:"banner,omitempty"`
+	// Screenshots are images in the bundle shown in the details gallery.
+	Screenshots []string `json:"screenshots,omitempty"`
+	// WorksWith lists plugin ids that pair well with this one.
+	WorksWith []string `json:"worksWith,omitempty"`
 }
 
 // Contributions declares the UI surfaces a plugin may populate.
@@ -114,15 +128,19 @@ type SettingContribution struct {
 	Placeholder string          `json:"placeholder,omitempty"`
 	Default     json.RawMessage `json:"default,omitempty"`
 	Options     []SettingOption `json:"options,omitempty"`
-	Min         *float64        `json:"min,omitempty"`
-	Max         *float64        `json:"max,omitempty"`
-	Step        *float64        `json:"step,omitempty"`
+	// MaxItems caps a "list" or "multiselect" setting (default 50).
+	MaxItems int      `json:"maxItems,omitempty"`
+	Min      *float64 `json:"min,omitempty"`
+	Max      *float64 `json:"max,omitempty"`
+	Step     *float64 `json:"step,omitempty"`
 }
 
 var (
 	menuSlots    = map[string]bool{"page": true, "tree": true, "block": true, "tab": true, "status": true, "tabItem": true, "assistant": true, "treeSelection": true}
-	settingTypes = map[string]bool{"toggle": true, "text": true, "textarea": true, "number": true, "slider": true, "select": true, "color": true}
-	settingKeyRe = regexp.MustCompile(`^[a-zA-Z][\w.-]{0,63}$`)
+	settingTypes = map[string]bool{"toggle": true, "text": true, "textarea": true, "number": true, "slider": true, "select": true, "color": true, "secret": true, "multiselect": true, "list": true, "keybinding": true, "date": true}
+	// settingTypeList is the settingTypes vocabulary in display order (for errors).
+	settingTypeList = "toggle/text/textarea/number/slider/select/color/secret/multiselect/list/keybinding/date"
+	settingKeyRe    = regexp.MustCompile(`^[a-zA-Z][\w.-]{0,63}$`)
 )
 
 // CommandContribution is a command palette/slash-menu entry.
@@ -154,8 +172,10 @@ type Info struct {
 	Manifest    Manifest `json:"manifest"`
 	Enabled     bool     `json:"enabled"`
 	InstalledAt string   `json:"installedAt"`
-	Source      string   `json:"source"`
-	Problem     string   `json:"problem,omitempty"`
+	// UpdatedAt is when this version was installed (the bundle was written).
+	UpdatedAt string `json:"updatedAt,omitempty"`
+	Source    string `json:"source"`
+	Problem   string `json:"problem,omitempty"`
 }
 
 // Runtime is the trusted-host view used to create a sandboxed iframe.
@@ -244,6 +264,8 @@ var allowedPermissions = map[string]bool{
 	"search.read":      true,
 	"ui.status":        true,
 	"ui.rail":          true,
+	"ui.topbar":        true,
+	"ui.panes":         true,
 	"ui.notify":        true,
 	"ui.panel":         true,
 	"ui.modal":         true,
@@ -404,17 +426,69 @@ func validateManifest(m Manifest) (Manifest, error) {
 		field := &m.Contributes.Settings[i]
 		field.Key = strings.TrimSpace(field.Key)
 		if !settingKeyRe.MatchString(field.Key) || !settingTypes[field.Type] {
-			return m, fmt.Errorf("invalid setting %q (needs a key and a type of toggle/text/textarea/number/slider/select/color)", field.Key)
+			return m, fmt.Errorf("invalid setting %q (needs a key and a type of %s)", field.Key, settingTypeList)
 		}
-		if field.Type == "select" && len(field.Options) == 0 {
-			return m, fmt.Errorf("setting %q is a select and needs options", field.Key)
+		if (field.Type == "select" || field.Type == "multiselect") && len(field.Options) == 0 {
+			return m, fmt.Errorf("setting %q is a %s and needs options", field.Key, field.Type)
+		}
+		if field.MaxItems < 0 || field.MaxItems > 500 {
+			return m, fmt.Errorf("setting %q has maxItems outside 0–500", field.Key)
+		}
+		if err := checkSettingDefault(*field); err != nil {
+			return m, err
 		}
 		if settingSeen[field.Key] {
 			return m, fmt.Errorf("duplicate setting %q", field.Key)
 		}
 		settingSeen[field.Key] = true
 	}
+	if err := validateListing(&m); err != nil {
+		return m, err
+	}
 	return m, nil
+}
+
+var dateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// checkSettingDefault rejects a default the setting's control could not show.
+// Older types keep their lenient defaults; the new ones are strict.
+func checkSettingDefault(f SettingContribution) error {
+	if len(f.Default) == 0 || string(f.Default) == "null" {
+		return nil
+	}
+	bad := func(want string) error { return fmt.Errorf("setting %q needs a default that is %s", f.Key, want) }
+	switch f.Type {
+	case "secret":
+		return fmt.Errorf("setting %q is a secret and cannot have a default", f.Key)
+	case "multiselect", "list":
+		var items []string
+		if json.Unmarshal(f.Default, &items) != nil {
+			return bad("a list of strings")
+		}
+		if f.Type == "multiselect" {
+			allowed := map[string]bool{}
+			for _, o := range f.Options {
+				allowed[o.Value] = true
+			}
+			for _, it := range items {
+				if !allowed[it] {
+					return fmt.Errorf("setting %q has a default %q that is not one of its options", f.Key, it)
+				}
+			}
+		}
+	case "keybinding", "date":
+		var str string
+		if json.Unmarshal(f.Default, &str) != nil {
+			return bad("a string")
+		}
+		if f.Type == "date" && str != "" && !dateRe.MatchString(str) {
+			return bad(`a date such as "2026-01-31"`)
+		}
+		if f.Type == "keybinding" && len(str) > 40 {
+			return bad("a key binding of at most 40 characters")
+		}
+	}
+	return nil
 }
 
 func parseManifest(data []byte) (Manifest, error) {
@@ -564,7 +638,11 @@ func (m *Manager) readInstalled(dir string, states map[string]pluginState) (Info
 		return Info{}, fmt.Errorf("folder name does not match plugin id")
 	}
 	st := states[manifest.ID]
-	return Info{Manifest: manifest, Enabled: st.enabled, InstalledAt: st.installedAt, Source: st.source, Problem: m.compatibility(manifest)}, nil
+	updated := ""
+	if fi, err := os.Stat(filepath.Join(base, filepath.FromSlash(manifest.Entry))); err == nil {
+		updated = fi.ModTime().UTC().Format(time.RFC3339)
+	}
+	return Info{Manifest: manifest, Enabled: st.enabled, InstalledAt: st.installedAt, UpdatedAt: updated, Source: st.source, Problem: m.compatibility(manifest)}, nil
 }
 
 type pluginState struct {
@@ -1028,6 +1106,18 @@ func (m *Manager) InstallGenerated(manifest Manifest, code, styles string, appro
 	if strings.TrimSpace(styles) != "" {
 		files[StylesFile] = []byte(styles)
 	}
+	// Keep the icon, banner and screenshots of the copy being replaced: a code
+	// edit must not lose the image the user picked.
+	if base, err := m.installedBase(strings.TrimSpace(manifest.ID)); err == nil {
+		for _, rel := range listingImages(manifest) {
+			if _, ok := files[rel]; ok || !IsImagePath(rel) {
+				continue
+			}
+			if data, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(rel))); err == nil && len(data) <= maxImageBytes {
+				files[rel] = data
+			}
+		}
+	}
 	return m.installFiles(files, source, installOptions{approved: approved, allowUpdate: true, allowDowngrade: true, enable: true})
 }
 
@@ -1052,6 +1142,107 @@ func (m *Manager) Source(id string) (Manifest, string, string, error) {
 	}
 	css, _ := os.ReadFile(filepath.Join(base, StylesFile))
 	return man, string(code), string(css), nil
+}
+
+// ExportZip packs an installed plugin into a bundle that InspectZip and
+// InstallFromZip accept: manifest.json at the root, then the entry, styles.css
+// and every other file the plugin shipped. settings.json holds the user's own
+// values and stays behind.
+func (m *Manager) ExportZip(id string) (Manifest, []byte, error) {
+	base, err := m.installedBase(id)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(base, LegacyManifestFile))
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	man, err := parseManifest(data)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	if man.ID != id {
+		return Manifest{}, nil, fmt.Errorf("folder name does not match plugin id")
+	}
+	manifestJSON, err := json.MarshalIndent(man, "", "  ")
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	var names []string
+	var total int64
+	err = filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(base, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel != "." && strings.HasPrefix(d.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".") {
+			return nil
+		}
+		if rel == LegacyManifestFile || rel == ManifestFile || rel == "settings.json" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if info.Size() > maxEntryBytes {
+			return fmt.Errorf("plugin file %s is too large to export", rel)
+		}
+		total += info.Size()
+		names = append(names, rel)
+		return nil
+	})
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	if len(names)+1 > maxBundleFiles || total+int64(len(manifestJSON)) > maxBundleBytes {
+		return Manifest{}, nil, fmt.Errorf("plugin is too large to export")
+	}
+	sort.Strings(names)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	write := func(name string, body []byte) error {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Now()})
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(body)
+		return err
+	}
+	if err := write(ManifestFile, manifestJSON); err != nil {
+		return Manifest{}, nil, err
+	}
+	for _, name := range names {
+		body, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(name)))
+		if err != nil {
+			return Manifest{}, nil, err
+		}
+		if err := write(name, body); err != nil {
+			return Manifest{}, nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return Manifest{}, nil, err
+	}
+	return man, buf.Bytes(), nil
+}
+
+// Rename changes the display name of a plugin made inside Noteral (by the
+// assistant or installed from a local file). The id and version stay the same;
+// plugins installed from the registry or the catalog keep the author's name,
+// because their next update would bring it back anyway.
+func (m *Manager) Rename(id, name string) (Info, error) {
+	return m.UpdateDetails(id, Details{Name: &name})
 }
 
 func locateManifest(files map[string][]byte) (string, []byte, string, error) {

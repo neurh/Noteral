@@ -8,10 +8,17 @@ export {
 
 export type {
     Bootstrap,
+    DownloadFile,
     DuplicateResult,
     ExportResult,
     PickedPlugin,
     PluginEnvironment,
     PluginSource,
-    RestoredBackupPage
+    RestoredBackupPage,
+    SandboxFile,
+    SandboxListing,
+    SandboxOutput,
+    SandboxShellInfo,
+    TerminalSessionInfo,
+    TerminalStatus
 } from "./models.js";

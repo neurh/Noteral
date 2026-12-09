@@ -42,9 +42,20 @@ export interface PickRequest {
   source?: string;
 }
 
+/** One question of a multi-round ui.ask. */
+export interface AskQuestion {
+  question: string;
+  options: PickItem[];
+  multiple?: boolean;
+  allowText?: boolean;
+  placeholder?: string;
+}
+
 export interface AskRequest {
   kind: "ask";
   question: string;
+  /** Several questions answered one after another (rounds); `question` is then the intro. */
+  questions?: AskQuestion[];
   options: PickItem[];
   multiple?: boolean;
   allowText?: boolean;
@@ -53,6 +64,15 @@ export interface AskRequest {
 }
 
 export interface AskAnswer {
+  answer: string;
+  choices: string[];
+  cancelled: boolean;
+  /** Multi-round asks: one answer per question, in order. */
+  answers?: AskRoundAnswer[];
+}
+
+export interface AskRoundAnswer {
+  question: string;
   answer: string;
   choices: string[];
   cancelled: boolean;
@@ -112,4 +132,39 @@ export const dialogs = {
 
 export function useCurrentDialog(): OpenDialog | null {
   return useSyncExternalStore(dialogs.subscribe, dialogs.current, dialogs.current);
+}
+
+/** Most questions one ui.ask may carry. */
+export const ASK_MAX_QUESTIONS = 8;
+
+function askOptionsOf(raw: unknown): PickItem[] {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((option): option is { label: string; description?: unknown } => Boolean(option) && typeof (option as { label?: unknown }).label === "string" && Boolean((option as { label: string }).label.trim()))
+    .slice(0, 12)
+    .map((option, index) => ({ id: String(index), label: option.label.trim().slice(0, 120), ...(option.description ? { description: String(option.description).slice(0, 300) } : {}) }));
+}
+
+/** One question from ui.ask arguments (the top level, or an item of `questions`). Null when unusable. */
+export function askQuestionOf(raw: unknown): AskQuestion | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.question !== "string" || !item.question.trim()) return null;
+  const options = askOptionsOf(item.options);
+  const allowText = item.allowText !== false || !options.length;
+  return {
+    question: item.question.trim().slice(0, 600),
+    options,
+    multiple: Boolean(item.multiple),
+    allowText,
+    ...(typeof item.placeholder === "string" && item.placeholder.trim() ? { placeholder: item.placeholder.slice(0, 120) } : {}),
+  };
+}
+
+/** The questions of a ui.ask call: `questions` when given (rounds), else the single top-level question. */
+export function askQuestionsOf(args: Record<string, unknown>): AskQuestion[] {
+  if (Array.isArray(args.questions) && args.questions.length) {
+    return args.questions.slice(0, ASK_MAX_QUESTIONS).map(askQuestionOf).filter((item): item is AskQuestion => item !== null);
+  }
+  const single = askQuestionOf(args);
+  return single ? [single] : [];
 }

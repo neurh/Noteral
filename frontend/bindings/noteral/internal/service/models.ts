@@ -3,7 +3,13 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as json$0 from "../../../encoding/json/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as plugins$0 from "../plugins/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as sandbox$0 from "../sandbox/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
@@ -20,6 +26,16 @@ export interface Bootstrap {
     "lastWorkspaceId": string;
     "settings": store$0.AppSettings;
     "dataWritable": boolean;
+}
+
+/**
+ * DownloadFile is one file of SaveDownloadsZip: inline base64 data, or a
+ * path in the chat's sandbox (a folder brings everything in it).
+ */
+export interface DownloadFile {
+    "name": string;
+    "data"?: string;
+    "path"?: string;
 }
 
 /**
@@ -46,6 +62,13 @@ export interface PickedPlugin {
      */
     "installedVersion": string;
     "problem": string;
+
+    /**
+     * Customization holds the text of a picked customization file (.json, as
+     * the plugin manager exports a customization layer). Token and Manifest
+     * are empty then; the renderer validates and adds the layer itself.
+     */
+    "customization"?: string;
 }
 
 /**
@@ -75,4 +98,119 @@ export interface PluginSource {
 export interface RestoredBackupPage {
     "restore": store$0.BackupPageRestore;
     "snapshot": store$0.WorkspaceSnapshot;
+}
+
+/**
+ * SandboxFile is (the start of) one file's contents, base64-encoded.
+ */
+export interface SandboxFile {
+    "path": string;
+    "size": number;
+    "data": string;
+    "truncated": boolean;
+    "mime": string;
+}
+
+/**
+ * SandboxListing is every entry in a chat's sandbox and its usage.
+ */
+export interface SandboxListing {
+    "entries": sandbox$0.Entry[] | null;
+    "usage": sandbox$0.Usage;
+    "commands": string[] | null;
+}
+
+/**
+ * SandboxShellInfo is the system shell SandboxRunSystem uses here, whether it
+ * is confined, and the chat's folder it runs in.
+ */
+export interface SandboxShellInfo {
+    /**
+     * Available is false when no shell was found.
+     */
+    "available": boolean;
+
+    /**
+     * Shell is the program that runs command lines, e.g. /bin/bash.
+     */
+    "shell": string;
+
+    /**
+     * Confined is true when writes are held to the chat's folder.
+     */
+    "confined": boolean;
+
+    /**
+     * Method is how: "bubblewrap", "sandbox-exec" or "" (not confined).
+     */
+    "method": string;
+
+    /**
+     * Note says the confinement state in a sentence, for the model and the UI.
+     */
+    "note": string;
+
+    /**
+     * OS is runtime.GOOS.
+     */
+    "os": string;
+
+    /**
+     * Folder is the chat's sandbox folder on disk.
+     */
+    "folder": string;
+}
+
+/**
+ * SandboxOutput is one "sandbox:output" event: output a system run printed
+ * since the last event.
+ */
+export interface SandboxOutput {
+    "runId": string;
+    "data": string;
+
+    /**
+     * Clipped is true on the last live event of a run that printed more
+     * than the live limit; the rest arrives with the result.
+     */
+    "clipped"?: boolean;
+}
+
+/**
+ * TerminalSessionInfo describes a running terminal session (terminal.Info).
+ */
+export interface TerminalSessionInfo {
+    "id": string;
+    "shell": string;
+    "path": string;
+    "cwd": string;
+    "pid": number;
+    "cols": number;
+    "rows": number;
+    "running": boolean;
+    "exitCode": number;
+    /**
+     * Started is in Unix milliseconds.
+     */
+    "started": number;
+    "views": number;
+}
+
+/**
+ * TerminalStatus says whether this build offers the terminal and what a new
+ * session starts with.
+ */
+export interface TerminalStatus {
+    "enabled": boolean;
+    "reason"?: string;
+    "shell": string;
+    "path": string;
+    "home": string;
+    "os": string;
+    "stream": string;
+
+    /**
+     * Settings is the frontend-owned terminal preferences object.
+     */
+    "settings"?: json$0.RawMessage;
 }

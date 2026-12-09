@@ -60,7 +60,7 @@ import { paneList } from "../lib/panes";
 import { applyEdits } from "./textEdits";
 import type { TextEdit } from "./textEdits";
 import type { LayoutNode } from "../lib/panes";
-import { isGraphTab, isHomeTab, isCollectionTab, isVirtualTab, isWebTab, useAppStore } from "../store";
+import { isGraphTab, isHomeTab, isCollectionTab, isTerminalTab, isVirtualTab, isWebTab, useAppStore } from "../store";
 import { collectionTitle } from "../lib/collectionTab";
 import { useBrowserStore } from "../browser/store";
 import type { Caller } from "./spec";
@@ -88,7 +88,7 @@ import type {
   WorkspaceInfo,
 } from "./types";
 
-export const SDK_VERSION = "2.3.3";
+export const SDK_VERSION = "2.3.6";
 
 /** Things only a running plugin frame can do (status items, panels, styles). */
 export interface PluginSurface {
@@ -114,7 +114,7 @@ export interface CallContext {
   viewKey?: string;
   /**
    * Where assistant changes go: each chat writes into its own customization layer so the
-   * user can switch it off, inspect it or remove it from Plugins → Created.
+   * user can switch it off, inspect, rename, export or remove it in the plugin manager.
    */
   layer?: { id: string; name: string; chatId?: string };
 }
@@ -1349,7 +1349,8 @@ export const HANDLERS: Record<string, Handler> = {
   },
   "tabs.list": (): TabInfo[] =>
     paneList(store().layout).flatMap((pane) =>
-      pane.tabs.map((tabId) => ({
+      // Terminal tabs are the person's own shells; plugins do not see them.
+      pane.tabs.filter((tabId) => !isTerminalTab(tabId)).map((tabId) => ({
         id: tabId,
         title: isHomeTab(tabId) ? "Home" : isGraphTab(tabId) ? "Graph" : isCollectionTab(tabId) ? collectionTitle(tabId) : isWebTab(tabId) ? useBrowserStore.getState().tab(tabId).title : displayTitle(tabId),
         // The graph tab is a built-in view like Home; TabInfo.kind has no "graph" yet.

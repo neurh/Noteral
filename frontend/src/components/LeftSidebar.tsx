@@ -33,9 +33,13 @@ export function LeftSidebar() {
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onUp);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", onUp);
     };
   }, [updateSettings, persistSettings]);
 
@@ -63,6 +67,10 @@ export function LeftSidebar() {
         aria-label="Resize sidebar"
         title="Drag to resize sidebar"
         onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          // Keep the pointer while it crosses an embedded frame (custom views, plugin panels).
+          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* not capturable */ }
           resizing.current = { x: event.clientX, width: asideRef.current?.getBoundingClientRect().width ?? width };
           document.body.classList.add("resizing");
         }}

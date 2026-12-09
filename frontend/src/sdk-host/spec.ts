@@ -23,6 +23,8 @@ export type Permission =
   | "search.read"
   | "ui.status"
   | "ui.rail"
+  | "ui.topbar"
+  | "ui.panes"
   | "ui.notify"
   | "ui.panel"
   | "ui.modal"
@@ -82,6 +84,26 @@ export interface EventSpec {
   payload: string;
 }
 
+/**
+ * Where a plugin is listed in Plugins (manifest "categories", up to 3). Keep in
+ * sync with `Categories` in internal/plugins/meta.go and registry/validate.mjs.
+ */
+export const PLUGIN_CATEGORIES = [
+  "appearance",
+  "templates",
+  "editor",
+  "views",
+  "databases",
+  "home",
+  "panels",
+  "navigation",
+  "productivity",
+  "ai",
+  "integrations",
+  "import-export",
+  "developer",
+] as const;
+
 export interface PermissionSpec {
   id: Permission;
   title: string;
@@ -100,6 +122,8 @@ export const PERMISSIONS: PermissionSpec[] = [
   { id: "search.read", title: "Search", description: "Run full-text searches across the workspace.", risk: "medium" },
   { id: "ui.status", title: "Status bar", description: "Show text and widgets in the status bar.", risk: "low" },
   { id: "ui.rail", title: "Rail buttons", description: "Add buttons to the left rail, and move or hide its buttons.", risk: "low" },
+  { id: "ui.topbar", title: "Top bar", description: "Add buttons to the top bar, and move, hide or restyle its items.", risk: "low" },
+  { id: "ui.panes", title: "Pane header buttons", description: "Add buttons to pane headers and the tab strip.", risk: "low" },
   { id: "ui.notify", title: "Notifications", description: "Show toast notifications.", risk: "low" },
   { id: "ui.panel", title: "Sidebar tabs", description: "Add tabs to the right sidebar.", risk: "low" },
   { id: "ui.modal", title: "Dialogs", description: "Ask you to confirm, type an answer or pick from a list.", risk: "low" },
@@ -317,16 +341,20 @@ const menuSlot = s.str(
 const settingField = s.obj(
   {
     key: s.str("Option key (letters, digits, . - _).", { maxLength: 64, minLength: 1 }),
-    type: s.str("Control.", { enum: ["toggle", "text", "textarea", "number", "slider", "select", "color"] }),
+    type: s.str(
+      "Control: toggle, text, textarea, number, slider, select, color, secret (masked; kept out of exported settings; no default), multiselect (string[] of option values), list (string[] the user edits), keybinding (a shortcut such as \"Mod+Shift+K\"), date (YYYY-MM-DD).",
+      { enum: ["toggle", "text", "textarea", "number", "slider", "select", "color", "secret", "multiselect", "list", "keybinding", "date"] },
+    ),
     label: s.str("Label.", { maxLength: 80 }),
     description: s.str("Help text under the control.", { maxLength: 300 }),
     section: s.str("Heading to group under.", { maxLength: 60 }),
     placeholder: s.str("Placeholder (text fields).", { maxLength: 120 }),
     default: s.any("Default value."),
-    options: s.arr("Choices (select).", s.obj({ value: s.str("Stored value.", { maxLength: 120 }), label: s.str("Label.", { maxLength: 120 }) }, ["value"]), 40),
+    options: s.arr("Choices (select, multiselect).", s.obj({ value: s.str("Stored value.", { maxLength: 120 }), label: s.str("Label.", { maxLength: 120 }) }, ["value"]), 40),
     min: s.num("Minimum (number, slider)."),
     max: s.num("Maximum (number, slider)."),
     step: s.num("Step (number, slider)."),
+    maxItems: s.int("Most entries (list, multiselect). Default 50.", { minimum: 1, maximum: 500 }),
   },
   ["key", "type"],
 );
@@ -367,6 +395,28 @@ const layerParam = s.str(
   "Customization layer to write to. Assistant: defaults to this chat's layer (so the user can switch it off). Plugins: defaults to the plugin's own layer. \"base\" writes the base look.",
   { maxLength: 80 },
 );
+/** A field an update method can clear with null (the schema subset has no null type, so it is JSON-typed; handlers check it). */
+const clearable = (schema: JsonSchema): JsonSchema => ({ description: `${(schema as { description?: string }).description ?? ""} null removes it.`.trim(), json: true, anyOf: [schema] });
+const topBarSide = s.str("Top bar side.", { enum: ["left", "center", "right"] });
+const paneSlot = s.str("Where in the pane header: actions (beside split / maximize) or tabs (after the + new tab button).", { enum: ["actions", "tabs"] });
+// Nullable (null clears the field), so these are JSON-typed; the handler checks every value.
+const chromeLength = (description: string): JsonSchema => ({ description: `${description} A number or "12px"; null clears it.`, json: true, anyOf: [{ type: "number" }, { type: "string", maxLength: 12 }] });
+const chromeColor = (description: string): JsonSchema => ({ description: `${description} Hex, rgb()/hsl(), var(--token), color-mix() or a CSS colour name; null clears it.`, json: true, anyOf: [{ type: "string", maxLength: 120 }] });
+const chromeRegion = s.str("Frame region.", {
+  enum: ["app", "topbar", "paneHeader", "tabs", "sidebarHeader", "leftSidebar", "rightSidebar", "rail", "statusBar"],
+});
+/** layout.setChrome's field list (mirrors CHROME_FIELDS in lib/chrome.ts; a test keeps them in step). */
+export const CHROME_DOC = [
+  "- app: background, panelGap (0-24)",
+  "- topbar: height (28-80), background, border, color, paddingX (0-48), gap (0-32), itemGap (0-24), searchWidth (160-800), search (full | compact)",
+  "- paneHeader: height (28-72), background, inactiveBackground, border, paddingX (0-32), gap (0-24), actions (always | hover | hidden)",
+  "- tabs: height (20-48), minWidth (40-300), maxWidth (80-480), radius (0-16), fontSize (9-18), gap (0-16), color, background, hoverBackground, activeColor, activeBackground, activeBorder, indicatorColor, indicator (none | top | bottom), icons (show | hidden), close (auto | always | hidden), newTab (show | hidden)",
+  "- sidebarHeader: height (28-72), background, border",
+  "- leftSidebar: background, border, frame, radius (0-24)",
+  "- rightSidebar: background, border, radius (0-24)",
+  "- rail: width (40-96), background, buttonSize (24-56), gap (0-24), iconColor, activeBackground, activeColor, indicator (show | hidden)",
+  "- statusBar: background, color, border",
+].join("\n");
 const panelActions = s.arr("Buttons under Markdown content; pressing one raises panel:action (plugins).", s.obj({ id: s.str("Action id."), label: s.str("Label.", { maxLength: 40 }), primary: s.bool("Primary style.") }, ["id", "label"]), 8);
 const widgetPatch = {
   type: s.str("Widget type (see home.widgetTypes). \"html\" is a fully custom widget.", { maxLength: 40 }),
@@ -1372,7 +1422,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   {
     name: "appearance.listLayers",
     summary: "List customization layers: switchable bundles of looks, sidebar tabs, status widgets, block and page types.",
-    details: "The assistant writes each chat's changes to its own layer; plugins get one too. Users manage them in Plugins → Created.",
+    details: "The assistant writes each chat's changes to its own layer; plugins get one too. Users see each one as a customization in the plugin manager (Plugins → Installed / Created), where it can be turned off, renamed, exported to a file or removed.",
     permission: "appearance",
     tier: "read",
     params: EMPTY,
@@ -1380,11 +1430,19 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   {
     name: "appearance.setLayer",
-    summary: "Create a layer or change its name, description or on/off state.",
+    summary: "Create a layer or change its name (rename it), description, on/off state, or how it shows in Plugins (icon, color, categories).",
     permission: "appearance",
     tier: "app",
     params: s.obj(
-      { id: s.str("Layer id (lowercase letters, digits, dots, dashes, colons).", { maxLength: 80, minLength: 1 }), name: s.str("Name.", { maxLength: 80 }), description: s.str("What it changes.", { maxLength: 400 }), enabled: s.bool("On or off.") },
+      {
+        id: s.str("Layer id (lowercase letters, digits, dots, dashes, colons).", { maxLength: 80, minLength: 1 }),
+        name: s.str("Name.", { maxLength: 80 }),
+        description: s.str("What it changes.", { maxLength: 400 }),
+        enabled: s.bool("On or off."),
+        icon: s.str("Icon in Plugins: a Lucide name such as \"palette\" or \"emoji:🎨\". \"\" restores the default.", { maxLength: 64 }),
+        color: s.str("Icon tile colour, #rrggbb. \"\" uses the app accent.", { maxLength: 7 }),
+        categories: s.arr("Up to 3 Plugins categories. [] lets Plugins place it by what it changes.", s.str("Category.", { enum: [...PLUGIN_CATEGORIES] }), 3),
+      },
       ["id"],
     ),
     returns: "LayerInfo",
@@ -1455,21 +1513,32 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   {
     name: "ui.ask",
-    summary: "Ask the user a question with choices and/or a free-text answer, and wait for the reply.",
+    summary: "Ask the user one question, or several in rounds, with choices and/or a free-text answer, and wait for the reply.",
     details:
-      "For the assistant this renders an inline question card in the chat; for plugins a dialog. Use it to clarify requirements or let the user choose between options instead of guessing. Returns { answer, choices, cancelled }.",
+      "For the assistant this renders an inline question card in the chat; for plugins a dialog. Use it to clarify requirements or let the user choose between options instead of guessing. Pass `question` for one question. Pass `questions` (up to 8) to ask several in one go: the user answers them one after another with Back, Skip and Skip all, and `question` becomes an optional intro. Returns { answer, choices, cancelled }, plus `answers` (one { question, answer, choices, cancelled } per round) when `questions` was used.",
     permission: "ui.modal",
     tier: "read",
-    params: s.obj(
-      {
-        question: s.str("The question.", { maxLength: 1000, minLength: 1 }),
-        options: s.arr("Choices.", s.obj({ label: s.str("Choice label.", { maxLength: 120 }), description: s.str("One-line explanation.", { maxLength: 300 }) }, ["label"]), 8),
-        multiple: s.bool("Allow picking several choices.", { default: false }),
-        allowText: s.bool("Allow a typed answer (always on when there are no options).", { default: true }),
-        placeholder: s.str("Placeholder for the typed answer.", { maxLength: 120 }),
-      },
-      ["question"],
-    ),
+    params: s.obj({
+      question: s.str("The question (with `questions`: an optional intro line).", { maxLength: 1000 }),
+      options: s.arr("Choices.", s.obj({ label: s.str("Choice label.", { maxLength: 120 }), description: s.str("One-line explanation.", { maxLength: 300 }) }, ["label"]), 8),
+      multiple: s.bool("Allow picking several choices.", { default: false }),
+      allowText: s.bool("Allow a typed answer (always on when there are no options).", { default: true }),
+      placeholder: s.str("Placeholder for the typed answer.", { maxLength: 120 }),
+      questions: s.arr(
+        "Several questions asked in rounds, one after another. Each takes the same fields as a single ask.",
+        s.obj(
+          {
+            question: s.str("The question.", { maxLength: 1000, minLength: 1 }),
+            options: s.arr("Choices.", s.obj({ label: s.str("Choice label.", { maxLength: 120 }), description: s.str("One-line explanation.", { maxLength: 300 }) }, ["label"]), 8),
+            multiple: s.bool("Allow picking several choices.", { default: false }),
+            allowText: s.bool("Allow a typed answer (always on when there are no options).", { default: true }),
+            placeholder: s.str("Placeholder for the typed answer.", { maxLength: 120 }),
+          },
+          ["question"],
+        ),
+        8,
+      ),
+    }),
     returns: "AskResult",
   },
   {
@@ -1942,7 +2011,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     name: "rail.list",
     summary: "List the rail buttons (built-in and added by plugins or layers) with where each shows now: group, order, position and whether it is hidden.",
     details:
-      "Built-in keys: builtin:tree (page tree), builtin:browser, builtin:graph (graph view), builtin:today (today's daily note), builtin:plugins, builtin:settings, builtin:workspaces. Added buttons use their contribution key (\"plugin:<plugin id>:<id>\"). Order is top group first, then bottom, then hidden buttons.",
+      "Built-in keys: builtin:tree (page tree), builtin:browser, builtin:graph (graph view), builtin:today (today's daily note), builtin:terminal (a system terminal tab), builtin:plugins, builtin:settings, builtin:workspaces. Added buttons use their contribution key (\"plugin:<plugin id>:<id>\"). Order is top group first, then bottom, then hidden buttons.",
     permission: null,
     tier: "read",
     params: EMPTY,
@@ -2024,7 +2093,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     name: "rail.configure",
     summary: "Customize the whole rail: move any button (built-in or added) between the top and bottom groups, reorder or hide it; reset: true restores the default rail.",
     details:
-      "Item keys come from rail.list (built-ins: builtin:tree, builtin:browser, builtin:graph, builtin:today, builtin:plugins, builtin:settings, builtin:workspaces; a short id like \"graph\" or your own button id also works). Settings (builtin:settings) can be moved but never hidden, so the user can always get back. Changes merge with the current layout; reset: true starts over. Plugins write their own layer (applies while they run, under the user's own layout); the assistant writes its chat layer, or the user's settings with layer: \"base\".",
+      "Item keys come from rail.list (built-ins: builtin:tree, builtin:browser, builtin:graph, builtin:today, builtin:terminal, builtin:plugins, builtin:settings, builtin:workspaces; a short id like \"graph\" or your own button id also works). Settings (builtin:settings) can be moved but never hidden, so the user can always get back. Changes merge with the current layout; reset: true starts over. Plugins write their own layer (applies while they run, under the user's own layout); the assistant writes its chat layer, or the user's settings with layer: \"base\".",
     permission: "ui.rail",
     tier: "app",
     params: s.obj({
@@ -2054,6 +2123,241 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     ),
     returns: "RailLayoutInfo",
     example: 'await noteral.app.rail.setItemLayout({ key: "builtin:graph", group: "top", index: 0 });',
+  },
+
+  // ── top bar ─────────────────────────────────────────────────────────────
+  {
+    name: "topBar.list",
+    summary: "List the top bar items (built-in and added by plugins or layers) with where each shows now: side, order, position and whether it is hidden.",
+    details:
+      "Built-in keys: builtin:sidebarLeft (left sidebar toggle), builtin:search (the search box), builtin:assistant (the AI button; it joins the search box while it directly follows it), builtin:sidebarRight (inspector toggle). Added buttons use their contribution key (\"plugin:<plugin id>:<id>\"). The window controls and the focus-mode exit button aren't items and always show. Order is left, center, right, then hidden items.",
+    permission: null,
+    tier: "read",
+    params: EMPTY,
+    returns: "TopBarItemInfo[]",
+    example: 'const items = await noteral.app.topBar.list();',
+  },
+  {
+    name: "topBar.setItem",
+    summary: "Add or replace a button on the top bar: an icon (and optional label) with a tooltip and badge; a click runs a command, opens a popover under it or shows one of your sidebar tabs.",
+    details:
+      "Give what a click should do: `command` (an app command id, or one of your plugin's commands, which then gets { source: \"topBar\", item, anchor }), `popup` (your HTML in a popover under the button; a second click closes it) or `tab` (a sidebar tab id or key; the button shows pressed while it is open). Buttons go to the right side unless `side` says otherwise, after the built-ins (they use orders 10 and 20); the user's own top bar layout always wins. At most 6 buttons per plugin or layer. Use topBar.updateItem for badges and live state.",
+    permission: "ui.topbar",
+    tier: "app",
+    params: s.obj(
+      {
+        id: s.str("Button id (letters, digits, dots, dashes, underscores).", { maxLength: 64, minLength: 1 }),
+        title: s.str("Name, shown as the tooltip and in the right-click menu.", { maxLength: 60, minLength: 1 }),
+        icon: iconParam,
+        label: s.str("Short text after the icon (keep it to a word or two).", { maxLength: 24 }),
+        tooltip: s.str("Longer hover text (defaults to the title).", { maxLength: 300 }),
+        side: topBarSide,
+        order: s.int("Order within the side (lower first; built-ins use 10, 20).", { minimum: -1000, maximum: 1000, default: 50 }),
+        command: s.str("Command id to run on click (see commands.list).", { maxLength: 160 }),
+        popup: s.any("Popover opened by a click, under the button: { html, width?, height?, placement?, bare?, persistent?, data? } (or just the html string). Default placement: bottom-end."),
+        tab: s.str("Sidebar tab to show on click: a tab id (yours first) or key from sidebar.list.", { maxLength: 200 }),
+        badge: s.any("Small pill on the button's corner: a count or short label (max 12 chars)."),
+        tone: s.str("Badge colour.", { enum: ["default", "muted", "accent", "success", "warning", "danger"] }),
+        active: s.bool("Draw the button pressed (e.g. while your panel is open)."),
+        layer: layerParam,
+      },
+      ["id", "title", "icon"],
+    ),
+    returns: "TopBarItemInfo",
+    example: 'await noteral.app.topBar.setItem({ id: "sync", title: "Sync now", icon: "refresh-cw", side: "right", command: "sync" });',
+  },
+  {
+    name: "topBar.updateItem",
+    summary: "Change some fields of one of your top bar buttons (badge, icon, label, active, action…) without resending it; null removes a field.",
+    details: "Cheap enough for live counts. title and icon can be changed but not removed, and the button must keep a command, popup or tab.",
+    permission: "ui.topbar",
+    tier: "app",
+    params: s.obj(
+      {
+        id: s.str("Button id.", { maxLength: 64, minLength: 1 }),
+        title: s.str("Name.", { maxLength: 60 }),
+        icon: iconParam,
+        label: clearable(s.str("Short text after the icon.", { maxLength: 24 })),
+        tooltip: clearable(s.str("Hover text.", { maxLength: 300 })),
+        side: topBarSide,
+        order: s.int("Order within the side.", { minimum: -1000, maximum: 1000 }),
+        command: clearable(s.str("Command id to run on click.", { maxLength: 160 })),
+        popup: clearable(s.any("Popover opened by a click (see topBar.setItem).")),
+        tab: clearable(s.str("Sidebar tab to show on click.", { maxLength: 200 })),
+        badge: clearable(s.any("Badge text or count.")),
+        tone: clearable(s.str("Badge colour.", { enum: ["default", "muted", "accent", "success", "warning", "danger"] })),
+        active: clearable(s.bool("Draw the button pressed.")),
+        layer: layerParam,
+      },
+      ["id"],
+    ),
+    returns: "unknown",
+    example: 'await noteral.app.topBar.updateItem({ id: "sync", badge: pending || null, tone: "warning" });',
+  },
+  {
+    name: "topBar.removeItem",
+    summary: "Remove one of your top bar buttons. Built-in items can't be removed; hide them with topBar.setItemLayout.",
+    permission: "ui.topbar",
+    tier: "app",
+    params: s.obj({ id: s.str("Button id."), layer: layerParam }, ["id"]),
+    returns: "void",
+  },
+  {
+    name: "topBar.getLayout",
+    summary: "The top bar layout in effect (per-item side/order/hidden overrides), its style fields, and every item with where it shows now.",
+    permission: null,
+    tier: "read",
+    params: EMPTY,
+    returns: "TopBarLayoutInfo",
+  },
+  {
+    name: "topBar.configure",
+    summary: "Customize the whole top bar: move any item (built-in or added) between the left, center and right, reorder or hide it, and set its height, background, border, padding, gaps and search width; reset: true restores the default top bar.",
+    details:
+      "Item keys come from topBar.list (built-ins: builtin:sidebarLeft, builtin:search, builtin:assistant, builtin:sidebarRight; a short id like \"search\" or your own button id also works). Style fields are the \"topbar\" region of layout.setChrome: height (28-80 px), background, border, color (colours: hex, rgb()/hsl(), var(--token), color-mix() or a name), paddingX (0-48), gap (0-32), itemGap (0-24), searchWidth (160-800) and search (\"full\" or \"compact\"); null clears one. Changes merge with the current layout; reset: true clears this target's top bar layout and style first. Plugins write their own layer (applies while they run, so it reverts when the plugin is turned off); the assistant writes its chat layer, or the user's settings with layer: \"base\".",
+    permission: "ui.topbar",
+    tier: "app",
+    params: s.obj({
+      items: s.map("Per item: { side?: left|center|right, order? (-1000..1000, lower first), hidden? }, keyed by item key."),
+      height: chromeLength("Bar height in px (28-80, default 46)."),
+      background: chromeColor("Bar background (default transparent)."),
+      border: chromeColor("Line under the bar (default none)."),
+      color: chromeColor("Icon colour of the bar's buttons."),
+      paddingX: chromeLength("Left and right padding in px (0-48, default 10)."),
+      gap: chromeLength("Space between the left, center and right groups in px (0-32, default 12)."),
+      itemGap: chromeLength("Space between buttons in a group in px (0-24)."),
+      searchWidth: chromeLength("Widest the center group grows in px (160-800, default 430)."),
+      search: { description: 'Search box: "full" (label and shortcut) or "compact" (icon only); null clears it.', json: true, anyOf: [{ type: "string", enum: ["full", "compact"] }] },
+      reset: s.bool("Clear this target's top bar layout and style first.", { default: false }),
+      layer: layerParam,
+    }),
+    returns: "TopBarLayoutInfo",
+    example: 'await noteral.app.topBar.configure({ items: { "builtin:search": { side: "left", order: 5 } }, height: 40, border: "var(--border)" });',
+  },
+  {
+    name: "topBar.setItemLayout",
+    summary: "Show, hide or move one top bar item (built-in or added): change its side, give it an order, or put it at an index among the visible items of its side.",
+    details: "`index` (0 = first) renumbers that side's visible items 10, 20, 30… so it lands exactly there; use either index or order.",
+    permission: "ui.topbar",
+    tier: "app",
+    params: s.obj(
+      {
+        key: s.str("Item key or id (see topBar.list).", { maxLength: 200, minLength: 1 }),
+        side: topBarSide,
+        order: s.int("Order within the side (lower first).", { minimum: -1000, maximum: 1000 }),
+        index: s.int("Position among the side's visible items, 0 = first.", { minimum: 0, maximum: 100 }),
+        hidden: s.bool("Hide it (false shows it again)."),
+        layer: layerParam,
+      },
+      ["key"],
+    ),
+    returns: "TopBarLayoutInfo",
+    example: 'await noteral.app.topBar.setItemLayout({ key: "builtin:assistant", side: "right", index: 0 });',
+  },
+
+  // ── pane header ─────────────────────────────────────────────────────────
+  {
+    name: "paneHeader.list",
+    summary: "List the buttons added to pane headers (by plugins or layers) with their slot, order and owner.",
+    permission: null,
+    tier: "read",
+    params: EMPTY,
+    returns: "PaneActionInfo[]",
+  },
+  {
+    name: "paneHeader.setAction",
+    summary: "Add or replace a button in every pane header: beside the split and maximize buttons, or at the end of the tab strip after the + button. A click runs a command or opens a popover under it.",
+    details:
+      "`command` (an app command id, or one of your plugin's commands, which then gets { source: \"paneHeader\", item, anchor, paneId, tabId, pageId? } so you know which pane was clicked) or `popup` (your HTML under the button; its noteral.props.data gets the same paneId, tabId and pageId). slot \"actions\" (default) puts it first in the header's action buttons; \"tabs\" puts it after the + new tab button. panes: \"focused\" shows it only on the focused pane. At most 6 buttons per plugin or layer.",
+    permission: "ui.panes",
+    tier: "app",
+    params: s.obj(
+      {
+        id: s.str("Button id (letters, digits, dots, dashes, underscores).", { maxLength: 64, minLength: 1 }),
+        title: s.str("Name, shown as the tooltip.", { maxLength: 60, minLength: 1 }),
+        icon: iconParam,
+        tooltip: s.str("Longer hover text (defaults to the title).", { maxLength: 300 }),
+        slot: paneSlot,
+        order: s.int("Order within the slot (lower first).", { minimum: -1000, maximum: 1000, default: 50 }),
+        panes: s.str("Which panes show it.", { enum: ["all", "focused"], default: "all" }),
+        command: s.str("Command id to run on click (see commands.list).", { maxLength: 160 }),
+        popup: s.any("Popover opened by a click, under the button: { html, width?, height?, placement?, bare?, persistent?, data? } (or just the html string)."),
+        badge: s.any("Small pill on the button's corner: a count or short label (max 12 chars)."),
+        tone: s.str("Badge colour.", { enum: ["default", "muted", "accent", "success", "warning", "danger"] }),
+        active: s.bool("Draw the button pressed."),
+        layer: layerParam,
+      },
+      ["id", "title", "icon"],
+    ),
+    returns: "PaneActionInfo",
+    example: 'await noteral.app.paneHeader.setAction({ id: "focus", title: "Reading mode", icon: "book-open", command: "toggleReading" });',
+  },
+  {
+    name: "paneHeader.updateAction",
+    summary: "Change some fields of one of your pane header buttons (badge, icon, active, action…) without resending it; null removes a field.",
+    permission: "ui.panes",
+    tier: "app",
+    params: s.obj(
+      {
+        id: s.str("Button id.", { maxLength: 64, minLength: 1 }),
+        title: s.str("Name.", { maxLength: 60 }),
+        icon: iconParam,
+        tooltip: clearable(s.str("Hover text.", { maxLength: 300 })),
+        slot: paneSlot,
+        order: s.int("Order within the slot.", { minimum: -1000, maximum: 1000 }),
+        panes: s.str("Which panes show it.", { enum: ["all", "focused"] }),
+        command: clearable(s.str("Command id to run on click.", { maxLength: 160 })),
+        popup: clearable(s.any("Popover opened by a click (see paneHeader.setAction).")),
+        badge: clearable(s.any("Badge text or count.")),
+        tone: clearable(s.str("Badge colour.", { enum: ["default", "muted", "accent", "success", "warning", "danger"] })),
+        active: clearable(s.bool("Draw the button pressed.")),
+        layer: layerParam,
+      },
+      ["id"],
+    ),
+    returns: "unknown",
+  },
+  {
+    name: "paneHeader.removeAction",
+    summary: "Remove one of your pane header buttons.",
+    permission: "ui.panes",
+    tier: "app",
+    params: s.obj({ id: s.str("Button id."), layer: layerParam }, ["id"]),
+    returns: "void",
+  },
+
+  // ── chrome styles ───────────────────────────────────────────────────────
+  {
+    name: "layout.getChrome",
+    summary: "The style of the app frame in effect (top bar, pane headers, tabs, sidebars, rail, status bar), what this caller set itself, and every region's fields with their kind, range and current value.",
+    permission: null,
+    tier: "read",
+    params: s.obj({ layer: layerParam }),
+    returns: "ChromeInfo",
+  },
+  {
+    name: "layout.setChrome",
+    summary: "Style a region of the app frame: heights, widths, padding, gaps, radii and colours of the top bar, pane headers, tabs, sidebars, sidebar headers, rail and status bar, plus switches such as hiding tab icons or close buttons.",
+    details: `Regions and fields (lengths are px numbers or "12px" in the range shown; colours are hex, rgb()/hsl(), var(--token), color-mix() or a CSS colour name; null clears a field):\n${CHROME_DOC}\nThe status bar's height, padding, font size and gap are set with statusBar.configure. Everything is checked before anything is written; unknown fields and values out of range are errors, never raw CSS. Plugins write their own layer (applies while they run, so the frame reverts when the plugin is turned off or removed); the assistant writes its chat layer, or the user's settings with layer: "base". replace: true replaces the region's fields instead of merging.`,
+    permission: "appearance",
+    tier: "app",
+    params: s.obj({
+      region: chromeRegion,
+      style: s.map("Fields for that region, e.g. { height: 30, activeBackground: \"var(--accent-soft)\" }."),
+      styles: s.map("Several regions at once: { tabs: { … }, rail: { … } }."),
+      replace: s.bool("Replace the region's fields instead of merging.", { default: false }),
+      layer: layerParam,
+    }),
+    returns: "ChromeInfo",
+    example: 'await noteral.app.layout.setChrome({ region: "tabs", style: { height: 26, radius: 4, indicator: "bottom", close: "always" } });',
+  },
+  {
+    name: "layout.resetChrome",
+    summary: "Clear the chrome styles this caller set: one region, or every region when none is given.",
+    permission: "appearance",
+    tier: "app",
+    params: s.obj({ region: chromeRegion, layer: layerParam }),
+    returns: "ChromeInfo",
   },
 
   // ── menus ───────────────────────────────────────────────────────────────
@@ -2589,8 +2893,8 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
   },
   {
     name: "plugins.edit",
-    summary: "Change an installed plugin's code or styles by find-and-replace, then test and reinstall it.",
-    details: "Read it with plugins.getSource (or source.get plugin:<id>) first. The patch version is bumped automatically. Can also update permissions or description. Same test run and health check as plugins.create.",
+    summary: "Change an installed plugin's code, styles or details by find-and-replace, then test and reinstall it.",
+    details: "Read it with plugins.getSource (or source.get plugin:<id>) first. The patch version is bumped automatically. Can also update permissions, description, and how it shows in Plugins: the display name (name; the id never changes), categories, icon, color and keywords. Passing only those listing details saves them in place: no reinstall, no test run, same version. Same test run and health check as plugins.create otherwise. Only plugins made by the assistant or installed from a file can be edited.",
     permission: null,
     tier: "app",
     callers: ["assistant"],
@@ -2602,6 +2906,11 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
         edits: textEdits,
         permissions: s.arr("Replace the permission list.", s.str("Permission id."), 30),
         description: s.str("New description.", { maxLength: 500 }),
+        name: s.str("New display name shown in Plugins (the id stays the same).", { maxLength: 80 }),
+        categories: s.arr("Replace its categories in Plugins (up to 3; [] clears them).", s.str("Category.", { enum: [...PLUGIN_CATEGORIES] }), 3),
+        icon: s.str("Its icon in Plugins: a lucide icon name (e.g. \"timer\") or \"emoji:⏱️\"; \"\" restores the default.", { maxLength: 64 }),
+        color: s.str("Accent colour of its icon as #rrggbb; \"\" restores the app accent.", { maxLength: 7 }),
+        keywords: s.arr("Replace its search keywords (lowercase, up to 12, each ≤ 32 characters).", s.str("Keyword.", { maxLength: 32 }), 12),
         version: s.str("Explicit new version (default: bump patch)."),
         skipTest: s.bool("Install even if the test run reports errors.", { default: false }),
       },
@@ -2630,6 +2939,10 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
             commands: s.arr("Commands it adds.", s.obj({ id: s.str("Command id (lowercase, dashes)."), title: s.str("Title.") }, ["id", "title"]), 30),
             statusItems: s.arr("Status bar items.", s.obj({ id: s.str("Item id."), label: s.str("Label.") }, ["id", "label"]), 10),
             panels: s.arr("Sidebar panels.", s.obj({ id: s.str("Panel id."), title: s.str("Title.") }, ["id", "title"]), 5),
+            categories: s.arr("Where it is listed in Plugins (up to 3).", s.str("Category.", { enum: [...PLUGIN_CATEGORIES] }), 3),
+            icon: s.str("Its icon in Plugins: a lucide icon name (e.g. \"timer\") or \"emoji:⏱️\".", { maxLength: 64 }),
+            color: s.str("Accent colour of its icon, #rrggbb.", { maxLength: 7 }),
+            keywords: s.arr("Search keywords (lowercase).", s.str("Keyword.", { maxLength: 32 }), 12),
           },
           ["id", "name", "version", "description"],
         ),

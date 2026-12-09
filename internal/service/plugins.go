@@ -3,7 +3,11 @@ package service
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -25,6 +29,10 @@ type PickedPlugin struct {
 	// InstalledVersion is set when the bundle would update an installed plugin.
 	InstalledVersion string `json:"installedVersion"`
 	Problem          string `json:"problem"`
+	// Customization holds the text of a picked customization file (.json, as
+	// the plugin manager exports a customization layer). Token and Manifest
+	// are empty then; the renderer validates and adds the layer itself.
+	Customization string `json:"customization,omitempty"`
 }
 
 // PluginEnvironment tells the store which host it is talking to.
@@ -72,10 +80,19 @@ func (s *AppService) PickPluginBundle() (PickedPlugin, error) {
 	}
 	path, err := s.app.Dialog.OpenFile().
 		SetTitle("Install a plugin bundle").
+		AddFilter("Noteral plugin or customization", "*.zip;*.json").
 		AddFilter("Noteral plugin", "*.zip").
+		AddFilter("Noteral customization", "*.json").
 		PromptForSingleSelection()
 	if err != nil || path == "" {
 		return PickedPlugin{}, err
+	}
+	if strings.EqualFold(filepath.Ext(path), ".json") {
+		text, err := readCustomizationFile(path)
+		if err != nil {
+			return PickedPlugin{}, err
+		}
+		return PickedPlugin{Customization: text}, nil
 	}
 	man, err := s.plugins.InspectZip(path)
 	if err != nil {
@@ -99,6 +116,72 @@ func (s *AppService) PickPluginBundle() (PickedPlugin, error) {
 		picked.Problem = fmt.Sprintf("requires Noteral %s or newer (this is %s)", man.MinAppVersion, Version)
 	}
 	return picked, nil
+}
+
+// maxCustomizationFile caps an imported customization (.json) file.
+const maxCustomizationFile = 4 << 20
+
+func readCustomizationFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxCustomizationFile+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxCustomizationFile {
+		return "", fmt.Errorf("customization file is too large")
+	}
+	if !json.Valid(data) {
+		return "", fmt.Errorf("customization file is not valid JSON")
+	}
+	return string(data), nil
+}
+
+// ExportPluginBundle packs an installed plugin into a zip that "Install from
+// file" accepts and asks where to save it (default name <id>-<version>.zip).
+// Returns the saved path, or "" when the user cancels.
+func (s *AppService) ExportPluginBundle(id string) (string, error) {
+	man, data, err := s.plugins.ExportZip(strings.TrimSpace(id))
+	if err != nil {
+		return "", err
+	}
+	path, err := s.saveDialog("Export plugin", man.ID+"-"+man.Version+".zip", "Noteral plugin", "*.zip")
+	if err != nil || path == "" {
+		return "", err
+	}
+	path = withPatternExt(path, "*.zip")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// RenamePlugin changes the display name of a plugin made in Noteral (by the
+// assistant or installed from a file). The id and version do not change.
+func (s *AppService) RenamePlugin(id, name string) (plugins.Info, error) {
+	return s.plugins.Rename(strings.TrimSpace(id), name)
+}
+
+// UpdatePluginDetails changes the name, categories, keywords, icon or colour of
+// a plugin made in Noteral (by the assistant or installed from a file) without
+// reinstalling it. Nil fields stay as they are; iconData uploads an image.
+func (s *AppService) UpdatePluginDetails(id string, details plugins.Details) (plugins.Info, error) {
+	return s.plugins.UpdateDetails(strings.TrimSpace(id), details)
+}
+
+// PluginImage returns an icon, banner or screenshot from an installed
+// plugin's bundle as a data: URL.
+func (s *AppService) PluginImage(id, path string) (string, error) {
+	return s.plugins.Image(strings.TrimSpace(id), path)
+}
+
+// CommunityPluginImage returns an image of a community plugin from its latest
+// GitHub release (or its repository) as a data: URL, cached in memory.
+func (s *AppService) CommunityPluginImage(repo, path string) (string, error) {
+	return s.plugins.CommunityImage(repo, path)
 }
 
 // InstallPluginBundle installs a previously picked bundle after the user

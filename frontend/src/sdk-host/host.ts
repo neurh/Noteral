@@ -70,7 +70,7 @@ export async function callMethod(name: string, rawParams: unknown, ctx: CallCont
     throw new ApiError(`"${name}" is not available to ${who}.`, "not_allowed");
   }
   if (options.tiers && !options.tiers.includes(spec.tier)) {
-    throw new ApiError(`"${name}" is not allowed in this mode.`, "not_allowed");
+    throw new ApiError(`"${name}" is not allowed in this mode. Call assistant.switchMode to ask the user for a mode that allows it.`, "not_allowed");
   }
   if (ctx.caller === "plugin" && !hasPermission(ctx.permissions, spec.permission)) {
     const title = PERMISSIONS.find((item) => item.id === spec.permission)?.title ?? spec.permission;

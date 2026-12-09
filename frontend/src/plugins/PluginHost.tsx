@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { terminalOwnsKey } from "../terminal/keys";
 import { commandRegistry } from "../lib/commands";
 import { editorBridge } from "../lib/editorBridge";
 import { diffPages, isEmpty, MAX_PAGE_EVENTS, summary as pageSummary, type PageLike } from "../lib/pageEvents";
@@ -59,6 +60,8 @@ export function PluginHost() {
       if (event.defaultPrevented || event.isComposing) return;
       // Settings is recording a new shortcut: the press is not a command.
       if ((event.target as Element | null)?.closest?.("[data-shortcut-capture]")) return;
+      // A focused terminal keeps the shell's keys (Ctrl+C, Ctrl+R, Ctrl+L…).
+      if (terminalOwnsKey(event)) return;
       const command = commandRegistry.forKeyEvent(event);
       if (!command) return;
       event.preventDefault();

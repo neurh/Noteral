@@ -50,7 +50,14 @@ func (s *AppService) SaveAISettings(doc string) error        { return s.ai.SaveS
 func (s *AppService) ListAIChats() ([]ai.ChatSummary, error) { return s.ai.ListChats() }
 func (s *AppService) GetAIChat(id string) (string, error)    { return s.ai.GetChat(id) }
 func (s *AppService) SaveAIChat(doc string) error            { return s.ai.SaveChat(doc) }
-func (s *AppService) DeleteAIChat(id string) error           { return s.ai.DeleteChat(id) }
+
+// DeleteAIChat deletes a chat and its sandbox folder.
+func (s *AppService) DeleteAIChat(id string) error {
+	if err := s.ai.DeleteChat(id); err != nil {
+		return err
+	}
+	return s.sandboxes().Delete(id)
+}
 
 // --- free web tools -------------------------------------------------------------
 
