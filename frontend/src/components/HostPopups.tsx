@@ -155,7 +155,19 @@ function MenuPanel({ popupId, items, at, width, filter, className, root, onChoos
   const [sub, setSub] = useState<{ index: number; rect: PopupRect; focus: boolean } | null>(null);
   const shown = useMemo(() => filterItems(items, query.trim().toLowerCase()), [items, query]);
   // When some items have icons, the rest keep an empty slot so labels line up.
-  const reserveIcon = useMemo(() => shown.some((item) => item.type !== "separator" && item.type !== "header" && item.icon), [shown]);
+  // One leading column for icons and check marks, so labels line up whatever each row has.
+  const reserveIcon = useMemo(
+    () => shown.some((item) => item.type !== "separator" && item.type !== "header" && (item.icon || typeof item.checked === "boolean")),
+    [shown],
+  );
+  // A toggle standing alone in a menu of icons ("Copy on select") keeps the icon column and
+  // shows a switch at the end, so "off" reads as clearly as "on". Runs of checkable rows are
+  // a list of choices and mark the chosen ones with a check instead.
+  const hasIcons = useMemo(() => shown.some((item) => item.type !== "separator" && item.type !== "header" && item.icon), [shown]);
+  const switches = useMemo(() => {
+    const checkable = (item: PopupMenuItem | undefined) => typeof item?.checked === "boolean";
+    return new Set(shown.filter((item, index) => hasIcons && checkable(item) && !checkable(shown[index - 1]) && !checkable(shown[index + 1])));
+  }, [shown, hasIcons]);
   const style = usePlacement(panel, at, [at.x, at.y, at.anchor?.x, at.anchor?.y, shown.length]);
   const hoverTimer = useRef<number | undefined>(undefined);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -285,13 +297,22 @@ function MenuPanel({ popupId, items, at, width, filter, className, root, onChoos
                 }}
                 onClick={() => (hasChildren ? openSub(index, true) : onChoose(item))}
               >
-                {typeof item.checked === "boolean" ? <span className="popup-menu-checkslot">{item.checked ? <Check size={13} /> : null}</span> : null}
-                <MenuIcon icon={item.icon} reserve={reserveIcon} />
+                {typeof item.checked === "boolean" && !item.icon && !switches.has(item) ? (
+                  // A choice without an icon shows its check mark in the icon column.
+                  <span className="popup-menu-checkslot" aria-hidden="true">{item.checked ? <Check size={13} /> : null}</span>
+                ) : (
+                  <MenuIcon icon={item.icon} reserve={reserveIcon} />
+                )}
                 <span className="popup-menu-copy">
                   <span className="popup-menu-label">{item.label}</span>
                   {item.description ? <span className="popup-menu-description">{item.description}</span> : null}
                 </span>
                 {item.hint ? <span className="popup-menu-hint">{item.hint}</span> : null}
+                {switches.has(item) ? (
+                  <span className={`popup-menu-switch${item.checked ? " is-on" : ""}`} aria-hidden="true" />
+                ) : typeof item.checked === "boolean" && item.icon ? (
+                  <span className="popup-menu-checkslot is-end" aria-hidden="true">{item.checked ? <Check size={13} /> : null}</span>
+                ) : null}
                 {hasChildren ? <ChevronRight size={13} className="popup-menu-chevron" /> : null}
               </button>
             );

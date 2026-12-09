@@ -22,23 +22,23 @@ describe("rail SDK", () => {
     const list = await call("rail.list");
     expect(list.map((item: { key: string }) => item.key)).toEqual([
       "builtin:tree",
-      "builtin:browser",
       "builtin:graph",
       "builtin:today",
+      "builtin:browser",
       "builtin:terminal",
       "builtin:plugins",
       "builtin:settings",
       "builtin:workspaces",
     ]);
-    expect(list.find((item: { key: string }) => item.key === "builtin:settings")).toMatchObject({ group: "bottom", index: 1, hideable: false, builtin: true });
+    expect(list.find((item: { key: string }) => item.key === "builtin:settings")).toMatchObject({ group: "bottom", index: 3, hideable: false, builtin: true });
   });
 
   it("moves and hides buttons in the user's layout, and resets", async () => {
     let layout = await call("rail.setItemLayout", { key: "graph", group: "bottom", index: 0, layer: "base" });
     expect(layout.buttons.filter((b: { group: string; hidden: boolean }) => b.group === "bottom" && !b.hidden)[0].key).toBe("builtin:graph");
-    layout = await call("rail.configure", { items: { browser: { hidden: true } }, layer: "base" });
-    expect(layout.buttons.find((b: { key: string }) => b.key === "builtin:browser")).toMatchObject({ hidden: true, index: -1 });
-    expect(customizations.get().rail?.items?.["builtin:browser"]).toEqual({ hidden: true });
+    layout = await call("rail.configure", { items: { today: { hidden: true } }, layer: "base" });
+    expect(layout.buttons.find((b: { key: string }) => b.key === "builtin:today")).toMatchObject({ hidden: true, index: -1 });
+    expect(customizations.get().rail?.items?.["builtin:today"]).toEqual({ hidden: true });
     layout = await call("rail.configure", { reset: true, layer: "base" });
     expect(customizations.get().rail).toBeUndefined();
     expect(layout.buttons.every((b: { hidden: boolean }) => !b.hidden)).toBe(true);
@@ -59,7 +59,7 @@ describe("rail SDK", () => {
     expect(info).toMatchObject({ key: "layer:assistant:inbox", group: "top", order: 50, builtin: false });
     await Promise.resolve();
     const listed = (await call("rail.list")).find((item: { key: string }) => item.key === "layer:assistant:inbox");
-    expect(listed).toMatchObject({ badge: "3", command: "app.search", hidden: false, index: 5 });
+    expect(listed).toMatchObject({ badge: "3", command: "app.search", hidden: false, index: 3 });
     await call("rail.updateItem", { id: "inbox", badge: null, active: true });
     expect(customizations.get().layers.find((layer) => layer.id === "assistant")?.railItems[0]).toMatchObject({ id: "inbox", active: true });
     expect(customizations.get().layers.find((layer) => layer.id === "assistant")?.railItems[0].badge).toBeUndefined();

@@ -776,6 +776,14 @@ export function SaveAsset(workspaceID: string, pageID: string, filename: string,
 }
 
 /**
+ * SaveAssetFromURL downloads an image from the web into the workspace's
+ * assets, so a cover or image keeps working when the site changes or is offline.
+ */
+export function SaveAssetFromURL(workspaceID: string, pageID: string, rawURL: string): $CancellablePromise<assets$0.Asset> {
+    return $Call.ByID(250387758, workspaceID, pageID, rawURL);
+}
+
+/**
  * SaveBackupCopy writes a complete, verified copy of the library (every
  * workspace and attachment) into a new folder inside parent.
  */
@@ -966,6 +974,14 @@ export function WebFetch(rawURL: string, maxChars: number): $CancellablePromise<
  */
 export function WebSearch(query: string, limit: number): $CancellablePromise<web$0.SearchResponse> {
     return $Call.ByID(570042044, query, limit);
+}
+
+/**
+ * WebSearchImages finds openly licensed photos (Openverse, then Wikimedia
+ * Commons). orientation is "", "landscape", "portrait" or "square".
+ */
+export function WebSearchImages(query: string, orientation: string, limit: number): $CancellablePromise<web$0.ImageSearchResponse> {
+    return $Call.ByID(4189526238, query, orientation, limit);
 }
 
 /**

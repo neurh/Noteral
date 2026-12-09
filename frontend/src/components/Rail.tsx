@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { isGraphTab, isTerminalTab, isWebTab, useAppStore, type LeftTab, type Overlay } from "../store";
 import { openGraph } from "./graph/graphState";
@@ -16,8 +16,8 @@ import { useDueTasks, type DueNow } from "../lib/dueTasks";
 import { hasNewVersion, useUpdates } from "../lib/updates";
 
 // Search lives in the top bar (and Ctrl+K), the library in Settings and the command
-// palette, so by default the rail keeps the page tree, the browser and the graph up top
-// and the app-level destinations at the foot. Users rearrange it from the right-click
+// palette, so by default the rail keeps the page tree, the graph and Today up top, and
+// the tools (browser, terminal) and app-level destinations at the foot. Users rearrange it from the right-click
 // menu or Settings → Appearance; plugins through the rail.* SDK methods.
 
 // The page-tree button mirrors the sidebar's page-tree tab: it opens a closed
@@ -37,6 +37,39 @@ export function todayBadge(due: Pick<DueNow, "overdue" | "today">): { badge: str
   if (!count) return null;
   const description = `${count} ${count === 1 ? "task" : "tasks"} due${due.overdue.length ? `, ${due.overdue.length} overdue` : ""}`;
   return { badge: count > 99 ? "99+" : String(count), ...(due.overdue.length ? { tone: "danger" as const } : {}), description };
+}
+
+/**
+ * The top group scrolls on its own when it has more buttons than fit (the bottom group and
+ * Settings always stay put). The edges fade where there is more to scroll to, and the
+ * button for where you are is kept in view.
+ */
+function useRailScroll(count: number, activeKey: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ up: false, down: false });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const up = el.scrollTop > 1;
+      const down = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      setEdges((prev) => (prev.up === up && prev.down === down ? prev : { up, down }));
+    };
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      observer?.disconnect();
+    };
+  }, [count]);
+  useEffect(() => {
+    if (!activeKey) return;
+    const button = ref.current?.querySelector<HTMLElement>(`[data-rail-key="${CSS.escape(activeKey)}"]`);
+    button?.scrollIntoView?.({ block: "nearest" });
+  }, [activeKey]);
+  return { ref, edges };
 }
 
 const OVERLAY_BUTTONS: Partial<Record<string, Exclude<Overlay, null>>> = {
@@ -71,6 +104,17 @@ export function Rail() {
   const [customizing, setCustomizing] = useState(false);
 
   const treeVisible = leftOpen && leftTab === "tree";
+  const activeTopKey =
+    resolved.top.find((slot) => {
+      if (slot.builtin === "tree") return treeVisible;
+      if (slot.builtin === "browser") return browsing;
+      if (slot.builtin === "graph") return graphing;
+      if (slot.builtin === "terminal") return inTerminal;
+      if (slot.builtin === "today") return onToday;
+      if (slot.item?.tab) return rightOpen && rightTab === railTabKey(slot.item);
+      return Boolean(slot.item?.active);
+    })?.key ?? "";
+  const topScroll = useRailScroll(resolved.top.length, activeTopKey);
   const toggleTree = () => {
     const action = nextTreeAction(leftOpen, leftTab);
     if (action === "open") {
@@ -205,7 +249,12 @@ export function Rail() {
   return (
     <>
       <nav className="rail" aria-label="Primary" onContextMenu={(event) => openMenu(event)}>
-        <div className="rail-items">{resolved.top.map(button)}</div>
+        <div
+          ref={topScroll.ref}
+          className={`rail-items${topScroll.edges.up ? " fade-top" : ""}${topScroll.edges.down ? " fade-bottom" : ""}`}
+        >
+          {resolved.top.map(button)}
+        </div>
         <div className="rail-bottom">{resolved.bottom.map(button)}</div>
       </nav>
       {/* Outside the nav so right-clicks in the dialog don't reach the rail's menu. */}

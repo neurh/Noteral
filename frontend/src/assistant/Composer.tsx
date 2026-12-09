@@ -8,6 +8,7 @@ import { create } from "zustand";
 import {
   ArrowUp,
   AtSign,
+  Paperclip,
   Brain,
   Check,
   ChevronDown,
@@ -140,6 +141,7 @@ export const MENTION_ICONS: Record<MentionKind, typeof FileText> = {
   home: Home,
   sidebar: PanelRight,
   text: TextQuote,
+  file: Paperclip,
 };
 
 export function MentionChip({ mention, onRemove }: { mention: Mention; onRemove?: () => void }) {

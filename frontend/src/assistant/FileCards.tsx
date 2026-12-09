@@ -1,71 +1,30 @@
 /**
- * Files the assistant handed over with assistant.showFiles, shown under its reply: one card
- * per file with its type, size, a short peek (the first lines, or the image) and Open /
- * Download. Open shows it in the file viewer; Download asks where to save, starting in the
- * Downloads folder. With several files, "Download all" saves them as one zip, and the cards
- * drop the peek so the list stays short.
+ * Files the assistant handed over with assistant.showFiles, shown under its reply: one compact
+ * card per file with its type, size and Open / Download. The chat shows no preview; clicking
+ * the card opens the file in the viewer. Download asks where to save, starting in the
+ * Downloads folder. With several files, "Download all" saves them as one zip.
  */
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Check, Download, FolderOpen, LoaderCircle, Maximize2 } from "lucide-react";
 import { useAppStore } from "../store";
 import { shownFilesOf } from "./builtins";
 import { formatBytes, kindLabel, kindOf } from "./fileKinds";
-import type { FileKind } from "./fileKinds";
 import { fileIconFor } from "./FileViewer";
 import { sandboxApi } from "./sandbox";
 import { useAssistant } from "./store";
 import type { ToolPart } from "./types";
-import { downloadDoc, downloadZip, loadDoc, shownDoc, useFileViewer, zipNameFor } from "./viewer";
+import { downloadDoc, downloadZip, shownDoc, useFileViewer, zipNameFor } from "./viewer";
 import type { ViewerDoc } from "./viewer";
-
-const PEEK_LINES = 6;
-/** Longer lists stay compact: name, type, size and the buttons. */
-const PEEK_MAX_FILES = 2;
-const PEEK_BYTES = 4096;
-const IMAGE_PEEK_BYTES = 6 * 1024 * 1024;
-const PEEKABLE = new Set<FileKind>(["code", "text", "markdown", "csv", "json", "html", "svg", "image"]);
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The first lines of a text file, or an image's URL, for the card. */
-function usePeek(chatId: string, doc: ViewerDoc, kind: FileKind) {
-  const [peek, setPeek] = useState<{ lines?: string[]; more?: boolean; image?: string } | null>(null);
-  useEffect(() => {
-    if (doc.dir || !PEEKABLE.has(kind)) return;
-    const image = kind === "image" || kind === "svg";
-    if (image && doc.size > IMAGE_PEEK_BYTES) return;
-    let live = true;
-    let url = "";
-    loadDoc(chatId, doc, image ? IMAGE_PEEK_BYTES : PEEK_BYTES)
-      .then((loaded) => {
-        if (!live) return;
-        if (image) {
-          if (loaded.truncated) return;
-          url = URL.createObjectURL(new Blob([loaded.bytes as BlobPart], { type: kind === "svg" ? "image/svg+xml" : loaded.mime || doc.mime || "image/png" }));
-          setPeek({ image: url });
-          return;
-        }
-        const text = new TextDecoder().decode(loaded.bytes);
-        const lines = text.replace(/\n$/, "").split("\n");
-        setPeek({ lines: lines.slice(0, PEEK_LINES), more: lines.length > PEEK_LINES || loaded.truncated });
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [chatId, doc, kind]);
-  return peek;
-}
-
-const FileCard = memo(function FileCard({ chatId, doc, description, peekable, onOpen }: { chatId: string; doc: ViewerDoc; description?: string; peekable: boolean; onOpen: (doc: ViewerDoc) => void }) {
+const FileCard = memo(function FileCard({ chatId, doc, onOpen }: { chatId: string; doc: ViewerDoc; onOpen: (doc: ViewerDoc) => void }) {
   const notify = useAppStore((state) => state.notify);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState("");
   const kind = doc.dir ? null : kindOf(doc.name, doc.mime);
-  const peek = usePeek(chatId, doc, peekable ? (kind ?? "binary") : "binary");
   const Icon = fileIconFor(doc.name, doc.dir);
   const meta = [doc.dir ? "Folder · saved as zip" : kindLabel(kind ?? "binary", doc.name), doc.size >= 0 && !doc.dir ? formatBytes(doc.size) : ""].filter(Boolean).join(" · ");
 
@@ -114,16 +73,6 @@ const FileCard = memo(function FileCard({ chatId, doc, description, peekable, on
           </button>
         </div>
       </div>
-      {description ? <p className="afc-desc">{description}</p> : null}
-      {peek?.image ? (
-        <button type="button" className="afc-peek is-image" onClick={() => onOpen(doc)} aria-label={`Preview ${doc.name}`}>
-          <img src={peek.image} alt="" />
-        </button>
-      ) : peek?.lines ? (
-        <button type="button" className={`afc-peek is-text${peek.more ? " has-more" : ""}`} onClick={() => onOpen(doc)} aria-label={`Preview ${doc.name}`}>
-          <pre>{peek.lines.join("\n")}</pre>
-        </button>
-      ) : null}
       {saved ? (
         <div className="afc-saved">
           <span title={saved}>Saved to {saved}</span>
@@ -146,7 +95,7 @@ export function FileCards({ tools }: { tools: ToolPart[] }) {
   const files = useMemo(
     () =>
       tools.flatMap((tool) =>
-        shownFilesOf(tool).map((file, index) => ({ doc: shownDoc(file, `${tool.id}:${index}`), description: file.description })),
+        shownFilesOf(tool).map((file, index) => ({ doc: shownDoc(file, `${tool.id}:${index}`) })),
       ),
     [tools],
   );
@@ -182,8 +131,8 @@ export function FileCards({ tools }: { tools: ToolPart[] }) {
         </header>
       ) : null}
       <ul className="afc-list">
-        {files.map(({ doc, description }) => (
-          <FileCard key={doc.key} chatId={chatId} doc={doc} description={description} peekable={files.length <= PEEK_MAX_FILES} onOpen={open} />
+        {files.map(({ doc }) => (
+          <FileCard key={doc.key} chatId={chatId} doc={doc} onOpen={open} />
         ))}
       </ul>
     </section>

@@ -47,7 +47,7 @@ import { dialogs } from "./lib/dialogs";
 
 export type SaveState = "idle" | "dirty" | "saving" | "saved" | "error";
 export type Overlay = "palette" | "library" | "plugins" | "settings" | "workspaces" | "import" | "templates" | "tasks" | "tags" | "calendar" | "backup-pages" | "replace" | "capture" | null;
-/** A left sidebar tab key: the page tabs ("tree", "collections", "favorites", "recent", "trash") or any tab moved there. */
+/** A left sidebar tab key: the page tabs ("tree", "collections", "favorites", "recent", "calendar", "trash") or any tab moved there. */
 export type LeftTab = string;
 /** A built-in sidebar tab ("outline", "blocks", "backlinks", "graph", "info", "assistant") or a contribution key. */
 export type RightTab = string;

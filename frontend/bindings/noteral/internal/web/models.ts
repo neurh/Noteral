@@ -44,6 +44,33 @@ export interface BrowsePage {
 }
 
 /**
+ * ImageResult is one image found by SearchImages. URL is the full image,
+ * Thumbnail a smaller copy for previews, PageURL the page that describes it
+ * (credit and license).
+ */
+export interface ImageResult {
+    "title": string;
+    "url": string;
+    "thumbnail": string;
+    "width": number;
+    "height": number;
+    "pageUrl": string;
+    "creator": string;
+    "license": string;
+    "source": string;
+}
+
+/**
+ * ImageSearchResponse is the outcome of SearchImages. Engine is "openverse"
+ * or "wikimedia".
+ */
+export interface ImageSearchResponse {
+    "query": string;
+    "engine": string;
+    "results": ImageResult[] | null;
+}
+
+/**
  * Link is a hyperlink found in a page's main content.
  */
 export interface Link {

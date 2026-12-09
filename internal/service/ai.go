@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"noteral/internal/ai"
+	"noteral/internal/assets"
 	"noteral/internal/web"
 )
 
@@ -73,6 +74,29 @@ func (s *AppService) WebFetch(rawURL string, maxChars int) (web.Page, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return s.web.Fetch(ctx, rawURL, maxChars)
+}
+
+// WebSearchImages finds openly licensed photos (Openverse, then Wikimedia
+// Commons). orientation is "", "landscape", "portrait" or "square".
+func (s *AppService) WebSearchImages(query, orientation string, limit int) (web.ImageSearchResponse, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return s.web.SearchImages(ctx, query, orientation, limit)
+}
+
+// SaveAssetFromURL downloads an image from the web into the workspace's
+// assets, so a cover or image keeps working when the site changes or is offline.
+func (s *AppService) SaveAssetFromURL(workspaceID, pageID, rawURL string) (assets.Asset, error) {
+	if _, err := s.store.PageMetaByID(workspaceID, pageID); err != nil {
+		return assets.Asset{}, fmt.Errorf("cannot attach a file to a missing page")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	img, err := s.web.DownloadImage(ctx, rawURL)
+	if err != nil {
+		return assets.Asset{}, err
+	}
+	return s.assets.Save(workspaceID, img.Filename, img.Data)
 }
 
 // BrowserFrame serves web.FramePath, the pages shown in the in-app browser.

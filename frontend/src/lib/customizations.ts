@@ -96,7 +96,7 @@ export interface Customizations extends Look {
   version: 2;
   layers: Layer[];
   sidebar?: SidebarLayout;
-  /** Left sidebar layout (page tree, favorites, recent, trash): panels, order and hidden tabs. */
+  /** Left sidebar layout (page tree, favorites, recent, calendar, trash): panels, order and hidden tabs. */
   leftSidebar?: SidebarLayout;
   /** Status bar layout (items shown, sides, order, widths, separators). */
   statusBar?: StatusBarLayout;
@@ -179,7 +179,7 @@ export const COMPONENTS: ComponentInfo[] = [
   { id: "topbar", label: "Top bar", selector: ".topbar", description: "Brand, search and window actions" },
   { id: "topbar-search", label: "Top bar search", selector: ".topbar-search", description: "The search field in the top bar" },
   { id: "rail", label: "Rail", selector: ".rail", description: "Narrow icon column on the far left" },
-  { id: "left-sidebar", label: "Left sidebar", selector: ".left-sidebar", description: "Page tree, favorites, recent and trash" },
+  { id: "left-sidebar", label: "Left sidebar", selector: ".left-sidebar", description: "Page tree, favorites, recent, calendar and trash" },
   { id: "page-tree", label: "Page tree rows", selector: ".tree-page", description: "Each row of the page tree" },
   { id: "tabs", label: "Tab strip", selector: ".tab-strip", description: "Tabs above each pane" },
   { id: "panes", label: "Panes", selector: ".panes-root", description: "Editor area with split panes" },

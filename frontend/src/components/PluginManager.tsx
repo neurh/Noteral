@@ -203,8 +203,8 @@ export function PluginManager() {
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [registry, setRegistry] = useState<{ plugins: CommunityPlugin[]; fetchedAt: string; skipped: number } | null>(null);
   const [registryError, setRegistryError] = useState("");
-  const [registryUrl, setRegistryUrl] = useState(readRegistryUrl);
-  const [registryDraft, setRegistryDraft] = useState(registryUrl);
+  // A custom registry URL set by earlier versions keeps working; there is no UI for it any more.
+  const [registryUrl] = useState(readRegistryUrl);
   const [updates, setUpdates] = useState<PluginUpdate[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [review, setReview] = useState<Review | null>(null);
@@ -397,19 +397,6 @@ export function PluginManager() {
       const verb = current.installedVersion ? "Updated" : "Installed";
       notify(`${verb} ${info.manifest.name} ${info.manifest.version}${info.enabled ? "" : " — turn it on to start it"}`, "success");
     });
-
-  const saveRegistry = () => {
-    const next = registryDraft.trim();
-    try {
-      if (next) localStorage.setItem(REGISTRY_KEY, next);
-      else localStorage.removeItem(REGISTRY_KEY);
-    } catch {
-      // Not persisted; still used for this session.
-    }
-    setRegistryUrl(next);
-    setRegistry(null);
-    void fetchRegistry(next);
-  };
 
   const go = (next: Section) => {
     setSection(next);
@@ -776,26 +763,6 @@ export function PluginManager() {
             {visibleCommunity.length ? <div className="ps-grid">{visibleCommunity.map((entry) => communityCard(entry))}</div> : null}
           </>
         )}
-        <details className="plugin-registry">
-          <summary>Registry source{registry ? ` · updated ${relativeTime(registry.fetchedAt)}` : ""}{registry?.skipped ? ` · ${registry.skipped} invalid entries skipped` : ""}</summary>
-          <div className="plugin-registry-row">
-            <input
-              className="inline-input grow"
-              value={registryDraft}
-              onChange={(event) => setRegistryDraft(event.target.value)}
-              placeholder={env?.defaultRegistryUrl ?? "Default registry"}
-              aria-label="Registry URL"
-              spellCheck={false}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") saveRegistry();
-              }}
-            />
-            <button type="button" className="secondary-button" onClick={saveRegistry} disabled={busy === "registry"}>
-              {busy === "registry" ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />} {registryDraft.trim() === registryUrl ? "Reload" : "Use"}
-            </button>
-          </div>
-          <p>Leave empty for the default registry. Any HTTPS URL serving a community-plugins.json works, so teams can run their own list.</p>
-        </details>
       </>
     );
   } else if (section === "bundled") {

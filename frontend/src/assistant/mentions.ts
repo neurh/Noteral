@@ -7,7 +7,7 @@ import { callMethod } from "../sdk-host/host";
 import type { ActivePage, EditorSelection, PageContent } from "../sdk-host/types";
 import { kindOf, useAppStore } from "../store";
 
-export type MentionKind = "page" | "folder" | "database" | "custom" | "row" | "block" | "selection" | "home" | "sidebar" | "text";
+export type MentionKind = "page" | "folder" | "database" | "custom" | "row" | "block" | "selection" | "home" | "sidebar" | "text" | "file";
 
 export interface Mention {
   kind: MentionKind;
@@ -31,6 +31,7 @@ export const MENTION_KIND_LABEL: Record<MentionKind, string> = {
   home: "Home",
   sidebar: "Sidebar tab",
   text: "Text",
+  file: "File",
 };
 
 const PER_MENTION = 8000;

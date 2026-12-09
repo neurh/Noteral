@@ -376,9 +376,11 @@ function TerminalSurface({ tabId, active, home, windows, onRetry }: SurfaceProps
       },
       {
         label: "Copy on select",
+        icon: "clipboard-copy",
         checked: prefs.copyOnSelect,
         description: "Selected text goes straight to the clipboard",
-        run: () => setPrefs({ copyOnSelect: !prefs.copyOnSelect }),
+        keepOpen: true,
+        run: () => setPrefs({ copyOnSelect: !useTerminalStore.getState().prefs.copyOnSelect }),
       },
       { type: "separator" },
       { label: "Close terminal", icon: "x", danger: true, run: () => void useAppStore.getState().closeTab(tabId) },

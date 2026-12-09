@@ -38,10 +38,11 @@ export interface BuiltinRailItem {
 /** The buttons built into the rail, in their default places. */
 export const BUILTIN_RAIL_ITEMS: readonly BuiltinRailItem[] = [
   { id: "tree", title: "Page tree", icon: "file-text", group: "top", order: 10 },
-  { id: "browser", title: "Browser", icon: "globe", group: "top", order: 20 },
   { id: "graph", title: "Graph view", icon: "waypoints", group: "top", order: 30 },
   { id: "today", title: "Today's note", icon: "calendar", group: "top", order: 35 },
-  { id: "terminal", title: "Terminal", icon: "square-terminal", group: "top", order: 40 },
+  // Tools you jump into rather than places in the notes: they sit at the foot, above Plugins.
+  { id: "browser", title: "Browser", icon: "globe", group: "bottom", order: 6 },
+  { id: "terminal", title: "Terminal", icon: "square-terminal", group: "bottom", order: 8 },
   { id: "plugins", title: "Plugins", icon: "puzzle", group: "bottom", order: 10 },
   { id: "settings", title: "Settings", icon: "settings", group: "bottom", order: 20 },
   { id: "workspaces", title: "Workspaces", icon: "layers", group: "bottom", order: 30 },

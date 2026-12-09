@@ -6,6 +6,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
+  AtSign,
   ChevronDown,
   ChevronRight,
   Download,
@@ -25,6 +26,8 @@ import {
 } from "lucide-react";
 import { Modal } from "../components/Modal";
 import { dialogs } from "../lib/dialogs";
+import { popups } from "../lib/popups";
+import type { PopupMenuItem } from "../lib/popups";
 import { useAppStore } from "../store";
 import { buildTree, formatBytes, kindOf } from "./fileKinds";
 import type { TreeNode } from "./fileKinds";
@@ -32,7 +35,8 @@ import { FilePreview } from "./FilePreview";
 import { onSandboxChange, sandboxApi, sandboxChanged } from "./sandbox";
 import type { SandboxListing } from "./sandbox";
 import { useAssistant } from "./store";
-import { bytesToBase64, downloadDoc, downloadZip, sandboxDoc, useFileViewer } from "./viewer";
+import { focusComposer, useComposer } from "./Composer";
+import { bytesToBase64, docMention, downloadDoc, downloadZip, sandboxDoc, useFileViewer } from "./viewer";
 import type { ViewerDoc } from "./viewer";
 
 const UPLOAD_LIMIT = 100 * 1024 * 1024;
@@ -92,6 +96,7 @@ function ViewerBody() {
   const active = useFileViewer((state) => state.active);
   const openTab = useFileViewer((state) => state.openTab);
   const closeTab = useFileViewer((state) => state.closeTab);
+  const closeTabs = useFileViewer((state) => state.closeTabs);
   const prune = useFileViewer((state) => state.prune);
   const close = useFileViewer((state) => state.close);
   const chatTitle = useAssistant((state) => (state.chat.id === chatId ? state.chat.title : ""));
@@ -102,6 +107,7 @@ function ViewerBody() {
   const [busy, setBusy] = useState("");
   const [dragging, setDragging] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
+  const tabStrip = useRef<HTMLDivElement>(null);
 
   const entries = useMemo(() => listing?.entries ?? [], [listing]);
   const tree = useMemo(() => buildTree(entries), [entries]);
@@ -114,6 +120,36 @@ function ViewerBody() {
     if (!listing) return;
     prune(new Set(entries.map((entry) => entry.path)));
   }, [listing, entries, prune]);
+
+  // Bring the active tab into view: a file opened from the tree (or a card) lands at the end
+  // of the strip, which may be scrolled out of sight.
+  useEffect(() => {
+    const strip = tabStrip.current;
+    const tab = strip?.querySelector<HTMLElement>(".fv-tab.is-active");
+    if (!strip || !tab) return;
+    const left = tab.offsetLeft; // the strip is the tab's offset parent
+    const right = left + tab.offsetWidth;
+    const pad = 24;
+    let next = strip.scrollLeft;
+    if (left < strip.scrollLeft + pad) next = left - pad;
+    else if (right > strip.scrollLeft + strip.clientWidth - pad) next = right - strip.clientWidth + pad;
+    if (next === strip.scrollLeft) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    strip.scrollTo({ left: Math.max(0, next), behavior: reduce ? "auto" : "smooth" });
+  }, [active, tabs.length]);
+
+  // The strip has no scrollbar; let a plain mouse wheel move it sideways.
+  useEffect(() => {
+    const strip = tabStrip.current;
+    if (!strip) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || strip.scrollWidth <= strip.clientWidth) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+    };
+    strip.addEventListener("wheel", onWheel, { passive: false });
+    return () => strip.removeEventListener("wheel", onWheel);
+  }, [tabs.length > 0]);
 
   const openDoc = useCallback(
     (doc: ViewerDoc) => {
@@ -217,6 +253,43 @@ function ViewerBody() {
     }
   };
 
+  /** Puts the file in the chat's composer as a mention. Shift-click keeps the viewer open to pick more. */
+  const mention = (doc: ViewerDoc, keepOpen = false) => {
+    useComposer.getState().addMentions([docMention(doc)]);
+    if (keepOpen) {
+      notify(`Mentioned ${doc.name} in the chat`, "success");
+      return;
+    }
+    close();
+    focusComposer();
+  };
+
+  const copyPath = (doc: ViewerDoc) => {
+    void navigator.clipboard?.writeText(doc.source.kind === "sandbox" ? doc.source.path : doc.where).then(
+      () => notify("Path copied", "success"),
+      () => notify("Couldn't copy the path", "error"),
+    );
+  };
+
+  const openTabMenu = (event: { clientX: number; clientY: number; preventDefault: () => void }, tab: ViewerDoc) => {
+    const index = tabs.findIndex((item) => item.key === tab.key);
+    const others = tabs.filter((item) => item.key !== tab.key).map((item) => item.key);
+    const right = tabs.slice(index + 1).map((item) => item.key);
+    const left = tabs.slice(0, Math.max(0, index)).map((item) => item.key);
+    const items: PopupMenuItem[] = [
+      { id: "close", label: "Close", icon: "x", run: () => closeTab(tab.key) },
+      { id: "close-others", label: "Close others", disabled: !others.length, run: () => closeTabs(others) },
+      { id: "close-left", label: "Close tabs to the left", disabled: !left.length, run: () => closeTabs(left) },
+      { id: "close-right", label: "Close tabs to the right", disabled: !right.length, run: () => closeTabs(right) },
+      { id: "close-all", label: "Close all", run: () => closeTabs(tabs.map((item) => item.key)) },
+      { type: "separator" },
+      { id: "mention", label: "Mention in chat", icon: "at-sign", run: () => mention(tab) },
+      { id: "download", label: "Download", icon: "download", run: () => void save(tab) },
+      ...(tab.source.kind !== "inline" ? [{ id: "copy-path", label: "Copy path", icon: "copy", run: () => copyPath(tab) } satisfies PopupMenuItem] : []),
+    ];
+    void popups.contextMenu(event, items, { width: 230 });
+  };
+
   const fileCount = usage?.files ?? 0;
   const empty = listing !== null && !entries.length && !inline.length;
   return (
@@ -296,6 +369,9 @@ function ViewerBody() {
                           <span className="fv-row-size">{formatBytes(doc.size)}</span>
                         </button>
                         <span className="fv-row-actions">
+                          <button type="button" className="fv-tool" onClick={(event) => mention(doc, event.shiftKey)} title="Mention in chat (Shift-click to keep picking)" aria-label={`Mention ${doc.name} in chat`}>
+                            <AtSign size={13} />
+                          </button>
                           <button type="button" className="fv-tool" onClick={() => void save(doc)} title="Download" aria-label={`Download ${doc.name}`}>
                             <Download size={13} />
                           </button>
@@ -315,19 +391,32 @@ function ViewerBody() {
             ) : null}
             <ul role="tree">
               {tree.map((node) => (
-                <TreeRow key={node.path} node={node} depth={0} active={active} onOpen={openDoc} onSave={(doc) => void save(doc)} onRemove={(item) => void remove(item)} />
+                <TreeRow key={node.path} node={node} depth={0} active={active} onOpen={openDoc} onMention={mention} onSave={(doc) => void save(doc)} onRemove={(item) => void remove(item)} />
               ))}
             </ul>
           </section>
         </nav>
         <section className="fv-pane">
           {tabs.length ? (
-            <div className="fv-tabs" role="tablist" aria-label="Open files">
+            <div ref={tabStrip} className="fv-tabs" role="tablist" aria-label="Open files">
               {tabs.map((tab) => {
                 const Icon = fileIconFor(tab.name);
                 return (
-                  <div key={tab.key} className={`fv-tab${tab.key === active ? " is-active" : ""}`} role="presentation" title={tab.where}>
-                    <button type="button" role="tab" aria-selected={tab.key === active} className="fv-tab-main" onClick={() => openTab(tab)} onAuxClick={(event) => event.button === 1 && closeTab(tab.key)}>
+                  <div key={tab.key} className={`fv-tab${tab.key === active ? " is-active" : ""}`} role="presentation" title={tab.where} onContextMenu={(event) => openTabMenu(event, tab)}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={tab.key === active}
+                      className="fv-tab-main"
+                      onClick={() => openTab(tab)}
+                      onAuxClick={(event) => event.button === 1 && closeTab(tab.key)}
+                      onKeyDown={(event) => {
+                        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          openTabMenu({ clientX: rect.left + 8, clientY: rect.bottom, preventDefault: () => event.preventDefault() }, tab);
+                        }
+                      }}
+                    >
                       <Icon size={13} aria-hidden="true" />
                       <span>{tab.name}</span>
                     </button>
@@ -371,6 +460,7 @@ const TreeRow = memo(function TreeRow({
   depth,
   active,
   onOpen,
+  onMention,
   onSave,
   onRemove,
 }: {
@@ -378,6 +468,7 @@ const TreeRow = memo(function TreeRow({
   depth: number;
   active: string | null;
   onOpen: (doc: ViewerDoc) => void;
+  onMention: (doc: ViewerDoc, keepOpen?: boolean) => void;
   onSave: (doc: ViewerDoc) => void;
   onRemove: (node: TreeNode) => void;
 }) {
@@ -400,6 +491,9 @@ const TreeRow = memo(function TreeRow({
           <span className="fv-row-size">{node.dir ? node.children.length : formatBytes(node.size)}</span>
         </button>
         <span className="fv-row-actions">
+          <button type="button" className="fv-tool" onClick={(event) => onMention(doc, event.shiftKey)} title="Mention in chat (Shift-click to keep picking)" aria-label={`Mention ${node.name} in chat`}>
+            <AtSign size={13} />
+          </button>
           <button type="button" className="fv-tool" onClick={() => onSave(doc)} title={node.dir ? "Download as zip" : "Download"} aria-label={`Download ${node.name}`}>
             <Download size={13} />
           </button>
@@ -411,7 +505,7 @@ const TreeRow = memo(function TreeRow({
       {node.dir && open ? (
         <ul role="group">
           {node.children.map((child) => (
-            <TreeRow key={child.path} node={child} depth={depth + 1} active={active} onOpen={onOpen} onSave={onSave} onRemove={onRemove} />
+            <TreeRow key={child.path} node={child} depth={depth + 1} active={active} onOpen={onOpen} onMention={onMention} onSave={onSave} onRemove={onRemove} />
           ))}
         </ul>
       ) : null}

@@ -162,6 +162,7 @@ export const api = {
   getPageTitles: (workspaceId: string) => AppService.GetPageTitles(workspaceId),
   saveAsset: (workspaceId: string, pageId: string, filename: string, base64: string) =>
     AppService.SaveAsset(workspaceId, pageId, filename, base64),
+  saveAssetFromUrl: (workspaceId: string, pageId: string, url: string) => AppService.SaveAssetFromURL(workspaceId, pageId, url),
   importAsset: (workspaceId: string, pageId: string, imagesOnly: boolean) =>
     AppService.ImportAsset(workspaceId, pageId, imagesOnly),
   exportJson: (workspaceId: string, pageId: string) => AppService.ExportPageJSON(workspaceId, pageId),
@@ -245,6 +246,7 @@ export const api = {
   // Free web tools (no API key): DuckDuckGo/Wikipedia search and readable fetch.
   webSearch: (query: string, limit = 8) => AppService.WebSearch(query, limit),
   webFetch: (url: string, maxChars = 20000) => AppService.WebFetch(url, maxChars),
+  webSearchImages: (query: string, orientation = "", limit = 8) => AppService.WebSearchImages(query, orientation, limit),
 
   // In-app browser: a readable copy of a page plus whether it may be framed,
   // and the per-workspace browser document (tabs, bookmarks, history, prefs).

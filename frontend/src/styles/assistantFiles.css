@@ -33,7 +33,7 @@
   flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; border-radius: 7px;
   background: transparent; color: inherit; text-align: left; cursor: pointer;
 }
-.afc-open:focus-visible, .afc-peek:focus-visible, .afc-download:focus-visible, .afc-icon-button:focus-visible, .afc-link:focus-visible { outline: none; box-shadow: var(--focus); }
+.afc-open:focus-visible, .afc-download:focus-visible, .afc-icon-button:focus-visible, .afc-link:focus-visible { outline: none; box-shadow: var(--focus); }
 .afc-icon {
   flex: 0 0 34px; height: 34px; border-radius: 8px; display: grid; place-items: center;
   color: var(--tone); background: color-mix(in srgb, var(--tone) 11%, var(--bg-raised));
@@ -57,25 +57,6 @@
 }
 .afc-download:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-softer); }
 .afc-download:disabled { opacity: 0.65; cursor: progress; }
-.afc-desc { margin: -2px 10px 8px 52px; font-size: 12px; line-height: 1.45; color: var(--text-soft); overflow-wrap: anywhere; }
-.afc-peek {
-  display: block; width: 100%; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--border);
-  background: var(--bg-sunken); color: inherit; text-align: left; cursor: zoom-in; position: relative;
-}
-.afc-peek.is-text pre {
-  margin: 0; padding: 8px 11px; max-height: 118px; overflow: hidden;
-  font: 11px/1.55 var(--font-mono); color: var(--text-soft); white-space: pre; tab-size: 2;
-}
-.afc-peek.is-text.has-more::after {
-  content: ""; position: absolute; inset: auto 0 0; height: 28px; pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--bg-sunken));
-}
-.afc-peek.is-image { display: grid; place-items: center; padding: 10px; }
-.afc-peek.is-image img {
-  max-width: 100%; max-height: 220px; border-radius: 6px; object-fit: contain;
-  background: repeating-conic-gradient(var(--bg-hover) 0 25%, var(--bg-raised) 0 50%) 0 0 / 14px 14px;
-}
-.afc-peek:hover { background: color-mix(in srgb, var(--bg-sunken) 70%, var(--bg-hover)); }
 .afc-saved {
   display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border);
   font-size: 11.5px; color: var(--success); background: color-mix(in srgb, var(--success-soft) 55%, var(--bg-raised)); min-width: 0;
@@ -95,7 +76,6 @@
   .afc-main { gap: 8px; }
   .afc-open { gap: 9px; }
   .afc-icon { flex-basis: 32px; height: 32px; }
-  .afc-desc { margin-left: 49px; }
 }
 
 /* ── terminal block (timeline + viewer) ────────────────────────────────── */
@@ -184,7 +164,7 @@
 .fv-link:hover { text-decoration-color: currentColor; }
 
 .fv-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-raised); }
-.fv-tabs { flex: 0 0 auto; display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); background: var(--bg); }
+.fv-tabs { position: relative; flex: 0 0 auto; display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); background: var(--bg); }
 .fv-tabs::-webkit-scrollbar { display: none; }
 .fv-tab { flex: 0 0 auto; display: flex; align-items: center; max-width: 220px; border-right: 1px solid var(--border); color: var(--text-muted); position: relative; }
 .fv-tab.is-active { background: var(--bg-raised); color: var(--text); }

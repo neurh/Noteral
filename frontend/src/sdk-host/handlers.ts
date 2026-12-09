@@ -63,6 +63,9 @@ import type { LayoutNode } from "../lib/panes";
 import { isGraphTab, isHomeTab, isCollectionTab, isTerminalTab, isVirtualTab, isWebTab, useAppStore } from "../store";
 import { collectionTitle } from "../lib/collectionTab";
 import { useBrowserStore } from "../browser/store";
+import { resolveInput, searchEngine } from "../browser/model";
+import { openExternal } from "../components/home/widgets";
+import { sandboxApi } from "../assistant/sandbox";
 import type { Caller } from "./spec";
 import type {
   ActivePage,
@@ -85,10 +88,11 @@ import type {
   TabInfo,
   WebPage,
   WebSearchResult,
+  WebImageSearchResult,
   WorkspaceInfo,
 } from "./types";
 
-export const SDK_VERSION = "2.3.6";
+export const SDK_VERSION = "2.3.7";
 
 /** Things only a running plugin frame can do (status items, panels, styles). */
 export interface PluginSurface {
@@ -125,6 +129,49 @@ type Params = Record<string, any>;
 type Handler = (params: Params, ctx: CallContext) => unknown;
 
 // ── shared helpers ─────────────────────────────────────────────────────────
+
+const WEB_IMAGE = /^(?:url\(\s*(["']?))?(https?:\/\/[^\s"')]+)\1?\s*\)?$/i;
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i;
+
+/**
+ * What pages.setCover / pages.create store for a cover. Web images are copied into the
+ * workspace (unless `save` is false) so the cover survives the site going away; the
+ * assistant may also pass "sandbox:<path>", an image in its chat's folder.
+ */
+async function resolveCover(input: string, pageId: string, ctx: CallContext, save: boolean): Promise<string> {
+  const raw = String(input ?? "").trim();
+  const sandboxPath = /^sandbox:(.+)$/i.exec(raw)?.[1]?.trim();
+  if (sandboxPath) {
+    const chatId = ctx.layer?.chatId;
+    if (ctx.caller !== "assistant" || !chatId) throw new Error("sandbox: covers are only available to the assistant.");
+    if (!IMAGE_FILE.test(sandboxPath)) throw new Error(`"${sandboxPath}" is not an image file (png, jpg, gif, webp, avif, bmp or svg).`);
+    const file = await sandboxApi.read(chatId, sandboxPath);
+    if (file.truncated) throw new Error("That image is too large for a cover.");
+    const workspace = requireWorkspace();
+    const name = sandboxPath.split("/").filter(Boolean).pop() || "cover.png";
+    const asset = await api.saveAsset(workspace.id, pageId, name, file.data);
+    return `upload:${asset.url}`;
+  }
+  const web = WEB_IMAGE.exec(raw)?.[2];
+  if (web && save) {
+    const workspace = requireWorkspace();
+    try {
+      const asset = await api.saveAssetFromUrl(workspace.id, pageId, web);
+      return `upload:${asset.url}`;
+    } catch (error) {
+      throw new Error(`The image could not be used as a cover: ${errorMessage(error)}. Try another image, or pass save: false to link to it instead.`);
+    }
+  }
+  const cover = normalizeCoverInput(raw);
+  if (cover === undefined) {
+    throw new Error(
+      `Can't show "${raw.slice(0, 80)}" as a cover. Use a hex color ("#4b7187"), a CSS color or gradient ` +
+        `("linear-gradient(135deg, #f6d5b8, #bf6b62)"), an http(s) image URL (web.searchImages finds one), an uploaded asset (/__assets/…) ` +
+        `or a built-in cover name from pages.listCovers ("Ocean wave"); "" clears it.`,
+    );
+  }
+  return cover;
+}
 
 export const store = () => useAppStore.getState();
 
@@ -1089,7 +1136,7 @@ export const HANDLERS: Record<string, Handler> = {
       .map(toPageInfo);
   },
   "pages.trash": () => store().trash.map(toPageInfo),
-  "pages.create": async (p) => {
+  "pages.create": async (p, ctx) => {
     requireWorkspace();
     const parentId = p.parentId ?? "";
     if (parentId) {
@@ -1100,7 +1147,8 @@ export const HANDLERS: Record<string, Handler> = {
     const meta = await store().createItem(kind, parentId, { open: false, title: p.title ?? "" });
     if (!meta) throw new Error("The page could not be created.");
     if (kind === "page" && p.markdown) await writeDocument(meta.id, p.markdown, "replace");
-    if (p.icon) await store().setPageAppearance(meta.id, p.icon, "");
+    const cover = p.cover ? await resolveCover(p.cover, meta.id, ctx, p.save !== false) : "";
+    if (p.icon || cover) await store().setPageAppearance(meta.id, p.icon ?? "", cover);
     if (kind === "page" && p.open !== false) await store().selectPage(meta.id);
     return pageInfoById(meta.id);
   },
@@ -1119,16 +1167,9 @@ export const HANDLERS: Record<string, Handler> = {
     const meta = requireMeta(p.pageId);
     await store().setPageAppearance(meta.id, p.icon, meta.cover ?? "");
   },
-  "pages.setCover": async (p) => {
+  "pages.setCover": async (p, ctx) => {
     const meta = requireMeta(p.pageId);
-    const cover = normalizeCoverInput(p.cover);
-    if (cover === undefined) {
-      throw new Error(
-        `Can't show "${String(p.cover).slice(0, 80)}" as a cover. Use a hex color ("#4b7187"), a CSS color or gradient ` +
-          `("linear-gradient(135deg, #f6d5b8, #bf6b62)"), an http(s) image URL, an uploaded asset (/__assets/…) ` +
-          `or a built-in cover name from pages.listCovers ("Ocean wave"); "" clears it.`,
-      );
-    }
+    const cover = await resolveCover(p.cover, meta.id, ctx, p.save !== false);
     await store().setPageAppearance(meta.id, meta.icon ?? "", cover);
     // The store reports failures as a toast and rolls back; tell the caller too.
     if ((store().pages.find((item) => item.id === meta.id)?.cover ?? "") !== cover) throw new Error("The cover could not be saved.");
@@ -1338,6 +1379,20 @@ export const HANDLERS: Record<string, Handler> = {
     if (meta.deletedAt) throw new Error(`"${displayTitle(meta.id)}" is in the trash. Restore it first.`);
     await store().selectPage(meta.id);
   },
+  "browser.open": async (p) => {
+    const location = resolveInput(String(p.url), searchEngine(useBrowserStore.getState().data.prefs));
+    if (!location) throw new Error("Give an address or words to search.");
+    if (p.external) {
+      if (!/^https?:\/\//i.test(location)) throw new Error("Only http(s) addresses open in the system browser.");
+      openExternal(location);
+      return { tabId: null, url: location };
+    }
+    const browser = useBrowserStore.getState();
+    const reuse = typeof p.tabId === "string" && isWebTab(p.tabId) && store().tabs.includes(p.tabId) ? p.tabId : undefined;
+    const tabId = browser.open(location, { tabId: reuse, background: Boolean(p.background) });
+    if (p.mode === "web" || p.mode === "reader") useBrowserStore.getState().setMode(tabId, p.mode);
+    return { tabId, url: location };
+  },
   "navigation.openHome": () => {
     store().openHomeTab();
   },
@@ -1515,6 +1570,25 @@ export const HANDLERS: Record<string, Handler> = {
       query: result.query,
       engine: result.engine,
       results: (result.results ?? []).map((item) => ({ title: item.title, url: item.url, snippet: item.snippet })),
+    };
+  },
+  "web.searchImages": async (p): Promise<WebImageSearchResult> => {
+    const orientation = p.orientation && p.orientation !== "any" ? String(p.orientation) : "";
+    const result = await api.webSearchImages(p.query, orientation, p.limit ?? 8);
+    return {
+      query: result.query,
+      engine: result.engine,
+      results: (result.results ?? []).map((item) => ({
+        title: item.title,
+        url: item.url,
+        thumbnail: item.thumbnail,
+        width: item.width,
+        height: item.height,
+        pageUrl: item.pageUrl,
+        creator: item.creator,
+        license: item.license,
+        source: item.source,
+      })),
     };
   },
   "web.fetch": async (p): Promise<WebPage> => {

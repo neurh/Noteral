@@ -38,20 +38,24 @@ type Client struct {
 	allowPrivate atomic.Bool
 
 	// Endpoints, overridable in tests.
-	ddgHTMLURL  string
-	ddgLiteURL  string
-	wikiAPIURL  string
-	wikiPageURL string // article base, title is appended
+	ddgHTMLURL    string
+	ddgLiteURL    string
+	wikiAPIURL    string
+	wikiPageURL   string // article base, title is appended
+	openverseURL  string
+	commonsAPIURL string
 }
 
 // New returns a Client that refuses to connect to private or local addresses.
 func New() *Client {
 	c := &Client{
-		userAgent:   browserUserAgent,
-		ddgHTMLURL:  "https://html.duckduckgo.com/html/",
-		ddgLiteURL:  "https://lite.duckduckgo.com/lite/",
-		wikiAPIURL:  "https://en.wikipedia.org/w/api.php",
-		wikiPageURL: "https://en.wikipedia.org/wiki/",
+		userAgent:     browserUserAgent,
+		ddgHTMLURL:    "https://html.duckduckgo.com/html/",
+		ddgLiteURL:    "https://lite.duckduckgo.com/lite/",
+		wikiAPIURL:    "https://en.wikipedia.org/w/api.php",
+		wikiPageURL:   "https://en.wikipedia.org/wiki/",
+		openverseURL:  "https://api.openverse.org/v1/images/",
+		commonsAPIURL: "https://commons.wikimedia.org/w/api.php",
 	}
 	dialer := &net.Dialer{
 		Timeout:   10 * time.Second,

@@ -38,18 +38,13 @@ import { ApprovalCard, ChangeList, QuestionCard, SourceList, ThinkingLoader, Tim
 import { canContinue, retryLabel } from "./retry";
 import { FileCards } from "./FileCards";
 import { FileViewer } from "./FileViewer";
+import { ChatStarters } from "./ExamplesGallery";
 import { onSandboxChange, sandboxApi } from "./sandbox";
 import { useFileViewer } from "./viewer";
 import { MODES } from "./tools";
-import type { AssistantMode, ChatMessage } from "./types";
+import type { ChatMessage } from "./types";
 
 const iso = (ms: number) => new Date(ms).toISOString();
-
-const SUGGESTIONS: Record<AssistantMode, string[]> = {
-  ask: ["Summarize this page", "What did I write about this last week?", "Search the web for recent news on this topic"],
-  edit: ["Turn my selection into a checklist", "Add a short summary at the top", "Create a meeting notes page for today"],
-  creator: ["Make the accent color forest green", "Add a status bar word goal of 1,000 words", "Use a serif font for reading"],
-};
 
 export function AssistantPanel() {
   const init = useAssistant((state) => state.init);
@@ -264,10 +259,7 @@ function ChatView() {
 }
 
 function EmptyChat({ hasProvider }: { hasProvider: boolean }) {
-  const mode = useAssistant((state) => state.settings.mode);
-  const send = useAssistant((state) => state.send);
   const setView = useAssistant((state) => state.setView);
-  const info = MODES.find((item) => item.id === mode)!;
   if (!hasProvider) {
     return (
       <div className="assistant-empty">
@@ -277,19 +269,7 @@ function EmptyChat({ hasProvider }: { hasProvider: boolean }) {
       </div>
     );
   }
-  return (
-    <div className="assistant-empty">
-      <h4>{info.label} mode</h4>
-      <p>{info.summary}</p>
-      <div className="assistant-suggestions">
-        {SUGGESTIONS[mode].map((text) => (
-          <button key={text} type="button" className="assistant-suggestion" onClick={() => void send(text)}>
-            {text}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  return <ChatStarters />;
 }
 
 /** Where a compaction summary replaced the messages above it; opens to show the summary. */

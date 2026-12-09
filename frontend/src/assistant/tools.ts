@@ -28,7 +28,7 @@ export const MODES: ModeInfo[] = [
 ];
 
 /** Methods that only navigate or display; never worth an approval prompt. */
-const HARMLESS = new Set(["ui.notify", "navigation.openPage", "navigation.openHome", "navigation.back", "navigation.forward", "editor.scrollToBlock", "editor.openFind", "layout.openOverlay"]);
+const HARMLESS = new Set(["ui.notify", "navigation.openPage", "navigation.openHome", "browser.open", "navigation.back", "navigation.forward", "editor.scrollToBlock", "editor.openFind", "layout.openOverlay"]);
 
 export function methodsFor(mode: AssistantMode, settings: Pick<AssistantSettings, "webAccess">): MethodSpec[] {
   const tiers = MODE_TIERS[mode];
@@ -54,10 +54,10 @@ export const LOAD_TOOL = "tools.load";
 
 const CORE_READ = [
   "search.query", "pages.list", "pages.get", "pages.read", "editor.getActive", "editor.getMarkdown", "editor.getSelection",
-  "databases.list", "databases.getSchema", "databases.queryRows", "web.search", "web.fetch", "ui.ask", "source.list", "source.get",
+  "databases.list", "databases.getSchema", "databases.queryRows", "web.search", "web.fetch", "web.searchImages", "browser.open", "ui.ask", "source.list", "source.get",
 ];
 const CORE_CONTENT = [
-  "pages.create", "pages.edit", "pages.write", "pages.append", "pages.rename", "editor.insertMarkdown", "editor.replaceBlocks",
+  "pages.create", "pages.edit", "pages.write", "pages.append", "pages.rename", "pages.setIcon", "pages.setCover", "editor.insertMarkdown", "editor.replaceBlocks",
   "databases.create", "databases.embed", "databases.addProperty", "databases.addRows", "databases.updateRows", "navigation.openPage",
 ];
 const CORE_APP = ["source.edit", "appearance.get", "appearance.setTokens", "appearance.addCss", "plugins.list", "plugins.getSource", "plugins.edit", "plugins.docs"];
@@ -78,6 +78,7 @@ const GROUP_INFO: Record<string, string> = {
   databases: "properties, formulas, rows, views (table/board/calendar/gallery/list/chart/custom), filters, sorts, grouping, custom property types (registerPropertyType: own cell look, editor, options)",
   workspaces: "switch/create workspaces",
   navigation: "open pages, back/forward",
+  browser: "open web addresses in the app's browser",
   tabs: "open tabs",
   layout: "split panes, panels, overlays",
   search: "full-text search",
@@ -88,7 +89,7 @@ const GROUP_INFO: Record<string, string> = {
   commands: "list/run app commands",
   ui: "notify, confirm, prompt, pick, status, panels, floating overlays above the app (setOverlay: HUDs, timers, sticky notes, full-window effects)",
   clipboard: "read/write clipboard",
-  web: "web search and fetch",
+  web: "web search, image search (photos for covers) and fetch",
   network: "HTTP requests",
   sidebar: "right-sidebar tabs (HTML/Markdown views), groups",
   statusBar: "status bar widgets: text/icon/badge/progress/HTML, width auto/fill/%, a popup on click, live updateWidget",
@@ -219,6 +220,10 @@ const VERBS: Record<string, [string, string]> = {
   "databases.updateRows": ["Updating rows", "Updated rows"],
   "web.search": ["Searching the web", "Searched the web"],
   "web.fetch": ["Reading", "Read"],
+  "web.searchImages": ["Searching for images", "Searched for images"],
+  "browser.open": ["Opening in the browser", "Opened in the browser"],
+  "pages.setCover": ["Setting the cover", "Set the cover"],
+  "pages.setIcon": ["Setting the icon", "Set the icon"],
   "editor.getMarkdown": ["Reading the page", "Read the page"],
   "editor.getBlocks": ["Reading blocks", "Read blocks"],
   "editor.getSelection": ["Reading the selection", "Read the selection"],
@@ -268,7 +273,7 @@ export function toolHint(name: string, args: Record<string, unknown>): string {
     }
     return "";
   };
-  if (name === "web.fetch") {
+  if (name === "web.fetch" || name === "browser.open") {
     const url = pick("url");
     try {
       const parsed = new URL(url);
@@ -303,7 +308,7 @@ export function toolSpec(name: string): MethodSpec | undefined {
 /** Read-only lookups that can safely run at the same time as others in the same turn. */
 export function canRunInParallel(name: string): boolean {
   if (name === "agents.run" || name === LOAD_TOOL) return true;
-  if (name.startsWith("ui.") || name.startsWith("navigation.") || name.startsWith("tabs.")) return false;
+  if (name.startsWith("ui.") || name.startsWith("navigation.") || name.startsWith("tabs.") || name.startsWith("browser.")) return false;
   const spec = METHODS.find((method) => method.name === name);
   return spec?.tier === "read" && !spec.confirm;
 }

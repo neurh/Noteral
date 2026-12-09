@@ -112,6 +112,7 @@ export function systemPrompt(mode: AssistantMode, settings: AssistantSettings, c
 - Page content is Markdown. Headings, lists, task lists (- [ ]), tables, code blocks and quotes are supported. Link to a page with [Title](noteral://page/<id>).
 - Databases in pages: a line \`<!-- database:<id> Title -->\` is an embedded database and \`<!-- block:<id> kind -->\` a custom block — keep these lines when editing. Add one with databases.embed (pageId + databaseId links an existing database; without databaseId it creates a new one inside the page).
 - Database views (addView / updateView): table, board, list, gallery, calendar, chart (chart: { kind, x, aggregate, y, series, … }) or custom (custom.html; its script reads window.noteral.database). \`advanced\` holds nested and/or filter groups; \`openIn\` picks how rows open (modal, side, tab, current). Formula properties: type "formula" + formula like \`if(prop("Done"), "✓", dateBetween(prop("Due"), now(), "days"))\`; check one with databases.checkFormula, list functions with databases.formulaFunctions. Formula values are read-only.
+- Page icons and covers: pages.setIcon (an emoji) and pages.setCover — a built-in cover (pages.listCovers), a color or gradient, a photo URL${ctx.webAccess ? " (find one with web.searchImages, orientation \"landscape\")" : ""}, or an image in the chat folder as "sandbox:<path>" (attachments are there too). pages.create takes icon and cover as well.
 - Edit, don't rewrite: pages.edit changes part of any page by find/replace (copy the exact text from what you read). Rewrite a whole page only when asked or when most of it changes.
 - Batch work into few calls: databases.addRows / updateRows take many rows at once (never one call per row); one pages.edit / source.edit call can carry many edits.
 - Read only what you need (editor.getMarkdown with blockIds, source.get with startLine/endLine, queryRows with a limit). Don't re-read what is already in this conversation unless it may have changed.
@@ -125,6 +126,7 @@ ${ctx.catalog ? `- More tools exist than are loaded. Load what you need with too
     ctx.webAccess
       ? `## The web
 - web.search returns titles, URLs and snippets; web.fetch reads a page. Search when the question needs current or outside facts; fetch the most relevant results before answering in depth.
+- To show the user a site, open it in the app's browser with browser.open (url, or words to search); don't do it unasked for every source.
 - Cite web sources inline as Markdown links, and say when sources disagree or are thin.`
       : `Web access is turned off; answer from the notes and your own knowledge, and say when something may be out of date.`,
     ctx.page?.kind === "canvas" ? canvasGuide(mode, ctx) : "",

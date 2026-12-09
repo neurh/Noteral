@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { base64ToBytes, sandboxApi, textToBase64 } from "./sandbox";
 import type { ArchiveEntry } from "./sandbox";
 import type { ShownFile } from "./builtins";
+import type { Mention } from "./mentions";
 
 export type ViewerSource = { kind: "inline"; file: ShownFile } | { kind: "sandbox"; path: string } | { kind: "member"; archive: ViewerDoc; member: string };
 
@@ -29,6 +30,33 @@ export interface LoadedDoc {
 
 /** How much of a file the viewer reads for a preview. */
 export const PREVIEW_BYTES = 8 * 1024 * 1024;
+
+/** A mention for the chat composer, so the user can point the assistant at a file. */
+export function docMention(doc: ViewerDoc): Mention {
+  const size = doc.dir ? "" : ` (${formatSize(doc.size)})`;
+  const src = doc.source;
+  if (src.kind === "sandbox") {
+    return {
+      kind: "file",
+      id: `sandbox:${src.path}`,
+      label: doc.name,
+      content: doc.dir
+        ? `The folder ${src.path || "."}/ in this chat's sandbox. List it with sandbox.run (ls).`
+        : `The file ${src.path}${size} in this chat's sandbox. Read it with sandbox.run (cat, head…) before working with it.`,
+    };
+  }
+  if (src.kind === "member") {
+    const archive = src.archive.source.kind === "sandbox" ? src.archive.source.path : src.archive.name;
+    return { kind: "file", id: `member:${archive}:${src.member}`, label: doc.name, content: `${src.member}${size} inside the archive ${archive} in this chat's sandbox. Read that member with sandbox.run without extracting everything.` };
+  }
+  return { kind: "file", id: doc.key, label: doc.name, content: `The file "${doc.name}"${size} you showed earlier in this chat (assistant.showFiles).` };
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 export function sandboxDoc(path: string, size: number, dir = false): ViewerDoc {
   const clean = path.replace(/^\.?\/+/, "").replace(/\/+$/, "");
@@ -157,6 +185,8 @@ interface ViewerState {
   close: () => void;
   openTab: (doc: ViewerDoc) => void;
   closeTab: (key: string) => void;
+  /** Closes several tabs at once (close others, to the right, all). */
+  closeTabs: (keys: string[]) => void;
   /** Drops tabs whose sandbox file is gone. */
   prune: (paths: Set<string>) => void;
 }
@@ -192,6 +222,15 @@ export const useFileViewer = create<ViewerState>((set, get) => ({
     if (index < 0) return;
     const next = tabs.filter((tab) => tab.key !== key);
     set({ tabs: next, active: active === key ? (next[index] ?? next[index - 1] ?? null)?.key ?? null : active });
+  },
+  closeTabs: (keys) => {
+    const drop = new Set(keys);
+    const { tabs, active } = get();
+    const next = tabs.filter((tab) => !drop.has(tab.key));
+    if (next.length === tabs.length) return;
+    const index = Math.max(0, tabs.findIndex((tab) => tab.key === active));
+    const fallback = next.find((tab) => tabs.indexOf(tab) >= index) ?? next[next.length - 1] ?? null;
+    set({ tabs: next, active: active && !drop.has(active) ? active : (fallback?.key ?? null) });
   },
   prune: (paths) => {
     const alive = (doc: ViewerDoc): boolean =>

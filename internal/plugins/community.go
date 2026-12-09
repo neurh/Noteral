@@ -21,6 +21,13 @@ import (
 // Plugin authors add themselves with a pull request (see docs/plugins/publishing.md).
 const DefaultRegistryURL = "https://raw.githubusercontent.com/neurh/noteral-plugins/main/registry/community-plugins.json"
 
+// RegistryURL is the registry Noteral reads: NOTERAL_REGISTRY_URL when set
+// (a mirror, a team's own list, or a local file server for testing), otherwise
+// DefaultRegistryURL.
+func RegistryURL() string {
+	return envOr("NOTERAL_REGISTRY_URL", DefaultRegistryURL)
+}
+
 const (
 	maxRegistryBytes   = 4 << 20
 	maxRegistryEntries = 5000
@@ -180,7 +187,7 @@ func ParseRegistry(data []byte) ([]RegistryEntry, int, error) {
 func (m *Manager) FetchRegistry(rawURL string) (RegistryResult, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
-		rawURL = DefaultRegistryURL
+		rawURL = RegistryURL()
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

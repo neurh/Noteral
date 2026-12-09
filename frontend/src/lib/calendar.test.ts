@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { PageMeta, PageTasks } from "./api";
-import { addMonths, dailyNotesByDay, dayLabel, dayTitle, firstDayOfWeek, monthGrid, moveSelection, pagesCreatedOn, tasksByDay, weekdayNames } from "./calendar";
+import {
+  activityByDay,
+  addMonths,
+  dailyNotesByDay,
+  dayLabel,
+  dayTitle,
+  firstDayOfWeek,
+  monthGrid,
+  moveSelection,
+  overdueTasks,
+  pagesCreatedOn,
+  pagesEditedOn,
+  relativeDayName,
+  tasksByDay,
+  upcomingDays,
+  weekdayNames,
+} from "./calendar";
+import type { DayTask } from "./calendar";
+import { quickTaskText, taskTitle, typedTaskDate } from "./calendar";
 import { dailyNoteTitle } from "./dailyNotes";
 
 const key = (date: Date) => dailyNoteTitle(date);
@@ -109,3 +127,108 @@ describe("pagesCreatedOn", () => {
     expect(result.pages.map((page) => page.id)).toEqual(["b"]);
   });
 });
+
+describe("pagesEditedOn", () => {
+  it("lists pages edited that day but started before it, newest edit first", () => {
+    const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();
+    const edited = (id: string, created: string, updated: string, kind = "page") => ({ ...meta(id, id, "", kind, created), updatedAt: updated }) as PageMeta;
+    const pages = [
+      edited("old-morning", at(1, 9), at(5, 9)),
+      edited("old-evening", at(2, 9), at(5, 21)),
+      edited("new", at(5, 8), at(5, 22)),
+      edited("folder", at(1, 9), at(5, 10), "folder"),
+      edited("other-day", at(1, 9), at(4, 10)),
+      edited("note", at(1, 9), at(5, 11)),
+    ];
+    const result = pagesEditedOn(pages, new Date(2026, 11, 5), new Set(["note"]));
+    expect(result.total).toBe(2);
+    expect(result.pages.map((page) => page.id)).toEqual(["old-evening", "old-morning"]);
+  });
+});
+
+describe("agenda", () => {
+  const task = (id: string): DayTask => ({ page: { id: "p", title: "P" }, task: { blockId: id, text: id, checked: false } }) as unknown as DayTask;
+  const due = new Map<string, DayTask[]>([
+    ["2026-12-01", [task("a")]],
+    ["2026-11-20", [task("b")]],
+    ["2026-12-05", [task("today")]],
+    ["2026-12-06", [task("c"), task("d")]],
+    ["2026-12-12", [task("e")]],
+    ["2026-12-13", [task("later")]],
+  ]);
+  const today = new Date(2026, 11, 5, 15);
+
+  it("collects overdue tasks, oldest first", () => {
+    expect(overdueTasks(due, today).map((item) => item.task.blockId)).toEqual(["b", "a"]);
+  });
+
+  it("lists the next seven days that have something due", () => {
+    const days = upcomingDays(due, today);
+    expect(days.map((day) => day.key)).toEqual(["2026-12-06", "2026-12-12"]);
+    expect(days[0].tasks).toHaveLength(2);
+  });
+});
+
+describe("activityByDay", () => {
+  it("counts each page once per day it was started or edited", () => {
+    const pages = [
+      { ...meta("a", "A", "", "page", new Date(2026, 11, 1, 9).toISOString()), updatedAt: new Date(2026, 11, 1, 18).toISOString() },
+      { ...meta("b", "B", "", "page", new Date(2026, 11, 1, 10).toISOString()), updatedAt: new Date(2026, 11, 3, 10).toISOString() },
+      meta("f", "F", "", "folder", new Date(2026, 11, 1, 9).toISOString()),
+    ] as PageMeta[];
+    const counts = activityByDay(pages);
+    expect(counts.get("2026-12-01")).toBe(2);
+    expect(counts.get("2026-12-03")).toBe(1);
+    expect(counts.size).toBe(2);
+  });
+});
+
+describe("relativeDayName", () => {
+  it("names nearby days and dates the rest", () => {
+    const today = new Date(2026, 11, 9, 23);
+    expect(relativeDayName(new Date(2026, 11, 9, 1), today, "en-US")).toBe("Today");
+    expect(relativeDayName(new Date(2026, 11, 10), today, "en-US")).toBe("Tomorrow");
+    expect(relativeDayName(new Date(2026, 11, 8), today, "en-US")).toBe("Yesterday");
+    expect(relativeDayName(new Date(2026, 11, 11), today, "en-US")).toBe("Fri, Dec 11");
+    expect(relativeDayName(new Date(2027, 0, 4), today, "en-US")).toBe("Mon, Jan 4, 2027");
+  });
+});
+
+describe("typedTaskDate", () => {
+  const now = new Date(2026, 11, 9); // Wednesday
+  it("reads @words the way the @ menu does", () => {
+    expect(typedTaskDate("Call the dentist @tomorrow", now)).toEqual({ text: "Call the dentist", day: new Date(2026, 11, 10) });
+    expect(typedTaskDate("Pay rent @fri", now)?.day).toEqual(new Date(2026, 11, 11));
+    expect(typedTaskDate("Review draft @in 3 days please", now)).toEqual({ text: "Review draft please", day: new Date(2026, 11, 12) });
+    expect(typedTaskDate("@2026-12-24 Launch", now)).toEqual({ text: "Launch", day: new Date(2026, 11, 24) });
+  });
+  it("leaves other @ text alone", () => {
+    expect(typedTaskDate("Email sam@example.com", now)).toBeNull();
+    expect(typedTaskDate("Ask @zed", now)).toBeNull();
+    expect(typedTaskDate("No date here", now)).toBeNull();
+  });
+});
+
+describe("taskTitle", () => {
+  it("drops the written date, and an @ in front of it", () => {
+    expect(taskTitle("Call Sam Dec 10, 2026")).toBe("Call Sam");
+    expect(taskTitle("Plan the quarter @2026-12-15")).toBe("Plan the quarter");
+    expect(taskTitle("No date here")).toBe("No date here");
+  });
+});
+
+describe("quickTaskText", () => {
+  const now = new Date(2026, 11, 9, 10);
+  const format = (key: string) => `<${key}>`;
+  it("adds the picked day", () => {
+    expect(quickTaskText("Water the plants", new Date(2026, 11, 15), format, now)).toBe("Water the plants <2026-12-15>");
+  });
+  it("lets a typed @date win, without leaving the @", () => {
+    expect(quickTaskText("Book flights @2026-12-15", now, format, now)).toBe("Book flights <2026-12-15>");
+    expect(quickTaskText("Call the dentist @tomorrow", now, format, now)).toBe("Call the dentist <2026-12-10>");
+  });
+  it("keeps a date already written out", () => {
+    expect(quickTaskText("Report due Dec 18, 2026", now, format, now)).toBe("Report due Dec 18, 2026");
+  });
+});
+

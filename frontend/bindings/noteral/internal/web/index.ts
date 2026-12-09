@@ -3,6 +3,8 @@
 
 export type {
     BrowsePage,
+    ImageResult,
+    ImageSearchResponse,
     Link,
     Page,
     Request,

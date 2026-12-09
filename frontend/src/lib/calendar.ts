@@ -1,10 +1,11 @@
 /**
  * The Calendar view: a month grid of days, marking the days that have a daily note and the
- * days that open tasks are due. Pure helpers; CalendarDialog draws them.
+ * days that open tasks are due. Pure helpers; CalendarDialog and the Calendar sidebar tab draw them.
  */
 import type { PageMeta, PageTasks, TaskItem } from "./api";
 import { addDays, dailyNoteTitle, findDailyNote, findJournalFolder, parseDailyNoteTitle } from "./dailyNotes";
-import { taskDueDate } from "./taskDates";
+import { mentionDates } from "./mentionSearch";
+import { findTaskDate, taskDueDate } from "./taskDates";
 
 /** 0 = Sunday … 6 = Saturday: the first column of the grid for a locale. */
 export function firstDayOfWeek(locale?: string): number {
@@ -156,4 +157,122 @@ export function pagesCreatedOn(pages: readonly PageMeta[], day: Date, skip?: Rea
     .filter((page) => page.kind !== "folder" && !skip?.has(page.id) && page.createdAt && sameDay(new Date(page.createdAt), day))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
   return { pages: matching.slice(0, limit), total: matching.length };
+}
+
+/** Pages (not folders) last edited on the local day but started earlier, newest first, leaving out `skip`. */
+export function pagesEditedOn(pages: readonly PageMeta[], day: Date, skip?: ReadonlySet<string>, limit = 8): { pages: PageMeta[]; total: number } {
+  const matching = pages
+    .filter(
+      (page) =>
+        page.kind !== "folder" &&
+        !skip?.has(page.id) &&
+        page.updatedAt &&
+        sameDay(new Date(page.updatedAt), day) &&
+        !(page.createdAt && sameDay(new Date(page.createdAt), day)),
+    )
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+  return { pages: matching.slice(0, limit), total: matching.length };
+}
+
+/** Open tasks due before `today`, oldest first. */
+export function overdueTasks(due: ReadonlyMap<string, DayTask[]>, today: Date): DayTask[] {
+  const todayKey = dayKey(today);
+  return [...due.keys()]
+    .filter((key) => key < todayKey)
+    .sort()
+    .flatMap((key) => due.get(key) ?? []);
+}
+
+export interface AgendaDay {
+  key: string;
+  day: Date;
+  tasks: DayTask[];
+}
+
+/** The days after `from` (up to `days` of them) that have open tasks due, in order. */
+export function upcomingDays(due: ReadonlyMap<string, DayTask[]>, from: Date, days = 7): AgendaDay[] {
+  const out: AgendaDay[] = [];
+  for (let i = 1; i <= days; i++) {
+    const day = addDays(from, i);
+    const key = dayKey(day);
+    const tasks = due.get(key);
+    if (tasks?.length) out.push({ key, day, tasks });
+  }
+  return out;
+}
+
+/** How busy each day of the grid was: pages started or edited, by day key. */
+export function activityByDay(pages: readonly PageMeta[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const bump = (iso: string | undefined, seen: Set<string>) => {
+    if (!iso) return;
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return;
+    const key = dayKey(date);
+    if (seen.has(key)) return;
+    seen.add(key);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  };
+  for (const page of pages) {
+    if (page.kind === "folder") continue;
+    const seen = new Set<string>();
+    bump(page.createdAt, seen);
+    bump(page.updatedAt, seen);
+  }
+  return counts;
+}
+
+/** "Today", "Tomorrow", "Yesterday", or a short weekday + date ("Fri, Dec 11"). */
+export function relativeDayName(day: Date, today: Date = new Date(), locale?: string): string {
+  const diff = Math.round((new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  const options: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
+  if (day.getFullYear() !== today.getFullYear()) options.year = "numeric";
+  return day.toLocaleDateString(locale, options);
+}
+
+/**
+ * Reads a typed "@date" from quick-add text, as the editor's @ menu would resolve it:
+ * "Call Sam @tomorrow", "Pay rent @fri", "Review @in 3 days", "@2026-12-24 Launch".
+ * Returns the text without the @ part and the day, or null when nothing names a date.
+ */
+export function typedTaskDate(text: string, now = new Date()): { text: string; day: Date } | null {
+  const at = /(^|\s)@([^\s@]+(?:\s+[^\s@]+){0,2})/g;
+  for (const match of text.matchAll(at)) {
+    const words = match[2].split(/\s+/);
+    // Try the longest phrase first ("in 3 days" before "in").
+    for (let count = words.length; count >= 1; count--) {
+      const phrase = words.slice(0, count).join(" ");
+      const hit = mentionDates(phrase, now).find((item) => !item.withTime);
+      if (!hit || phrase.length < 2) continue;
+      const start = (match.index ?? 0) + match[1].length;
+      const end = start + 1 + phrase.length;
+      const rest = `${text.slice(0, start)}${text.slice(end)}`.replace(/\s{2,}/g, " ").trim();
+      return { text: rest, day: hit.date };
+    }
+  }
+  return null;
+}
+
+/** A task's line without its written date ("Call Sam Dec 10, 2026" → "Call Sam"). */
+export function taskTitle(text: string): string {
+  const found = findTaskDate(text);
+  if (!found) return text;
+  // An "@" left in front of the date ("Plan @2026-12-15") goes with it.
+  const before = text.slice(0, found.start).replace(/(^|\s)@$/, "$1");
+  return `${before}${text.slice(found.end)}`.replace(/\s{2,}/g, " ").trim();
+}
+
+/**
+ * The line a quick-added task is saved as, with its due date written the way the @ menu
+ * writes it: a typed "@fri" wins over the picked day, a date already written out is kept, and
+ * otherwise the picked day is added. `format` turns a day key into the written date.
+ */
+export function quickTaskText(text: string, day: Date, format: (key: string) => string, now = new Date()): string {
+  const typed = typedTaskDate(text, now);
+  if (typed) return `${typed.text || text} ${format(dailyNoteTitle(typed.day))}`;
+  if (findTaskDate(text)) return text;
+  return `${text} ${format(dailyNoteTitle(day))}`;
 }

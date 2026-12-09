@@ -48,7 +48,7 @@ func (s *AppService) GetPluginEnvironment() PluginEnvironment {
 	return PluginEnvironment{
 		AppVersion:         Version,
 		SDKVersion:         plugins.SDKVersion,
-		DefaultRegistryURL: plugins.DefaultRegistryURL,
+		DefaultRegistryURL: plugins.RegistryURL(),
 		AllowedPermissions: plugins.AllowedPermissions(),
 		PluginsDirectory:   s.info.PluginsDir,
 	}
@@ -210,7 +210,7 @@ func (s *AppService) InstallCatalogPlugin(id string, approved []string) (plugins
 func (s *AppService) FetchCommunityRegistry(rawURL string) (plugins.RegistryResult, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
-		rawURL = plugins.DefaultRegistryURL
+		rawURL = plugins.RegistryURL()
 	}
 	return s.plugins.FetchRegistry(rawURL)
 }

@@ -73,7 +73,6 @@ export function showFilesToolDef(): ToolDef {
               path: { type: "string", description: "A file or folder in the sandbox folder, e.g. “out/report.zip”, instead of `content`. `name` defaults to its file name.", maxLength: 400 },
               encoding: { type: "string", enum: ["text", "base64"], description: "Default text." },
               mimeType: { type: "string", description: "Optional, e.g. text/csv or image/png. Guessed from the name when left out." },
-              description: { type: "string", description: "Optional one-line note shown under the name.", maxLength: 200 },
             },
             required: [],
           },
