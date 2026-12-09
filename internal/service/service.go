@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the application version displayed in Settings/About.
-const Version = "0.1.4"
+const Version = "0.1.5"
 
 // AppService is bound to the webview.
 type AppService struct {

@@ -344,7 +344,7 @@ export function SettingsDialog() {
                   <h4>Noteral</h4>
                   <p>Notes with a little more room to think.</p>
                 </div>
-                <span className="about-version">v{bootstrap?.version ?? "0.1.4"}</span>
+                <span className="about-version">v{bootstrap?.version ?? "0.1.5"}</span>
               </div>
 
               <UpdateSettings />
