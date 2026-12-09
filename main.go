@@ -18,6 +18,7 @@ import (
 
 	"noteral/internal/assets"
 	"noteral/internal/datadir"
+	"noteral/internal/desktop"
 	"noteral/internal/embedhost"
 	"noteral/internal/gstcodecs"
 	"noteral/internal/plugins"
@@ -106,14 +107,14 @@ func main() {
 	service.StartTerminals(app)
 
 	geometry, hasGeometry := st.WindowGeometry()
-	width, height := restoredSize(geometry, hasGeometry)
+	width, height := desktop.RestoredSize(geometry, hasGeometry)
 	windowOptions := application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "Noteral",
 		Width:            width,
 		Height:           height,
-		MinWidth:         minWindowWidth,
-		MinHeight:        minWindowHeight,
+		MinWidth:         desktop.MinWindowWidth,
+		MinHeight:        desktop.MinWindowHeight,
 		URL:              "/",
 		BackgroundColour: application.NewRGB(250, 248, 244),
 		Frameless:        runtime.GOOS != "darwin",
@@ -137,8 +138,8 @@ func main() {
 	window := app.Window.NewWithOptions(windowOptions)
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		application.InvokeSync(enableFrameCORS)
-		application.InvokeSync(enableSpellChecking)
+		application.InvokeSync(desktop.EnableFrameCORS)
+		application.InvokeSync(desktop.EnableSpellChecking)
 		if hasGeometry {
 			// Never leave a hidden window stuck: show it after a short wait
 			// even if placing it failed part way.
@@ -155,15 +156,15 @@ func main() {
 	// applies to the browser frames that load after that.
 	var directFrameOnce sync.Once
 	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-		directFrameOnce.Do(func() { application.InvokeSync(func() { injectDirectFrameScript(window) }) })
+		directFrameOnce.Do(func() { application.InvokeSync(func() { desktop.InjectDirectFrameScript(window) }) })
 	})
 
 	prepareQuit, abortQuit := setupCloseFlush(app, window, svc, st)
 	setupUpdates(app, svc, st, info, prepareQuit, abortQuit)
-	bindEditKeys(app, window)
-	app.Event.On(zoomEvent, func(event *application.CustomEvent) {
+	desktop.BindEditKeys(app, window)
+	app.Event.On(desktop.ZoomEvent, func(event *application.CustomEvent) {
 		if zoom, ok := event.Data.(float64); ok {
-			setWindowZoom(window, zoom)
+			desktop.SetZoom(window, zoom)
 		}
 	})
 	go maybeStartDevAssetServer(assetManager)
@@ -194,11 +195,11 @@ func parseDataDir(args []string) string {
 // Wayland ignores client positioning, so there the compositor decides.
 func restoreWindow(app *application.App, window *application.WebviewWindow, g store.WindowGeometry) {
 	screens := app.Screen.GetAll()
-	areas := make([]screenRect, 0, len(screens))
+	areas := make([]desktop.ScreenRect, 0, len(screens))
 	for _, screen := range screens {
-		areas = append(areas, screenRect{X: screen.WorkArea.X, Y: screen.WorkArea.Y, Width: screen.WorkArea.Width, Height: screen.WorkArea.Height})
+		areas = append(areas, desktop.ScreenRect{X: screen.WorkArea.X, Y: screen.WorkArea.Y, Width: screen.WorkArea.Width, Height: screen.WorkArea.Height})
 	}
-	x, y, center, maximise := restorePlan(g, areas)
+	x, y, center, maximise := desktop.RestorePlan(g, areas)
 	if center {
 		window.Center()
 	} else {
@@ -219,7 +220,7 @@ func saveWindowGeometry(window *application.WebviewWindow, st *store.Store) {
 	previous, hadPrevious := st.WindowGeometry()
 	x, y := window.Position()
 	width, height := window.Size()
-	g := closingGeometry(previous, hadPrevious, window.IsMaximised(), x, y, width, height)
+	g := desktop.ClosingGeometry(previous, hadPrevious, window.IsMaximised(), x, y, width, height)
 	if err := st.SetWindowGeometry(g); err != nil {
 		log.Printf("Noteral could not save the window size: %v", err)
 	}

@@ -1,4 +1,4 @@
-package main
+package desktop
 
 import (
 	"math"
@@ -8,20 +8,20 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// zoomEvent carries the interface zoom the frontend asks for (Ctrl/⌘ plus,
+// ZoomEvent carries the interface zoom the frontend asks for (Ctrl/⌘ plus,
 // minus and 0, or the control in Settings).
-const zoomEvent = "noteral:zoom"
+const ZoomEvent = "noteral:zoom"
 
 func init() {
-	application.RegisterEvent[float64](zoomEvent)
+	application.RegisterEvent[float64](ZoomEvent)
 }
 
-// setWindowZoom zooms the window's webview. Wails keeps frameless windows at
+// SetZoom zooms the window's webview. Wails keeps frameless windows at
 // 100% or more (their drag and resize regions were once not adjusted for
 // zoom). Noteral's title bar and resize edges are handled by the page, in CSS
 // pixels, so they scale with the zoom and zooming out is safe: below 100% the
 // zoom is applied on the webview directly.
-func setWindowZoom(window *application.WebviewWindow, zoom float64) {
+func SetZoom(window *application.WebviewWindow, zoom float64) {
 	if math.IsNaN(zoom) || math.IsInf(zoom, 0) {
 		return
 	}

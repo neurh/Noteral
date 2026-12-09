@@ -1,6 +1,6 @@
 //go:build (!linux && !windows) || android || server
 
-package main
+package desktop
 
 import "reflect"
 

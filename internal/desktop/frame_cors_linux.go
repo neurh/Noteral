@@ -1,6 +1,6 @@
 //go:build linux && !android && !server
 
-package main
+package desktop
 
 import (
 	"log"
@@ -15,12 +15,12 @@ var webkitLibraries = []string{"libwebkitgtk-6.0.so.4", "libwebkit2gtk-4.1.so.0"
 // this never brings in a second WebKit next to the one Wails uses.
 const rtldNoload = 0x4
 
-// enableFrameCORS lets in-app browser pages read from the app's resource
+// EnableFrameCORS lets in-app browser pages read from the app's resource
 // proxy. Those pages run in an opaque origin, so module scripts, fonts and
 // fetches they make to the app's wails:// scheme are cross-origin requests,
 // which WebKitGTK refuses for custom schemes unless the scheme is marked as
 // CORS-enabled. The proxy answers with the CORS headers that make them work.
-func enableFrameCORS() {
+func EnableFrameCORS() {
 	for _, name := range webkitLibraries {
 		lib, err := purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_GLOBAL|rtldNoload)
 		if err != nil || lib == 0 {

@@ -1,6 +1,6 @@
 //go:build linux && !android && !server
 
-package main
+package desktop
 
 import (
 	"log"
@@ -10,12 +10,12 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// enableSpellChecking turns on WebKitGTK's spell checker, which ships
+// EnableSpellChecking turns on WebKitGTK's spell checker, which ships
 // switched off, with dictionaries for the user's locale (see
 // spellLanguages). The editor's spellcheck attribute, which follows the
 // Spellcheck setting, still decides whether words are underlined. Uses the
 // WebKit Wails already loaded (rtldNoload); must run on the main thread.
-func enableSpellChecking() {
+func EnableSpellChecking() {
 	for _, name := range webkitLibraries {
 		lib, err := purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_GLOBAL|rtldNoload)
 		if err != nil || lib == 0 {

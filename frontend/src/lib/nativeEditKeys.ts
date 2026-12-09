@@ -3,7 +3,7 @@
  *
  * On Linux the Wails GTK window keeps Ctrl+Z and Ctrl+Shift+Z from WebKit, so
  * the editor's own history (ProseMirror) never got them and undo did nothing
- * in pages. The window now sends `noteral:edit-key` instead (edit_keys_linux.go)
+ * in pages. The window now sends `noteral:edit-key` instead (internal/desktop/edit_keys_linux.go)
  * and this replays the key where the focus is, so every handler that owns
  * Ctrl+Z (the page editor, the home layout editor, formula fields, toast
  * Undo) runs as if the key had arrived. A plain text field with no handler

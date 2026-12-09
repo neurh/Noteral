@@ -128,7 +128,7 @@ the frame went. Result links (Google's `/goto?url=…` tokens) navigated inside
 the frame.
 
 Fix: on WebKitGTK the webview runs `internal/web/frame_direct.js` in every
-frame (`frame_direct_linux.go`, added once the window's runtime is ready). It
+frame (`internal/desktop/frame_direct_linux.go`, added once the window's runtime is ready). It
 only acts in a browser page frame on google.com / bing.com (www. or not):
 - reports each page and title (`type: "direct"`); the store
   (`directMessage`) moves the address bar, history and tab title with it, the

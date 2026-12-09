@@ -933,7 +933,7 @@ export default function App() {
 
   useEffect(() => {
     // Linux desktop: the window takes Ctrl+Z / Ctrl+Shift+Z before the page
-    // sees them and sends them here instead (edit_keys_linux.go).
+    // sees them and sends them here instead (internal/desktop/edit_keys_linux.go).
     const stopWatching = watchEditKeys();
     let dispose: (() => void) | undefined;
     try {

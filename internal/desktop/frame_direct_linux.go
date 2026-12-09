@@ -1,6 +1,6 @@
 //go:build linux && !android && !server
 
-package main
+package desktop
 
 import (
 	"log"
@@ -12,11 +12,11 @@ import (
 	"noteral/internal/web"
 )
 
-// injectDirectFrameScript adds web.DirectFrameScript to the window's
+// InjectDirectFrameScript adds web.DirectFrameScript to the window's
 // webview, for every frame at document start, so the in-app browser can
 // follow sites it frames directly. Uses the WebKit Wails already loaded
 // (rtldNoload); must run on the main thread.
-func injectDirectFrameScript(window *application.WebviewWindow) {
+func InjectDirectFrameScript(window *application.WebviewWindow) {
 	impl := windowImpl(window)
 	if !impl.IsValid() {
 		return
