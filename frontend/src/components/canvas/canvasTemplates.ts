@@ -135,6 +135,73 @@ export const TEMPLATES: CanvasTemplate[] = [
       );
     },
   },
+  {
+    id: "system",
+    name: "System map",
+    description: "Users, an app, services and a database, wired up.",
+    build: () =>
+      assemble(
+        [
+          { key: "u", type: "shape", shape: "ellipse", x: 0, y: 120, width: 170, height: 80, text: "**Users**", color: "purple" },
+          { key: "a", type: "shape", shape: "rounded", x: 250, y: 110, width: 200, height: 100, text: "**App**\nWeb & mobile", color: "blue" },
+          { key: "api", type: "shape", shape: "hexagon", x: 530, y: 110, width: 200, height: 100, text: "**API**", color: "green" },
+          { key: "q", type: "shape", shape: "parallelogram", x: 820, y: 0, width: 210, height: 84, text: "Events", color: "orange" },
+          { key: "db", type: "shape", shape: "cylinder", x: 840, y: 160, width: 170, height: 140, text: "**Database**", color: "gray" },
+        ],
+        [
+          ["u", "a", "right", "left", "uses"],
+          ["a", "api", "right", "left", "calls"],
+          ["api", "q", "right", "left", "publishes"],
+          ["api", "db", "right", "left", "reads/writes"],
+        ],
+      ),
+  },
+  {
+    id: "matrix",
+    name: "Priority matrix",
+    description: "Urgent and important: do, plan, delegate, drop.",
+    build: () =>
+      assemble([
+        group(0, 0, 400, 300, "Do now · urgent & important", "red"),
+        group(430, 0, 400, 300, "Plan · important, not urgent", "blue"),
+        group(0, 330, 400, 300, "Delegate · urgent, not important", "orange"),
+        group(430, 330, 400, 300, "Drop · neither", "gray"),
+        note(30, 50, "Fix the release blocker", "red"),
+        note(460, 50, "Write the Q3 plan", "blue"),
+        note(30, 380, "Reply to vendor emails", "orange"),
+        note(460, 380, "Reorganize old files", "gray"),
+      ]),
+  },
+  {
+    id: "week",
+    name: "Weekly plan",
+    description: "Five day columns with a goal for the week.",
+    build: () => {
+      const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+      return assemble([
+        card(0, 0, days.length * 250 - 30, 90, "## Goal for the week\nOne sentence on what matters most.", { color: "purple" }),
+        ...days.map((day, i) => group(i * 250, 120, 220, 420, day, i === 4 ? "green" : "blue")),
+        ...days.map((_, i) => card(i * 250 + 15, 170, 190, 120, "- [ ] First task\n- [ ] Second task")),
+      ]);
+    },
+  },
+  {
+    id: "journey",
+    name: "User journey",
+    description: "Stages of an experience with what people do, feel and need.",
+    build: () => {
+      const stages = ["Discover", "Try", "Buy", "Use", "Recommend"];
+      return assemble(
+        [
+          ...stages.map((label, i) => ({ key: `j${i}`, type: "shape" as const, shape: "parallelogram" as const, x: i * 250, y: 0, width: 220, height: 70, text: `**${label}**`, color: "blue" as const })),
+          ...stages.map((_, i) => note(i * 250 + 10, 110, "Does…", "yellow")),
+          ...stages.map((_, i) => note(i * 250 + 10, 270, "Feels…", i === 2 ? "red" : "green")),
+          ...stages.map((_, i) => note(i * 250 + 10, 430, "Needs…", "purple")),
+        ],
+        stages.slice(1).map((_, i) => [`j${i}`, `j${i + 1}`, "right", "left"] as [string, string, Side, Side]),
+      );
+    },
+  },
 ];
 
 /** Moves a built template so its top-left corner sits at `at`. */

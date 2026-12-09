@@ -56,6 +56,8 @@ export const CANVAS_AI_ICONS: Record<string, string> = {
   kanban: "columns-3",
   timeline: "chart-gantt",
   swot: "grid-2x2",
+  template: "layout-template",
+  "save-template": "bookmark-plus",
   "summarize-all": "align-left",
   "organize-all": "frame",
   "connect-all": "waypoints",

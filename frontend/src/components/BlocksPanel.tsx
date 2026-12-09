@@ -13,6 +13,7 @@ import { useAppStore } from "../store";
 import { selectActiveKind } from "../lib/pageSelectors";
 import { CANVAS_PALETTE_MIME, canvasHost } from "./canvas/canvasBridge";
 import { canvasPaletteItems } from "./canvas/canvasPalette";
+import { templateEntries, useUserTemplates } from "./canvas/canvasUserTemplates";
 
 function matches(entry: BlockMenuEntry, query: string): boolean {
   if (!query) return true;
@@ -56,7 +57,8 @@ function PageBlocksPanel({ pageId }: { pageId: string }) {
 /** The canvas's cards, shapes, media, plugin cards and templates. */
 function CanvasBlocksPanel({ pageId }: { pageId: string }) {
   const { cardTypes } = useContributions();
-  const entries = useMemo(() => canvasPaletteItems(cardTypes), [cardTypes]);
+  const templates = useUserTemplates();
+  const entries = useMemo(() => canvasPaletteItems(cardTypes, templateEntries(templates)), [cardTypes, templates]);
   return (
     <Palette
       entries={entries}

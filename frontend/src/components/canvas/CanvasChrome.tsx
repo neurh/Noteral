@@ -15,9 +15,7 @@ import {
   BringToFront,
   ChevronDown,
   ChevronUp,
-  Circle,
   Copy,
-  Diamond,
   Ellipsis,
   Eraser,
   ExternalLink,
@@ -37,13 +35,11 @@ import {
   Pencil,
   Plus,
   Redo2,
-  RectangleHorizontal,
   Replace,
   SendToBack,
   Paintbrush,
   Sparkles,
   Spline,
-  Square,
   StickyNote,
   Trash2,
   Type,
@@ -76,10 +72,12 @@ import {
   type EdgePathKind,
   type EdgeStyle,
   type Rect,
+  SHAPES,
   type ShapeKind,
   type Tone,
   type Viewport,
 } from "./canvasModel";
+import { SHAPE_NAMES, ShapeIcon } from "./canvasShapes";
 
 export type Tool = "select" | "hand" | "text" | "note" | "shape" | "draw" | "eraser" | "group" | "connect";
 
@@ -118,14 +116,11 @@ interface ToolBarProps {
   onAi?: (anchor: HTMLElement) => void;
 }
 
-const SHAPE_ICONS: Record<ShapeKind, typeof Square> = { rect: Square, rounded: RectangleHorizontal, ellipse: Circle, diamond: Diamond };
-const SHAPE_NAMES: Record<ShapeKind, string> = { rect: "Rectangle", rounded: "Rounded", ellipse: "Ellipse", diamond: "Diamond" };
 
 export function ToolBar(props: ToolBarProps) {
   const { tool, onTool, shape, onShape, pen, onPen } = props;
   const [shapeMenu, setShapeMenu] = useState<HTMLElement | null>(null);
   const [penMenu, setPenMenu] = useState<HTMLElement | null>(null);
-  const ShapeIcon = SHAPE_ICONS[shape];
   const button = (id: Tool, label: string, key: string, icon: ReactNode) => (
     <button
       type="button"
@@ -146,7 +141,7 @@ export function ToolBar(props: ToolBarProps) {
       {button("text", "Card", "T", <Type size={17} />)}
       {button("note", "Sticky note", "N", <StickyNote size={17} />)}
       <div className="canvas-tool-split">
-        {button("shape", SHAPE_NAMES[shape], "R", <ShapeIcon size={17} />)}
+        {button("shape", SHAPE_NAMES[shape], "R", <ShapeIcon kind={shape} size={17} />)}
         <button type="button" className="canvas-tool-more" aria-label="Choose shape" title="Choose shape" onClick={(event) => setShapeMenu(event.currentTarget)}>
           <ChevronUp size={11} />
         </button>
@@ -200,8 +195,7 @@ export function ToolBar(props: ToolBarProps) {
       {shapeMenu ? (
         <Popover anchor={shapeMenu} onClose={() => setShapeMenu(null)} width={176} label="Shapes" placement="bottom-start">
           <div className="db-menu" role="menu">
-            {(Object.keys(SHAPE_ICONS) as ShapeKind[]).map((kind) => {
-              const Icon = SHAPE_ICONS[kind];
+            {SHAPES.map((kind) => {
               return (
                 <button
                   key={kind}
@@ -215,7 +209,7 @@ export function ToolBar(props: ToolBarProps) {
                     setShapeMenu(null);
                   }}
                 >
-                  <Icon size={15} /> {SHAPE_NAMES[kind]}
+                  <ShapeIcon kind={kind} size={15} /> {SHAPE_NAMES[kind]}
                 </button>
               );
             })}
@@ -630,10 +624,7 @@ export function SelectionBar({ doc, nodes, edge, view, screen, actions }: Select
       ) : null}
       {single?.type === "shape" ? (
         <button type="button" className="canvas-icon-button" title="Shape" aria-label="Shape" onClick={open("shape")}>
-          {(() => {
-            const Icon = SHAPE_ICONS[single.shape ?? "rounded"];
-            return <Icon size={15} />;
-          })()}
+          <ShapeIcon kind={single.shape ?? "rounded"} size={15} />
         </button>
       ) : null}
       {textual ? (
@@ -723,8 +714,7 @@ export function SelectionBar({ doc, nodes, edge, view, screen, actions }: Select
       {menu?.kind === "shape" && single ? (
         <Popover anchor={menu.anchor} onClose={close} placement={placement} width={176} label="Shape">
           <div className="db-menu" role="menu">
-            {(Object.keys(SHAPE_ICONS) as ShapeKind[]).map((kind) => {
-              const Icon = SHAPE_ICONS[kind];
+            {SHAPES.map((kind) => {
               const current = (single.shape ?? "rounded") === kind;
               return (
                 <button
@@ -738,7 +728,7 @@ export function SelectionBar({ doc, nodes, edge, view, screen, actions }: Select
                     close();
                   }}
                 >
-                  <Icon size={15} /> {SHAPE_NAMES[kind]}
+                  <ShapeIcon kind={kind} size={15} /> {SHAPE_NAMES[kind]}
                 </button>
               );
             })}

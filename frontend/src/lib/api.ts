@@ -255,6 +255,8 @@ export const api = {
   saveBrowserState: (workspaceId: string, json: string) => AppService.SaveBrowserState(workspaceId, json),
 
   // Creator-mode customizations document (tokens, CSS snippets, layout).
+  getCanvasTemplates: () => AppService.GetCanvasTemplates(),
+  saveCanvasTemplates: (json: string) => AppService.SaveCanvasTemplates(json),
   getCustomizations: () => AppService.GetCustomizations(),
   saveCustomizations: (json: string) => AppService.SaveCustomizations(json),
 };

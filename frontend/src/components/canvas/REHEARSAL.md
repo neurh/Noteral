@@ -158,3 +158,37 @@ stays put; with the card unselected (shield), wheel over the video still pans.
   card menu ("Open in YouTube", "Copy link", …).
 - Checked at 1440×900 and 390×844 (server build, Playwright): no page errors;
   tick → 3/5; Ctrl+. hides header/toolbar/zoom; menus fit at 390.
+
+## Round 9 — sharp zoom, shape editor, templates, more shapes
+
+- Deep zoom: the world layer had `will-change: transform` all the time, so the
+  browser rasterized cards once and scaled the bitmap (blurry past ~200%). It
+  now gets `is-moving` (and the hint) only while the view moves, cleared 160 ms
+  after it rests, so text and outlines re-raster sharp; the offset is rounded
+  to whole pixels. Max zoom is 800%. Checked at 800% on the Database cylinder:
+  crisp glyphs and stroke, `will-change: auto` at rest.
+- Shape editor: the field fills the shape's whole text area (the shape less a
+  small inset, or the box inscribed in an ellipse, diamond, triangle, hexagon,
+  parallelogram or cylinder top), in the shape's own font, size and alignment,
+  centered top to bottom while typing; the shape grows taller when the text
+  outgrows it. Reading and writing use the same box, so nothing jumps.
+- Shapes: triangle, hexagon, parallelogram and cylinder join rectangle,
+  rounded, ellipse and diamond (toolbar picker, selection bar, Blocks panel,
+  template previews). Icons are drawn from each shape's own outline.
+- Templates: one menu (empty-canvas "Template", Canvas options, Blocks panel)
+  with search, previews, "Your templates" and "Built in". Save the selection
+  as a template (name, description); rename or delete your own; hide built-ins
+  and bring them back. Stored in `canvas-templates.json` in the data folder.
+  New built-ins: System map, Priority matrix, Weekly plan, User journey.
+- AI: "Make a template with AI…" (menu and the canvas ✦ menu) and "Save as a
+  template" (selection). The assistant has canvas.listTemplates,
+  insertTemplate, saveTemplate (from the selection, given cards, or a
+  layout/cards/links plan) and removeTemplate; its templates carry a ✦ mark.
+  canvas.build/addCards/updateCard take `shape`, so flowcharts get ellipse
+  start/end, diamond decisions, parallelogram I/O and cylinder data stores.
+- Fixed while filming: the template list (420 px) pushed the footer past the
+  popover's 520 px cap, hiding "Make a template with AI…"; the list is now
+  capped at min(340 px, 100vh − 240 px). The search field drew a second focus
+  ring inside its frame; removed.
+- Checked at 1440×900 (light and dark) and 390×844 (server build, Playwright):
+  no page errors, menus inside the viewport, no horizontal scroll at 390.

@@ -53,12 +53,14 @@ import { PagePickerDialog } from "../PagePickerDialog";
 import { FindBar, MenuItem, Minimap, SelectionBar, ToneSwatches, ToolBar, ZoomBar, type SelectionActions, type Tool } from "./CanvasChrome";
 import { CANVAS_PALETTE_MIME, registerCanvasHost, touchCanvasHost, type CanvasCommand } from "./canvasBridge";
 import { parsePaletteKey } from "./canvasPalette";
-import { CANVAS_AI_ACTIONS, type CanvasAiAction } from "./canvasAi";
+import { CANVAS_AI_ACTIONS, TEMPLATE_AI_PROMPT, type CanvasAiAction } from "./canvasAi";
 import { AlignLeft, ChartGantt, CircleHelp, Grid2x2, Lightbulb, ListTodo, MessageSquare, Network, PenLine, Columns3, Smile, Waypoints, Workflow } from "lucide-react";
 import { draftInAssistant, sendToAssistant } from "../../assistant/quickActions";
 import { toggleAssistant } from "../../assistant/open";
 import { NodeView, PROVIDER_NAMES, doubleClickTarget } from "./CanvasNodes";
-import { TEMPLATES, placeTemplate, templateSize, type CanvasTemplate } from "./canvasTemplates";
+import { templateSize } from "./canvasTemplates";
+import { findTemplate, loadUserTemplates, userTemplates, type TemplateEntry } from "./canvasUserTemplates";
+import { TemplateMenu } from "./CanvasTemplateMenu";
 import { BoardBackdrop, CanvasStylePanel, canvasStyleProps } from "./CanvasStylePanel";
 import {
   CANVAS_MIME,
@@ -413,7 +415,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   /** Editing an icon sticker's caption. */
   const [caption, setCaption] = useState<{ id: string; anchor: Point; draft: string } | null>(null);
   const [iconPicker, setIconPicker] = useState<null | { for: "page" } | { for: "add"; at: Point | null } | { for: "node"; id: string }>(null);
-  const [templateMenu, setTemplateMenu] = useState<{ anchor: HTMLElement | Point; at: Point | null } | null>(null);
+  const [templateMenu, setTemplateMenu] = useState<{ anchor: HTMLElement | Point; at: Point | null; save?: boolean } | null>(null);
   /** The AI menu (toolbar, selection bar, card menu or I): requests for the sidebar assistant. */
   const [aiMenu, setAiMenu] = useState<{ anchor: HTMLElement | DOMRect | Point; above?: boolean } | null>(null);
   /** Presenting: the slide on screen. Slides are the canvas's groups in reading order. */
@@ -436,11 +438,28 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   // ---------------------------------------------------------------------------
   // State helpers
 
+  const worldRef = useRef<HTMLDivElement>(null);
+  const settleTimer = useRef<number | null>(null);
   const setView = useCallback((next: Viewport | ((view: Viewport) => Viewport)) => {
     const value = typeof next === "function" ? next(viewRef.current) : next;
+    const moved = value.zoom !== viewRef.current.zoom || value.x !== viewRef.current.x || value.y !== viewRef.current.y;
     viewRef.current = value;
     placedView.current = true;
     setViewState(value);
+    // While the view moves the world is its own GPU layer, so panning and pinching stay
+    // smooth. That layer is painted once at the scale it started at, which is why text
+    // and lines went soft when zoomed in. Once the view has rested, the hint is dropped
+    // and the browser paints the board again at the new scale: sharp at any zoom.
+    if (!moved) return;
+    worldRef.current?.classList.add("is-moving");
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => {
+      settleTimer.current = null;
+      worldRef.current?.classList.remove("is-moving");
+    }, 160);
+  }, []);
+  useEffect(() => () => {
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current);
   }, []);
 
   const setSelection = useCallback((ids: Iterable<string>) => {
@@ -1202,17 +1221,29 @@ export function CanvasView({ page, active }: CanvasViewProps) {
     [addNodes, cardTypeMap, makeNode],
   );
 
+  /** Drops a template's cards (with fresh ids) centred on `at`, or in free space near the middle of the view. */
   const insertTemplate = useCallback(
-    (template: CanvasTemplate, at: Point | null) => {
+    (template: Pick<TemplateEntry, "build">, at: Point | null): string[] => {
       const built = template.build();
+      if (!built.nodes.length) return [];
       const size = templateSize(built);
       const where = at ? { x: at.x - size.width / 2, y: at.y - size.height / 2 } : freeSpot(viewCenter(), size);
-      const placed = placeTemplate(built, { x: where.x, y: where.y });
-      const styled = { ...placed, edges: placed.edges.map((e) => ({ ...edgeDefaults(docRef.current), ...e })) };
-      addNodes(styled.nodes, { edges: styled.edges });
+      const minX = Math.min(...built.nodes.map((n) => n.x));
+      const minY = Math.min(...built.nodes.map((n) => n.y));
+      const placed = placeClip(built, { x: Math.round(where.x - minX), y: Math.round(where.y - minY) });
+      const edges = placed.edges.map((e) => ({ ...edgeDefaults(docRef.current), ...e }));
+      addNodes(placed.nodes, { edges });
+      return placed.nodes.map((n) => n.id);
     },
     [addNodes, freeSpot, viewCenter],
   );
+
+  /** Saves the selected cards (groups bring what is inside them) as one of the user's templates. */
+  const saveSelectionAsTemplate = useCallback(async (name: string, description: string) => {
+    const clip = clipOf(docRef.current, selectionRef.current);
+    if (!clip.nodes.length) throw new Error("Select the cards to save first.");
+    await userTemplates.save({ name, description, nodes: clip.nodes, edges: clip.edges, source: "user" });
+  }, []);
 
   /**
    * Adds an item from the Blocks tab (canvasPalette): at `at` (a drop) or near the middle of
@@ -1256,8 +1287,12 @@ export function CanvasView({ page, active }: CanvasViewProps) {
           setLinkPrompt({ anchor: anchorAt, at });
           return;
         case "template": {
-          const template = TEMPLATES.find((t) => t.id === item.id);
+          const template = findTemplate(item.id);
           if (template) insertTemplate(template, at);
+          else void loadUserTemplates().then(() => {
+            const loaded = findTemplate(item.id);
+            if (loaded) insertTemplate(loaded, at);
+          });
           return;
         }
         case "custom":
@@ -1273,8 +1308,8 @@ export function CanvasView({ page, active }: CanvasViewProps) {
 
   /** The page actions menu's canvas commands; set after they are defined, below. */
   const commandsRef = useRef<(name: CanvasCommand, anchor?: Point) => void>(() => undefined);
-  const hostFns = useRef({ commit, makeNode, freeSpot, reveal, setSelection, viewCenter, insertPaletteItem });
-  hostFns.current = { commit, makeNode, freeSpot, reveal, setSelection, viewCenter, insertPaletteItem };
+  const hostFns = useRef({ commit, makeNode, freeSpot, reveal, setSelection, viewCenter, insertPaletteItem, insertTemplate });
+  hostFns.current = { commit, makeNode, freeSpot, reveal, setSelection, viewCenter, insertPaletteItem, insertTemplate };
   useEffect(
     () =>
       registerCanvasHost({
@@ -1298,6 +1333,12 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         command: (name, anchor) => commandsRef.current(name, anchor),
         uiHidden: () => prefsRef.current.hideUi,
         insertItem: (key) => hostFns.current.insertPaletteItem(key, null),
+        insertTemplate: async (id, at) => {
+          await loadUserTemplates();
+          const template = findTemplate(id);
+          if (!template) return null;
+          return hostFns.current.insertTemplate(template, at ?? null);
+        },
       }),
     [page.id],
   );
@@ -2292,10 +2333,11 @@ export function CanvasView({ page, active }: CanvasViewProps) {
   const selectionBox = selectedNodes.length > 1 ? unionRect(selectedNodes.map(rectOf)) : null;
   const gridSize = GRID * view.zoom * (view.zoom < 0.5 ? 4 : 1);
   const surfaceStyle: CSSProperties = prefs.grid
-    ? { backgroundSize: `${gridSize}px ${gridSize}px`, backgroundPosition: `${view.x}px ${view.y}px` }
+    ? { backgroundSize: `${gridSize}px ${gridSize}px`, backgroundPosition: `${Math.round(view.x)}px ${Math.round(view.y)}px` }
     : { backgroundImage: "none" };
   const worldStyle = {
-    transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+    // Whole-pixel offsets: a fractional translate blurs text even at 100%.
+    transform: `translate(${Math.round(view.x)}px, ${Math.round(view.y)}px) scale(${view.zoom})`,
     "--canvas-zoom": view.zoom,
   } as CSSProperties;
   const cursor =
@@ -2352,7 +2394,7 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         }}
         onDrop={onDrop}
       >
-        <div className="canvas-world" style={worldStyle}>
+        <div ref={worldRef} className="canvas-world" style={worldStyle}>
           <svg className="canvas-edges" aria-hidden="true">
             {doc.edges.map((e) => (
               <EdgePath key={e.id} edge={e} doc={doc} selected={e.id === selectedEdge} />
@@ -2669,29 +2711,25 @@ export function CanvasView({ page, active }: CanvasViewProps) {
         </Popover>
       ) : null}
       {templateMenu ? (
-        <Popover anchor={templateMenu.anchor} onClose={() => setTemplateMenu(null)} width={300} label="Templates" placement="bottom-start">
-          <div className="db-menu" role="menu">
-            <div className="db-menu-label">Start from a template</div>
-            {TEMPLATES.map((template) => (
-              <button
-                key={template.id}
-                type="button"
-                role="menuitem"
-                className="db-menu-item canvas-template-item"
-                onClick={() => {
-                  const at = templateMenu.at;
-                  setTemplateMenu(null);
-                  insertTemplate(template, at);
-                }}
-              >
-                <span className={`canvas-template-glyph glyph-${template.id}`} aria-hidden="true" />
-                <span className="canvas-template-text">
-                  <strong>{template.name}</strong>
-                  <span>{template.description}</span>
-                </span>
-              </button>
-            ))}
-          </div>
+        <Popover anchor={templateMenu.anchor} onClose={() => setTemplateMenu(null)} width={330} label="Templates" placement="bottom-start">
+          <TemplateMenu
+            selectionCount={selection.size}
+            startSaving={templateMenu.save}
+            onInsert={(entry) => {
+              const at = templateMenu.at;
+              setTemplateMenu(null);
+              insertTemplate(entry, at);
+            }}
+            onSaveSelection={async (name, description) => {
+              await saveSelectionAsTemplate(name, description);
+              setTemplateMenu(null);
+            }}
+            onAskAssistant={() => {
+              setTemplateMenu(null);
+              draftInAssistant(TEMPLATE_AI_PROMPT, "edit");
+            }}
+            onClose={() => setTemplateMenu(null)}
+          />
         </Popover>
       ) : null}
 
@@ -2826,6 +2864,15 @@ export function CanvasView({ page, active }: CanvasViewProps) {
                 <div className="db-menu-sep" />
                 {selection.size > 1 ? <MenuItem icon={<Frame size={15} />} label="Group selection" keys="Ctrl+G" onClick={runCommand(groupSelection)} /> : null}
                 {menuNode.type === "group" ? <MenuItem icon={<Ungroup size={15} />} label="Ungroup" keys="Ctrl+Shift+G" onClick={runCommand(() => ungroup(menuNode.id))} /> : null}
+                <MenuItem
+                  icon={<LayoutTemplate size={15} />}
+                  label="Save as template…"
+                  onClick={() => {
+                    const anchor = { x: menu.x, y: menu.y };
+                    closeMenu();
+                    setTemplateMenu({ anchor, at: null, save: true });
+                  }}
+                />
                 <MenuItem
                   icon={menuNode.locked ? <LockOpen size={15} /> : <Lock size={15} />}
                   label={menuNode.locked ? "Unlock" : "Lock in place"}

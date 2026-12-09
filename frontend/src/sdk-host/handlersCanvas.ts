@@ -5,14 +5,15 @@
  */
 import { canvasHost, waitForCanvasHost } from "../components/canvas/canvasBridge";
 import type { CanvasHost } from "../components/canvas/canvasBridge";
-import { DEFAULT_SIZE, MIN_SIZE, cleanColor, newId, nodeById, removeItems, updateNodes } from "../components/canvas/canvasModel";
+import { DEFAULT_SIZE, MIN_SIZE, SHAPES, cleanColor, clipOf, emptyCanvas, newId, nodeById, removeItems, updateNodes, type ShapeKind } from "../components/canvas/canvasModel";
 import type { CanvasDoc, CanvasEdge, CanvasNode } from "../components/canvas/canvasModel";
 import { CARD_SIZE, LIMITS, TYPE_ID, contributions, normalizeCardType, upsert } from "../lib/contributions";
 import type { CardTypeDef, ContributionOwner } from "../lib/contributions";
 import { displayTitle, kindOfMeta, requireMeta, store } from "./handlers";
 import type { CallContext } from "./handlers";
 import { contributionTarget, editSet, ownerInfo, ownerOf, typeClash } from "./handlersUi";
-import type { CanvasBuildResult, CanvasCardInfo, CanvasCardInput, CanvasCardPatch, CanvasInfo, CanvasLinkInfo, CardTypeInfo } from "./types";
+import type { CanvasBuildResult, CanvasCardInfo, CanvasCardInput, CanvasCardPatch, CanvasInfo, CanvasLinkInfo, CanvasTemplateInfo, CardTypeInfo } from "./types";
+import { findTemplate, loadUserTemplates, templateEntries, userTemplates } from "../components/canvas/canvasUserTemplates";
 import { applyPlan, planFrom } from "../components/canvas/canvasAi";
 import { parsePageIcon } from "../components/PageIcon";
 
@@ -133,9 +134,15 @@ function setOrClear<K extends keyof CanvasNode>(out: Partial<CanvasNode>, key: K
 
 // ── reading ───────────────────────────────────────────────────────────────
 
+function shapeOf(value: unknown, field: string): ShapeKind {
+  if (typeof value === "string" && (SHAPES as string[]).includes(value)) return value as ShapeKind;
+  throw new Error(`${field} must be one of ${SHAPES.join(", ")}.`);
+}
+
 function cardInfo(node: CanvasNode): CanvasCardInfo {
   const info: CanvasCardInfo = { id: node.id, type: node.type, x: node.x, y: node.y, width: node.width, height: node.height };
   if (node.text !== undefined) info.text = node.text;
+  if (node.type === "shape") info.shape = node.shape ?? "rounded";
   if (node.color) info.color = node.color;
   if (node.pageId) info.pageId = node.pageId;
   if (node.url) info.url = node.url;
@@ -182,6 +189,10 @@ function plan(input: unknown, index: number): Planned {
   if (url) extra.url = url;
   const color = colorOf(card.color);
   if (color) extra.color = color;
+  if (card.shape !== undefined) {
+    if (type !== "shape") throw new Error(`cards[${index}]: shape is only for shape cards.`);
+    extra.shape = shapeOf(card.shape, `cards[${index}].shape`);
+  }
 
   if (type === "page") {
     if (typeof card.pageId !== "string" || !card.pageId) throw new Error(`cards[${index}]: page cards need a pageId.`);
@@ -319,6 +330,10 @@ export const CANVAS_HANDLERS: Record<string, Handler> = {
       if (!icon) throw new Error("An icon card needs an icon.");
       out.icon = icon;
     }
+    if (patch.shape !== undefined) {
+      if (node.type !== "shape") throw new Error(`"${node.id}" is a ${node.type} card; only shape cards have a shape.`);
+      out.shape = shapeOf(patch.shape, "patch.shape");
+    }
     setOrClear(out, "url", urlOf(patch.url));
     setOrClear(out, "color", colorOf(patch.color));
     const x = finiteOr(patch.x, "patch.x");
@@ -364,5 +379,74 @@ export const CANVAS_HANDLERS: Record<string, Handler> = {
     if (color) edge.color = color;
     host.apply((current) => ({ ...current, edges: [...current.edges, edge] }));
     return edge.id;
+  },
+
+  // ── templates ──
+
+  "canvas.listTemplates": async (): Promise<CanvasTemplateInfo[]> => {
+    await loadUserTemplates();
+    return templateEntries().map((t) => ({ id: t.id, name: t.name, description: t.description, builtIn: t.builtIn, source: t.source, cards: t.cards }));
+  },
+
+  "canvas.insertTemplate": async (p): Promise<string[]> => {
+    await loadUserTemplates();
+    const id = typeof p.template === "string" ? p.template : "";
+    if (!findTemplate(id)) throw new Error(`No template "${id}". canvas.listTemplates lists them.`);
+    const host = await hostFor(p.pageId);
+    if (!host.insertTemplate) throw new Error("This canvas can't take templates.");
+    const at = typeof p.x === "number" && typeof p.y === "number" && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : undefined;
+    return (await host.insertTemplate(id, at)) ?? [];
+  },
+
+  "canvas.saveTemplate": async (p, ctx): Promise<string> => {
+    await loadUserTemplates();
+    const name = textOf(p.name, 80, "name")?.trim();
+    if (!name) throw new Error("Give the template a name.");
+    const description = textOf(p.description, 240, "description")?.trim() ?? "";
+    const replace = typeof p.id === "string" && p.id ? p.id : undefined;
+    const existing = replace ? userTemplates.get().templates.find((t) => t.id === replace) : undefined;
+    if (replace && !existing) throw new Error(`No saved template "${replace}". Built-in templates can't be replaced; leave out id to save a new one.`);
+    const source = ctx.caller === "assistant" ? "assistant" : "user";
+    const hasCards = Array.isArray(p.cards) && p.cards.length > 0;
+    const hasIds = Array.isArray(p.cardIds) && p.cardIds.length > 0;
+
+    if (existing && !hasCards && !hasIds) {
+      await userTemplates.rename(existing.id, name, p.description === undefined ? undefined : description);
+      return existing.id;
+    }
+
+    let nodes: CanvasNode[];
+    let edges: CanvasEdge[];
+    if (hasCards) {
+      const plan = planFrom({ layout: p.layout, cards: p.cards, links: p.links });
+      if (!plan || !plan.cards.length) throw new Error("Give the template at least one card.");
+      const built = applyPlan(emptyCanvas(), plan, { freeSpot: () => ({ x: 0, y: 0 }) });
+      if (!built || !built.doc.nodes.length) throw new Error("Give the template at least one card.");
+      nodes = built.doc.nodes;
+      edges = built.doc.edges;
+    } else {
+      const host = await hostFor(p.pageId);
+      const doc = host.read();
+      let ids: string[];
+      if (hasIds) {
+        const missing = (p.cardIds as unknown[]).filter((id) => typeof id !== "string" || !nodeById(doc, id));
+        if (missing.length) throw new Error(`Not on "${displayTitle(host.pageId)}": ${missing.slice(0, 5).join(", ")}. canvas.read lists its card ids.`);
+        ids = p.cardIds as string[];
+      } else {
+        const selected = host.selection();
+        ids = selected.length ? selected : doc.nodes.map((n) => n.id);
+      }
+      if (!ids.length) throw new Error("The canvas is empty: give cardIds or cards.");
+      const clip = clipOf(doc, ids);
+      nodes = clip.nodes;
+      edges = clip.edges;
+    }
+    return userTemplates.save({ id: existing?.id, name, description, nodes, edges, source });
+  },
+
+  "canvas.removeTemplate": async (p): Promise<void> => {
+    await loadUserTemplates();
+    const id = typeof p.template === "string" ? p.template : "";
+    if (!(await userTemplates.remove(id))) throw new Error(findTemplate(id) ? `"${id}" is already hidden.` : `No template "${id}". canvas.listTemplates lists them.`);
   },
 };

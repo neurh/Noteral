@@ -63,7 +63,7 @@ const CORE_CONTENT = [
 const CORE_APP = ["source.edit", "appearance.get", "appearance.setTokens", "appearance.addCss", "plugins.list", "plugins.getSource", "plugins.edit", "plugins.docs"];
 
 /** Sent up front, like core tools, while the user is on a canvas. */
-export const CANVAS_TOOLS = ["canvas.read", "canvas.build", "canvas.addCards", "canvas.updateCard", "canvas.connect"] as const;
+export const CANVAS_TOOLS = ["canvas.read", "canvas.build", "canvas.addCards", "canvas.updateCard", "canvas.connect", "canvas.listTemplates", "canvas.insertTemplate", "canvas.saveTemplate"] as const;
 
 export const CORE_TOOLS: Record<AssistantMode, readonly string[]> = {
   ask: CORE_READ,
@@ -97,7 +97,7 @@ const GROUP_INFO: Record<string, string> = {
   blocks: "custom block types (HTML) and inserting them",
   nodes: "custom page types (full-page HTML views)",
   home: "Home views, widgets (incl. HTML), backgrounds",
-  canvas: "canvas boards: read cards, build mind maps/flows/columns/timelines, add, update, connect, remove cards, custom card types",
+  canvas: "canvas boards: read cards, build mind maps/flows/columns/timelines, add, update, connect, remove cards, custom card types, templates (list, insert, save, remove)",
   views: "messages to HTML views",
   plugins: "install, test, edit, logs, enable/disable plugins; plugins.docs = plugin guide + full API reference",
   source: "read/patch the text of anything built",

@@ -4,7 +4,7 @@
  * frames. The layout is ours, so results land tidy and never on top of existing work.
  * Also the canvas's AI menu: requests sent to the sidebar assistant.
  */
-import { newId, type CanvasDoc, type CanvasEdge, type CanvasNode, type CardColor, type Point, type Rect, type Tone, TONES, cleanColor, rectOf, readingOrder, unionRect } from "./canvasModel";
+import { newId, type CanvasDoc, type CanvasEdge, type CanvasNode, type CardColor, type Point, type Rect, type ShapeKind, type Tone, SHAPES, TONES, cleanColor, rectOf, readingOrder, unionRect } from "./canvasModel";
 
 export type AiLayout = "mindmap" | "flow" | "grid" | "columns" | "timeline";
 export const AI_LAYOUTS: AiLayout[] = ["mindmap", "flow", "grid", "columns", "timeline"];
@@ -20,6 +20,8 @@ export interface AiCard {
   parent?: string;
   /** The label of the frame (column) this card belongs in. */
   group?: string;
+  /** Shape cards: the outline. */
+  shape?: ShapeKind;
 }
 
 export interface AiLink {
@@ -64,6 +66,7 @@ export const CANVAS_AI_ACTIONS: CanvasAiAction[] = [
   { id: "kanban", label: "Plan as a board…", selection: false, draft: true, prompt: "On the open canvas, plan the work as a board with To do, Doing and Done columns of to-do cards for " },
   { id: "timeline", label: "Timeline…", selection: false, draft: true, prompt: "On the open canvas, lay out a timeline of milestones for " },
   { id: "swot", label: "SWOT analysis…", selection: false, draft: true, prompt: "On the open canvas, do a SWOT analysis of " },
+  { id: "template", label: "Make a template…", selection: false, draft: true, prompt: "Make me a reusable canvas template (save it to my templates with canvas.saveTemplate, using layout, cards and links like canvas.build) for " },
   { id: "summarize-all", label: "Summarize the canvas", selection: false, prompt: "Summarize the open canvas: add one card next to its cards with a bold one-line takeaway and the key points as bullets." },
   { id: "organize-all", label: "Organize into groups", selection: false, prompt: "Sort the cards on the open canvas into a few themed groups (frames). Don't add or remove cards." },
   { id: "connect-all", label: "Find connections", selection: false, prompt: "Find meaningful relationships between cards on the open canvas that aren't linked yet and draw labelled lines between them (at most 12)." },
@@ -74,8 +77,12 @@ export const CANVAS_AI_ACTIONS: CanvasAiAction[] = [
   { id: "todo", label: "Turn into to-dos", selection: true, prompt: "Turn the selected cards on the canvas into one to-do card of concrete tasks, each starting with a verb." },
   { id: "rewrite", label: "Improve writing", selection: true, prompt: "Rewrite the text of each selected card on the canvas to be clearer and tighter, keeping its meaning, language and Markdown." },
   { id: "connect", label: "Find connections", selection: true, prompt: "Find relationships between the selected cards on the canvas and draw labelled lines between them." },
+  { id: "save-template", label: "Save as a template", selection: true, prompt: "Save the selected cards on the canvas as a reusable template with canvas.saveTemplate: give it a short name and a one-line description that fit what they are, and turn specific content into general placeholders only if I ask." },
   { id: "questions", label: "What's missing?", selection: true, prompt: "Point out 3–5 gaps, open questions or risks in the selected cards on the canvas, as pink notes hanging off the cards they concern." },
 ];
+
+/** What "Make a template with AI…" puts in the assistant box: the user finishes the sentence. */
+export const TEMPLATE_AI_PROMPT = CANVAS_AI_ACTIONS.find((a) => a.id === "template")!.prompt;
 
 const KIND_ALIASES: Record<string, AiKind> = { note: "note", sticky: "note", card: "card", text: "card", shape: "shape", step: "shape", todo: "todo", task: "todo", checklist: "todo" };
 
@@ -102,8 +109,10 @@ export function planFrom(raw: unknown): AiPlan | null {
     let key = str(c.key, 40).trim() || `k${cards.length + 1}`;
     while (keys.has(key)) key = `${key}_`;
     keys.add(key);
-    const kind = KIND_ALIASES[str(c.kind).toLowerCase()] ?? "note";
+    const shape = (SHAPES as string[]).includes(str(c.shape).toLowerCase()) ? (str(c.shape).toLowerCase() as ShapeKind) : undefined;
+    const kind = shape ? "shape" : (KIND_ALIASES[str(c.kind).toLowerCase()] ?? "note");
     const card: AiCard = { key, kind, text: body };
+    if (shape) card.shape = shape;
     const color = cardColor(c.color);
     if (color) card.color = color;
     const parent = str(c.parent, 40).trim();
@@ -155,7 +164,7 @@ function draftNode(card: AiCard): CanvasNode {
     case "note":
       return { ...base, type: "note", text: card.text, color: color ?? "yellow" };
     case "shape":
-      return { ...base, type: "shape", shape: "rounded", text: card.text, ...(color ? { color } : {}) };
+      return { ...base, type: "shape", shape: card.shape ?? "rounded", text: card.text, ...(color ? { color } : {}), ...(card.shape && card.shape !== "rounded" && card.shape !== "rect" ? { width: base.width + 20, height: Math.max(base.height, card.shape === "triangle" || card.shape === "diamond" ? 130 : base.height) } : {}) };
     case "todo": {
       const text = /- \[[ x]\]/i.test(card.text) ? card.text : card.text.split("\n").filter(Boolean).map((line) => `- [ ] ${line.replace(/^[-*]\s+/, "")}`).join("\n");
       return { ...base, type: "text", text, height: fitHeight("todo", text), ...(color ? { color } : {}) };

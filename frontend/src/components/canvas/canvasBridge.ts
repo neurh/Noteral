@@ -30,6 +30,8 @@ export interface CanvasHost {
   makeNode: (type: CanvasNode["type"], at: { x: number; y: number }, extra?: Partial<CanvasNode>) => CanvasNode;
   /** Adds an item from the Blocks tab (a canvas palette key) near the middle of the view. */
   insertItem?: (key: string) => void;
+  /** Drops a template (built-in or saved) at `at` (its centre, world units) or in free space near the middle. The new card ids, or null when there is no such template. */
+  insertTemplate?: (id: string, at?: { x: number; y: number }) => Promise<string[] | null>;
 }
 
 const hosts = new Map<string, CanvasHost>();

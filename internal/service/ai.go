@@ -147,6 +147,42 @@ func (s *AppService) PluginHTTP(pluginID string, req web.Request) (web.Response,
 	return s.web.Do(ctx, req)
 }
 
+// --- canvas templates ---------------------------------------------------------
+
+// maxCanvasTemplatesBytes bounds the saved canvas templates document.
+const maxCanvasTemplatesBytes = 8 << 20
+
+func (s *AppService) canvasTemplatesPath() string {
+	return filepath.Join(s.info.Root, "canvas-templates.json")
+}
+
+// GetCanvasTemplates returns the user's own canvas templates (saved from a
+// selection or made by the assistant) as a JSON document, "{}" when unset.
+func (s *AppService) GetCanvasTemplates() (string, error) {
+	data, err := os.ReadFile(s.canvasTemplatesPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return "{}", nil
+	}
+	return string(data), err
+}
+
+// SaveCanvasTemplates replaces the canvas templates document.
+func (s *AppService) SaveCanvasTemplates(doc string) error {
+	if len(doc) > maxCanvasTemplatesBytes {
+		return fmt.Errorf("canvas templates are larger than 8 MB")
+	}
+	var probe map[string]any
+	if err := json.Unmarshal([]byte(doc), &probe); err != nil {
+		return fmt.Errorf("canvas templates must be a JSON object")
+	}
+	path := s.canvasTemplatesPath()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(doc), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 // --- customizations -----------------------------------------------------------
 
 func (s *AppService) customizationsPath() string {

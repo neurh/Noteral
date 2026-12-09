@@ -9,7 +9,7 @@
  */
 
 export type NodeType = "text" | "note" | "shape" | "page" | "image" | "link" | "embed" | "group" | "draw" | "custom" | "icon";
-export type ShapeKind = "rect" | "rounded" | "ellipse" | "diamond";
+export type ShapeKind = "rect" | "rounded" | "ellipse" | "diamond" | "triangle" | "hexagon" | "parallelogram" | "cylinder";
 export type Side = "top" | "right" | "bottom" | "left";
 export type Tone = "default" | "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
 export type TextAlign = "left" | "center" | "right";
@@ -210,7 +210,7 @@ function timeParam(value: string | null): number {
   if (hms && hms[0]) return Number(hms[1] ?? 0) * 3600 + Number(hms[2] ?? 0) * 60 + Number(hms[3] ?? 0);
   return 0;
 }
-export const SHAPES: ShapeKind[] = ["rect", "rounded", "ellipse", "diamond"];
+export const SHAPES: ShapeKind[] = ["rect", "rounded", "ellipse", "diamond", "triangle", "hexagon", "parallelogram", "cylinder"];
 
 export interface CanvasNode {
   id: string;
@@ -293,7 +293,7 @@ export interface Viewport {
 }
 
 export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 4;
+export const MAX_ZOOM = 8;
 export const GRID = 20;
 
 /** Default sizes per kind, in world units. */

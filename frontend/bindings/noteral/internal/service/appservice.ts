@@ -308,6 +308,14 @@ export function GetBrowserState(workspaceID: string): $CancellablePromise<string
 }
 
 /**
+ * GetCanvasTemplates returns the user's own canvas templates (saved from a
+ * selection or made by the assistant) as a JSON document, "{}" when unset.
+ */
+export function GetCanvasTemplates(): $CancellablePromise<string> {
+    return $Call.ByID(381340209);
+}
+
+/**
  * GetCommunityReadme reads a plugin repository's README for the store's
  * details page. Markdown is empty when the repository has none.
  */
@@ -796,6 +804,13 @@ export function SaveBackupCopy(parent: string): $CancellablePromise<store$0.Exte
  */
 export function SaveBrowserState(workspaceID: string, doc: string): $CancellablePromise<void> {
     return $Call.ByID(1357774426, workspaceID, doc);
+}
+
+/**
+ * SaveCanvasTemplates replaces the canvas templates document.
+ */
+export function SaveCanvasTemplates(doc: string): $CancellablePromise<void> {
+    return $Call.ByID(3451119850, doc);
 }
 
 /**

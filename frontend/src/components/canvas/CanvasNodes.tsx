@@ -11,6 +11,7 @@ import { KindIcon } from "../KindIcon";
 import { PageIcon } from "../PageIcon";
 import { DatabaseCard, FolderCard, PageBlocks } from "./CanvasPageContent";
 import { CustomCardBody } from "./CustomCardBody";
+import { shapePath } from "./canvasShapes";
 import { canvasToMarkdown, embedOf, formatChecklist, parseChecklist, taskProgress, hostOf, parseCanvas, strokePath, toneClass, toneVars, type CanvasNode, type Checklist, type Side } from "./canvasModel";
 
 function titleOf(pageId: string): string {
@@ -142,14 +143,7 @@ function NodeBody({ node, editing, selected, onTextChange, onEndEdit, onPatch, c
 function ShapeOutline({ node }: { node: CanvasNode }) {
   const w = node.width;
   const h = node.height;
-  const shape = node.shape ?? "rounded";
-  let d: string;
-  if (shape === "ellipse") d = `M${w / 2},1 A${w / 2 - 1},${h / 2 - 1} 0 1 1 ${w / 2 - 0.01},1 Z`;
-  else if (shape === "diamond") d = `M${w / 2},1 L${w - 1},${h / 2} L${w / 2},${h - 1} L1,${h / 2} Z`;
-  else {
-    const r = shape === "rect" ? 2 : Math.min(18, w / 4, h / 4);
-    d = `M${r + 1},1 H${w - r - 1} Q${w - 1},1 ${w - 1},${r + 1} V${h - r - 1} Q${w - 1},${h - 1} ${w - r - 1},${h - 1} H${r + 1} Q1,${h - 1} 1,${h - r - 1} V${r + 1} Q1,1 ${r + 1},1 Z`;
-  }
+  const d = shapePath(node.shape ?? "rounded", w, h);
   return (
     <svg className="canvas-shape-outline" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
       <path d={d} />
@@ -190,8 +184,97 @@ function TextEditor({ node, onTextChange, onEndEdit }: Pick<NodeViewProps, "node
   // Decided once per edit, so the editor does not swap under the caret.
   const [list] = useState(() => (node.type === "shape" ? null : parseChecklist(node.text ?? "")));
   const [markdown, setMarkdown] = useState(false);
+  if (node.type === "shape") return <ShapeEditor node={node} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
   if (list && !markdown) return <ChecklistEditor node={node} initial={list} onTextChange={onTextChange} onEndEdit={onEndEdit} onMarkdown={() => setMarkdown(true)} />;
   return <CardEditor node={node} onTextChange={onTextChange} onEndEdit={onEndEdit} />;
+}
+
+/**
+ * Writing in a shape: the field covers the shape's whole text area (the shape less a
+ * small inset; the box inscribed in an ellipse, diamond, triangle and the like), in the shape's own type,
+ * size and alignment, so the text does not move or change when editing starts. The
+ * text stays centered top to bottom as it is typed, and the shape grows taller once
+ * it no longer fits.
+ */
+function ShapeEditor({ node, onTextChange, onEndEdit }: Pick<NodeViewProps, "node" | "onTextChange" | "onEndEdit">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  /** Height of the text alone, in world units (layout ignores the view's scale). */
+  function contentHeight(el: HTMLTextAreaElement): { content: number; box: number } {
+    const height = el.style.height;
+    const padding = el.style.paddingTop;
+    el.style.paddingTop = "0px";
+    const box = el.clientHeight;
+    el.style.height = "0px";
+    const content = el.scrollHeight;
+    el.style.height = height;
+    el.style.paddingTop = padding;
+    return { content, box };
+  }
+
+  function center(el: HTMLTextAreaElement) {
+    const { content, box } = contentHeight(el);
+    el.style.paddingTop = `${Math.max(0, Math.floor((box - content) / 2))}px`;
+  }
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    center(el);
+    el.focus({ preventScroll: true });
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+    // Focus and caret once, when editing starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the text centered as it changes and when the shape is resized or restyled.
+  useLayoutEffect(() => {
+    if (ref.current) center(ref.current);
+  });
+
+  function grow(el: HTMLTextAreaElement): number | null {
+    const { content, box } = contentHeight(el);
+    if (content <= box + 1 || box <= 0) return null;
+    // The text area is a share of the shape (all but the inset for a box, about half
+    // for a diamond), so grow the shape by the same share.
+    const needed = Math.ceil((node.height * content) / box) + 2;
+    return needed > node.height ? Math.min(needed, 4000) : null;
+  }
+
+  return (
+    <div
+      className="canvas-card-body is-editing"
+      onPointerDown={(event) => {
+        // A press anywhere in the shape (outside the field's text) keeps the caret.
+        if (event.target !== ref.current) {
+          event.preventDefault();
+          ref.current?.focus({ preventScroll: true });
+        }
+        event.stopPropagation();
+      }}
+    >
+      <textarea
+        ref={ref}
+        className="canvas-card-input canvas-shape-input"
+        value={node.text ?? ""}
+        spellCheck
+        placeholder="Type something"
+        aria-label="Shape text"
+        onChange={(event) => onTextChange(node.id, event.target.value, grow(event.target))}
+        onBlur={() => onEndEdit(node.id, false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key === "Enter")) {
+            event.preventDefault();
+            event.stopPropagation();
+            onEndEdit(node.id, false);
+          }
+        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        onWheel={(event) => event.stopPropagation()}
+      />
+    </div>
+  );
 }
 
 /**

@@ -442,6 +442,32 @@ const widgetPatch = {
 
 const SCOPE = s.str("\"workspace\" (default): data for the open workspace only. \"global\": shared by every workspace.", { enum: ["workspace", "global"] });
 
+/** canvas.build's new cards, lines and layout (canvas.saveTemplate takes the same). */
+const BUILD_LAYOUT = s.str("How new cards are arranged.", { enum: ["mindmap", "flow", "grid", "columns", "timeline"], default: "grid" });
+const SHAPE_ENUM = ["rect", "rounded", "ellipse", "diamond", "triangle", "hexagon", "parallelogram", "cylinder"];
+const SHAPE_HELP = "Shape cards: the outline — rounded/rect (step), ellipse (start/end), diamond (decision), parallelogram (input/output), cylinder (database), hexagon (preparation), triangle.";
+const BUILD_CARDS = s.arr(
+  "New cards.",
+  s.obj(
+    {
+      key: s.str("Your short name for this card (unique in the call).", { maxLength: 40 }),
+      kind: s.str("Card kind.", { enum: ["note", "card", "shape", "todo"], default: "note" }),
+      text: s.str("Markdown. Keep notes short (under ~25 words); a card can hold a heading and bullets.", { maxLength: 20_000 }),
+      shape: s.str(SHAPE_HELP + " Implies kind shape.", { enum: SHAPE_ENUM }),
+      color: s.str("A tone (gray, brown, orange, yellow, green, blue, purple, pink, red) or #rrggbb.", { maxLength: 20 }),
+      parent: s.str("Key of a new card, or id of an existing card, this one hangs off (drawn as a line).", { maxLength: 40 }),
+      group: s.str("Column label, for layout columns.", { maxLength: 80 }),
+    },
+    ["text"],
+  ),
+  80,
+);
+const BUILD_LINKS = s.arr(
+  "Extra lines between cards (new keys or existing ids).",
+  s.obj({ from: s.str("Key or id the line starts at.", { maxLength: 40 }), to: s.str("Key or id it points to.", { maxLength: 40 }), label: s.str("1–3 words on the line.", { maxLength: 60 }) }, ["from", "to"]),
+  200,
+);
+
 export const METHODS: MethodSpec[] = [
   // ── app ────────────────────────────────────────────────────────────────
   {
@@ -2570,6 +2596,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
             {
               type: s.str("Card kind.", { enum: ["text", "note", "shape", "page", "link", "embed", "image", "group", "custom", "icon"] }),
               text: s.str("Markdown (text, note, shape).", { maxLength: 20_000 }),
+              shape: s.str(SHAPE_HELP, { enum: SHAPE_ENUM }),
               title: s.str("Title (link, embed, image).", { maxLength: 300 }),
               url: s.str("URL (link, embed, image).", { maxLength: 2000 }),
               pageId: s.str("Page shown (page cards)."),
@@ -2609,27 +2636,9 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
     params: s.obj(
       {
         pageId: s.str("Canvas page id. Defaults to the canvas used most recently."),
-        layout: s.str("How new cards are arranged.", { enum: ["mindmap", "flow", "grid", "columns", "timeline"], default: "grid" }),
-        cards: s.arr(
-          "New cards.",
-          s.obj(
-            {
-              key: s.str("Your short name for this card (unique in the call).", { maxLength: 40 }),
-              kind: s.str("Card kind.", { enum: ["note", "card", "shape", "todo"], default: "note" }),
-              text: s.str("Markdown. Keep notes short (under ~25 words); a card can hold a heading and bullets.", { maxLength: 20_000 }),
-              color: s.str("A tone (gray, brown, orange, yellow, green, blue, purple, pink, red) or #rrggbb.", { maxLength: 20 }),
-              parent: s.str("Key of a new card, or id of an existing card, this one hangs off (drawn as a line).", { maxLength: 40 }),
-              group: s.str("Column label, for layout columns.", { maxLength: 80 }),
-            },
-            ["text"],
-          ),
-          80,
-        ),
-        links: s.arr(
-          "Extra lines between cards (new keys or existing ids).",
-          s.obj({ from: s.str("Key or id the line starts at.", { maxLength: 40 }), to: s.str("Key or id it points to.", { maxLength: 40 }), label: s.str("1–3 words on the line.", { maxLength: 60 }) }, ["from", "to"]),
-          200,
-        ),
+        layout: BUILD_LAYOUT,
+        cards: BUILD_CARDS,
+        links: BUILD_LINKS,
         updates: s.arr("New text for existing cards.", s.obj({ id: s.str("Existing card id.", { maxLength: 40 }), text: s.str("The card's new Markdown text.", { maxLength: 20_000 }) }, ["id", "text"]), 100),
         groups: s.arr(
           "Frames around existing cards, placed side by side.",
@@ -2657,6 +2666,7 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
         patch: s.obj(
           {
             text: s.str("Markdown (text, note, shape).", { maxLength: 20_000 }),
+            shape: s.str(SHAPE_HELP, { enum: SHAPE_ENUM }),
             title: s.str("Title.", { maxLength: 300 }),
             url: s.str("URL.", { maxLength: 2000 }),
             label: s.str("Group label, or an icon card's caption.", { maxLength: 200 }),
@@ -2703,6 +2713,67 @@ await app.editor.moveBlocks({ blockIds: [cursorBlockId], direction: "up" });`,
       ["from", "to"],
     ),
     returns: "string",
+  },
+  {
+    name: "canvas.listTemplates",
+    summary: "List the canvas templates: the built-in ones and the user's own.",
+    details: "The same list as the canvas's Templates menu (hidden built-ins are left out). `source` is \"builtin\", \"user\" (saved from a selection) or \"assistant\".",
+    permission: null,
+    tier: "read",
+    params: EMPTY,
+    returns: "CanvasTemplateInfo[]",
+  },
+  {
+    name: "canvas.insertTemplate",
+    summary: "Drop a template's cards onto a canvas.",
+    details: "The cards get new ids and land in free space near the middle of the view, or centred on x/y. They are selected and shown. One undo step. Returns the new card ids.",
+    permission: "canvas",
+    tier: "content",
+    params: s.obj(
+      {
+        pageId: s.str("Canvas page id. Defaults to the canvas used most recently."),
+        template: s.str("Template id from canvas.listTemplates.", { maxLength: 64 }),
+        x: s.num("Centre x in canvas units."),
+        y: s.num("Centre y in canvas units."),
+      },
+      ["template"],
+    ),
+    returns: "string[]",
+    example: `const [first] = await app.canvas.listTemplates();\nawait app.canvas.insertTemplate({ template: first.id });`,
+  },
+  {
+    name: "canvas.saveTemplate",
+    summary: "Save a canvas template the user can drop on any canvas from the Templates menu.",
+    details:
+      "Give the template its cards one of three ways: `cardIds` copies those cards from the canvas (groups bring their contents, lines between them come too); `cards` (+ `layout`, `links`) describes new cards exactly like canvas.build, without touching the canvas; neither copies the selection, or the whole canvas when nothing is selected. " +
+      "Good templates are reusable: headings, prompts and empty slots (\"Goal: …\"), not one-off content. With `id` (a template you or the user saved earlier) it is replaced; with `id` and no cards only the name and description change. Returns the template id.",
+    permission: "canvas",
+    tier: "content",
+    params: s.obj(
+      {
+        name: s.str("Template name, as shown in the menu.", { maxLength: 80 }),
+        description: s.str("One line on what it is for.", { maxLength: 240 }),
+        id: s.str("Replace this saved template instead of adding one.", { maxLength: 64 }),
+        pageId: s.str("Canvas to copy cards from. Defaults to the canvas used most recently."),
+        cardIds: s.arr("Cards to copy from the canvas.", s.str("Card id.", { maxLength: 40 }), 400),
+        layout: BUILD_LAYOUT,
+        cards: BUILD_CARDS,
+        links: BUILD_LINKS,
+      },
+      ["name"],
+    ),
+    returns: "string",
+    example: `const id = await app.canvas.saveTemplate({\n  name: "Weekly review",\n  layout: "columns",\n  cards: [\n    { key: "w", group: "Wins", text: "What went well?" },\n    { key: "l", group: "Lessons", text: "What did I learn?" },\n    { key: "n", group: "Next week", kind: "todo", text: "Top priority\\nSecond priority" },\n  ],\n});`,
+  },
+  {
+    name: "canvas.removeTemplate",
+    summary: "Delete one of the user's canvas templates, or hide a built-in one from the Templates menu.",
+    details: "Cards already placed from the template stay. Hidden built-ins come back from the Templates menu.",
+    permission: "canvas",
+    tier: "content",
+    confirm: true,
+    params: s.obj({ template: s.str("Template id from canvas.listTemplates.", { maxLength: 64 }) }, ["template"]),
+    returns: "void",
   },
 
   // ── home ──────────────────────────────────────────────────────────────

@@ -82,13 +82,14 @@ The open page is a canvas (a board of cards and lines), not a text page: editor.
       `- Build with canvas.build — one call for a whole structure. Describe structure, not positions; the layout is automatic and lands in free space:
   - brainstorm / ideas → layout "grid" of short notes (8–16), varied colors by theme;
   - mind map → "mindmap": one root (kind "card", a short heading) and 2 levels of children via parent;
-  - process / user flow → "flow": steps as shapes or cards with \`links\` (labels for branches like "yes"/"no");
+  - process / user flow → "flow": steps as shapes with \`links\` (labels for branches like "yes"/"no"); pick \`shape\`: ellipse for start/end, rounded for steps, diamond for decisions, parallelogram for input/output, cylinder for data stores;
   - kanban / sorting into categories → "columns" with \`group\`; SWOT and pros/cons are columns too;
   - roadmap / history / plan → "timeline" in order.
 - Grow existing cards: new cards with \`parent\` = an existing card id hang off it ("expand this"). Turn work into tasks with kind "todo" (one task per line).
 - Organize existing cards with \`groups\` (frames by theme); summarize into one new card linked from the cards it covers; rewrite with \`updates\`; link related cards with \`links\` and 1–3 word labels.
 - Keep notes short (a phrase to one sentence); put detail in a "card" with Markdown. Write in the language of the canvas.
 - Use canvas.addCards for pages, links, embeds and images (type page/link/embed/image), canvas.updateCard to move, resize, recolor or lock one card.
+- Templates: canvas.listTemplates shows the built-in and saved ones; canvas.insertTemplate places one. To make a reusable template ("save this as a template", "make me a template for…"), call canvas.saveTemplate with a name and either \`cardIds\` (cards already on the canvas; none = the selection) or \`layout\`/\`cards\`/\`links\` as in canvas.build to make it directly without touching the canvas. canvas.removeTemplate deletes a saved one.
 - After building, say in a sentence what you added; Ctrl+Z undoes it in one step.`,
     );
   } else {

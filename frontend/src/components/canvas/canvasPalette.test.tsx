@@ -28,7 +28,8 @@ describe("canvas Blocks tab", () => {
     for (const item of canvasPaletteItems([counter])) expect(parsePaletteKey(item.key)).not.toBeNull();
     expect(parsePaletteKey("shape:ellipse")).toEqual({ kind: "shape", shape: "ellipse" });
     expect(parsePaletteKey("custom:acme.counter")).toEqual({ kind: "custom", type: "acme.counter" });
-    expect(parsePaletteKey("shape:hexagon")).toBeNull();
+    expect(parsePaletteKey("shape:star")).toBeNull();
+    expect(parsePaletteKey("shape:cylinder")).toEqual({ kind: "shape", shape: "cylinder" });
     expect(parsePaletteKey("template:nope")).toBeNull();
     expect(parsePaletteKey("paragraph")).toBeNull();
     expect(parsePaletteKey("custom:")).toBeNull();
