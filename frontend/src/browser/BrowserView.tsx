@@ -32,6 +32,7 @@ import { errorMessage } from "../lib/api";
 import { modKeyLabel } from "../lib/toastUndo";
 import { useAppStore } from "../store";
 import { pageMenuItems, type PageTarget } from "./contextMenu";
+import { setPageViewsTheme, usePageView, usePageViewsSupported, type PageViewMessage } from "./pageView";
 import { CLIP_FOLDER_TITLE, clipToNewPage, clipToPage, fragmentMarkdown, selectionMarkdown, type ClipInput } from "./clip";
 import {
   READER_SIZES,
@@ -182,57 +183,60 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [active, browser, focusAddress, tabId]);
 
-  // Messages from the bridge inside this tab's page frame.
+  // Messages from the bridge inside this tab's page (frame or native view).
+  const bridgeMessage = useRef<(data: (BridgeMessage & { source?: string }) | null, frame: Element) => void>(() => undefined);
+  bridgeMessage.current = (data, frame) => {
+    if (!data || data.source !== "noteral-browse" || typeof data.type !== "string") return;
+    const state = browser();
+    switch (data.type) {
+      case "navigate": {
+        if (typeof data.url !== "string" || !/^https?:/i.test(data.url)) return;
+        if (data.external) openExternal(data.url);
+        else if (data.newTab) state.open(data.url, { background: Boolean(data.background) });
+        else state.navigate(tabId, data.url, { replace: Boolean(data.replace) });
+        return;
+      }
+      case "key": {
+        // Replay it on the app, so app and browser shortcuts work while the page has focus.
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, ctrlKey: Boolean(data.ctrl), metaKey: Boolean(data.meta), altKey: Boolean(data.alt), shiftKey: Boolean(data.shift), bubbles: true, cancelable: true }));
+        return;
+      }
+      case "contextmenu": {
+        // Frame coordinates are relative to the frame; the menu opens in the app.
+        const rect = frame.getBoundingClientRect();
+        const x = Number(data.x) || 0;
+        const y = Number(data.y) || 0;
+        pageMenu.current(
+          {
+            selection: typeof data.selection === "string" ? data.selection : "",
+            link: data.link && typeof data.link.url === "string" && /^https?:/i.test(data.link.url) ? { url: data.link.url, text: String(data.link.text ?? "") } : undefined,
+            media: data.media && typeof data.media.url === "string" && /^https?:/i.test(data.media.url) ? { kind: String(data.media.kind ?? "img"), url: data.media.url, alt: String(data.media.alt ?? "") } : undefined,
+            editable: data.editable ? { password: Boolean(data.editable.password), empty: Boolean(data.editable.empty) } : undefined,
+          },
+          rect.left + x,
+          rect.top + y,
+        );
+        return;
+      }
+      case "selection": {
+        const resolve = selectionWaiters.current.get(data.id);
+        selectionWaiters.current.delete(data.id);
+        resolve?.({ text: String(data.text ?? ""), html: String(data.html ?? "") });
+        return;
+      }
+      default:
+        state.frameMessage(tabId, data);
+    }
+  };
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (!frame || event.source !== frame.contentWindow) return;
-      const data = event.data as (BridgeMessage & { source?: string }) | null;
-      if (!data || data.source !== "noteral-browse" || typeof data.type !== "string") return;
-      const state = browser();
-      switch (data.type) {
-        case "navigate": {
-          if (typeof data.url !== "string" || !/^https?:/i.test(data.url)) return;
-          if (data.external) openExternal(data.url);
-          else if (data.newTab) state.open(data.url, { background: Boolean(data.background) });
-          else state.navigate(tabId, data.url, { replace: Boolean(data.replace) });
-          return;
-        }
-        case "key": {
-          // Replay it on the app, so app and browser shortcuts work while the page has focus.
-          window.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, ctrlKey: Boolean(data.ctrl), metaKey: Boolean(data.meta), altKey: Boolean(data.alt), shiftKey: Boolean(data.shift), bubbles: true, cancelable: true }));
-          return;
-        }
-        case "contextmenu": {
-          // Frame coordinates are relative to the frame; the menu opens in the app.
-          const rect = frame.getBoundingClientRect();
-          const x = Number(data.x) || 0;
-          const y = Number(data.y) || 0;
-          pageMenu.current(
-            {
-              selection: typeof data.selection === "string" ? data.selection : "",
-              link: data.link && typeof data.link.url === "string" && /^https?:/i.test(data.link.url) ? { url: data.link.url, text: String(data.link.text ?? "") } : undefined,
-              media: data.media && typeof data.media.url === "string" && /^https?:/i.test(data.media.url) ? { kind: String(data.media.kind ?? "img"), url: data.media.url, alt: String(data.media.alt ?? "") } : undefined,
-              editable: data.editable ? { password: Boolean(data.editable.password), empty: Boolean(data.editable.empty) } : undefined,
-            },
-            rect.left + x,
-            rect.top + y,
-          );
-          return;
-        }
-        case "selection": {
-          const resolve = selectionWaiters.current.get(data.id);
-          selectionWaiters.current.delete(data.id);
-          resolve?.({ text: String(data.text ?? ""), html: String(data.html ?? "") });
-          return;
-        }
-        default:
-          state.frameMessage(tabId, data);
-      }
+      bridgeMessage.current(event.data as (BridgeMessage & { source?: string }) | null, frame);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [browser, tabId]);
+  }, []);
 
   const isWeb = isWebLocation(location);
   const current = view?.location === location ? view : undefined;
@@ -241,6 +245,26 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
   const direct = isDirectFrame(frameSrc);
   const showReader = isWeb && mode === "reader";
   const loading = Boolean(current?.loading && !showReader) || (showReader && reader?.status === "loading");
+  // On WebKitGTK the page gets a native view of its own (./pageView.ts), so
+  // a heavy site can't freeze the app. Until that is known, nothing loads.
+  const nativePages = usePageViewsSupported();
+  // Sites in page views learn the app's theme from the window (prefers-color-scheme).
+  const themeSetting = useAppStore((state) => state.settings.theme);
+  useEffect(() => {
+    if (nativePages) setPageViewsTheme(themeSetting);
+  }, [nativePages, themeSetting]);
+  const showPage = isWeb && Boolean(frameSrc) && !current?.asleep;
+  const pageView = usePageView({
+    enabled: nativePages === true && showPage,
+    src: showPage ? frameSource(frameSrc, direct ? undefined : frameScheme) : "",
+    direct,
+    loadKey: `${current?.frameKey ?? 0}:${frameSrc}`,
+    hidden: showReader,
+    onMessage: (message: PageViewMessage) => {
+      if (message.type === "loaded") browser().frameLoaded(tabId);
+      else if (message.type !== "focus" && message.type !== "blur" && pageView.ref.current) bridgeMessage.current(message as BridgeMessage & { source?: string }, pageView.ref.current);
+    },
+  });
   const bookmarked = isWeb && isBookmarked({ ...browser().data, bookmarks }, location);
   const title = (showReader ? reader?.page?.title : undefined) || tab?.title || titleForLocation(location);
   const engine = searchEngine(prefs);
@@ -259,7 +283,8 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
   /** What is selected in the page frame, as Markdown. Sites loaded directly can't be asked. */
   const frameSelection = (): Promise<string> => {
     const target = frameRef.current?.contentWindow;
-    if (!target || direct) return Promise.resolve("");
+    const native = nativePages === true && showPage;
+    if (!target && !native) return Promise.resolve("");
     const id = ++selectionRequests;
     return new Promise<string>((resolve) => {
       const timer = setTimeout(() => {
@@ -270,7 +295,8 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
         clearTimeout(timer);
         resolve(value.html ? selectionFromHtml(value.html) : value.text.trim());
       });
-      target.postMessage({ type: "noteral-selection", id }, "*");
+      if (native) pageView.post({ type: "noteral-selection", id });
+      else target?.postMessage({ type: "noteral-selection", id }, "*");
     });
   };
 
@@ -352,6 +378,11 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
 
   /** Tell the page frame to run an editing command on the field that was right-clicked. */
   const frameCommand = (command: "undo" | "redo" | "cut" | "paste" | "selectAll", text?: string) => {
+    if (nativePages === true && showPage) {
+      pageView.focus();
+      pageView.post({ type: "noteral-command", command, text });
+      return;
+    }
     const frame = frameRef.current;
     if (!frame?.contentWindow) return;
     frame.focus();
@@ -404,7 +435,7 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
             if (command === "paste") void readClipboard().then((text) => text && frameCommand("paste", text));
             else frameCommand(command);
           },
-      selectAll: inReader ? selectReader : direct ? undefined : () => frameCommand("selectAll"),
+      selectAll: inReader ? selectReader : () => frameCommand("selectAll"),
     });
     void popups.menu({ items, x, y, width: 264 });
   };
@@ -493,7 +524,11 @@ export function BrowserView({ tabId, active }: BrowserViewProps) {
       ) : null}
       <div className="browser-body">
         {!location ? <StartPage active={active} engineName={engine.name} onGo={go} /> : null}
-        {isWeb && frameSrc && !current?.asleep ? (
+        {showPage && nativePages === true ? (
+          <div ref={pageView.ref} className={`browser-frame browser-page-view${showReader ? " hidden" : ""}`} aria-label={title} role="document">
+            {pageView.snapshot ? <img className="browser-page-snapshot" src={pageView.snapshot.url} alt="" draggable={false} style={pageView.snapshot.width > 0 ? { width: pageView.snapshot.width, height: pageView.snapshot.height } : undefined} /> : null}
+          </div>
+        ) : showPage && nativePages === false ? (
           <iframe
             ref={frameRef}
             key={`${current?.frameKey ?? 0}:${frameSrc}`}

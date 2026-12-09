@@ -12,8 +12,13 @@
 // any other page.
 (function () {
   "use strict";
+  // In a native page view (WebKitGTK; internal/desktop/pageview.go) the site
+  // is the top window, marked by the view, and the app listens on a script
+  // message handler.
+  var handlers = window.webkit && window.webkit.messageHandlers;
+  var host = window.__noteralPageView === true && window === window.top && handlers && handlers.noteral;
   try {
-    if (window === window.top || window.parent !== window.top) return;
+    if (!host && (window === window.top || window.parent !== window.top)) return;
     if (!/^https?:$/.test(location.protocol)) return;
     // Pages through the app's proxy, and plugins, run sandboxed in an opaque
     // origin and have the bridge; a directly framed site keeps its own.
@@ -23,7 +28,7 @@
   }
   try {
     // The app's own pages (the top window can read them; a site can't).
-    if (window.top.location.host === location.host) return;
+    if (!host && window.top.location.host === location.host) return;
   } catch (error) {
     // Cross-origin, as a directly framed site is.
   }
@@ -39,7 +44,8 @@
   function send(message) {
     message.source = "noteral-browse";
     try {
-      window.parent.postMessage(message, "*");
+      if (host) host.postMessage(JSON.stringify(message));
+      else window.parent.postMessage(message, "*");
     } catch (error) {
       // The app went away.
     }
@@ -83,6 +89,25 @@
     clearTimeout(titleTimer);
     titleTimer = setTimeout(reportTitle, 150);
   }).observe(document, { subtree: true, childList: true, characterData: true });
+
+  // Right-click: the app's menu, as on every other page.
+  /* @page-menu */
+  var receive = pageMenu(send, function (href) {
+    try {
+      return new URL(href, location.href).href;
+    } catch (error) {
+      return "";
+    }
+  });
+  if (host) {
+    try {
+      Object.defineProperty(window, "__noteralHost", { value: receive });
+    } catch (error) {}
+  } else {
+    window.addEventListener("message", function (event) {
+      if (event.source === window.parent) receive(event.data);
+    });
+  }
 
   // Only the direct site's own pages hand links back; any other page that
   // ends up in the frame is reported above and the app reloads it through

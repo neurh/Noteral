@@ -40,6 +40,25 @@ const (
 //go:embed frame_bridge.js
 var frameBridge string
 
+// frameMenu is the right-click handling the bridge and the direct-site
+// helper share; each has a /* @page-menu */ mark where it goes.
+//
+//go:embed frame_menu.js
+var frameMenu string
+
+func init() {
+	frameBridge = withPageMenu(frameBridge)
+	DirectFrameScript = withPageMenu(DirectFrameScript)
+}
+
+func withPageMenu(script string) string {
+	const mark = "  /* @page-menu */\n"
+	if !strings.Contains(script, mark) {
+		panic("web: script has no page menu mark")
+	}
+	return strings.Replace(script, mark, frameMenu, 1)
+}
+
 // DirectFrameScript is run by the webview, where it can be, in every frame.
 // It only acts in the in-app browser's frame when that holds a site loaded
 // straight from the web (Google, Bing; see DIRECT_SITES in

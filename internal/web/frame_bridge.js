@@ -2,7 +2,11 @@
   "use strict";
   var config = window.__noteralFrame || {};
   var parent = window.parent;
-  if (!parent || parent === window) return;
+  // In a native page view (WebKitGTK; internal/desktop/pageview.go) the page
+  // is the top window and talks to the app through a script message handler.
+  var handlers = window.webkit && window.webkit.messageHandlers;
+  var host = parent === window && handlers && handlers.noteral;
+  if (!host && (!parent || parent === window)) return;
   var base = config.url || "";
   var scheme = config.scheme === "dark" || config.scheme === "light" ? config.scheme : "";
   var appBase = location.protocol + "//" + location.host;
@@ -11,7 +15,8 @@
   function send(message) {
     message.source = "noteral-browse";
     try {
-      parent.postMessage(message, "*");
+      if (host) host.postMessage(JSON.stringify(message));
+      else parent.postMessage(message, "*");
     } catch (error) {}
   }
   // The frame's own marker parameter (web.MirrorParam): the page lives at
@@ -784,122 +789,19 @@
     send({ type: "key", key: key, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, shift: event.shiftKey });
   }, true);
 
-  // Right-click: the app draws the menu, with what was under the pointer.
-  // Pages that draw their own menu (they cancel the event) keep it.
-  var menuTarget = null;
-  function editableFrom(node) {
-    while (node && node.nodeType !== 1) node = node.parentNode;
-    if (!node) return null;
-    if (node.tagName === "TEXTAREA") return node.disabled ? null : node;
-    if (node.tagName === "INPUT") {
-      var type = (node.getAttribute("type") || "text").toLowerCase();
-      if (!/^(text|search|url|email|tel|password|number)$/.test(type) || node.disabled) return null;
-      return node;
-    }
-    if (node.isContentEditable) {
-      while (node.parentNode && node.parentNode.isContentEditable) node = node.parentNode;
-      return node;
-    }
-    return null;
-  }
-  function selectedText(editable) {
-    if (editable && (editable.tagName === "INPUT" || editable.tagName === "TEXTAREA")) {
-      try {
-        if (editable.selectionStart != null && editable.selectionEnd > editable.selectionStart) return editable.value.slice(editable.selectionStart, editable.selectionEnd);
-      } catch (error) {}
-      return "";
-    }
-    var selection = window.getSelection();
-    return selection ? String(selection) : "";
-  }
-  window.addEventListener("contextmenu", function (event) {
-    if (event.defaultPrevented) return;
-    // The element really clicked, inside web components' shadow roots too
-    // (event.target stops at their host).
-    var path = typeof event.composedPath === "function" ? event.composedPath() : [];
-    var node = path.length ? path[0] : event.target;
-    while (node && node.nodeType !== 1) node = node.parentNode;
-    if (!node) return;
-    event.preventDefault();
-    var link = null;
-    var media = null;
-    var editable = null;
-    var chain = path.length ? path : [node];
-    for (var i = 0; i < chain.length; i++) {
-      var el = chain[i];
-      if (!el || el.nodeType !== 1) continue;
-      if (!link && (el.tagName === "A" || el.tagName === "AREA") && el.hasAttribute("href")) link = el;
-      if (!media && /^(IMG|VIDEO|AUDIO)$/.test(el.tagName)) media = el;
-      if (!editable) editable = editableFrom(el);
-    }
-    menuTarget = { editable: editable };
-    var info = { type: "contextmenu", x: event.clientX, y: event.clientY, selection: selectedText(editable).slice(0, 20000) };
-    if (link) {
-      var href = absolute(link.getAttribute("href") || "");
-      if (/^https?:/i.test(href)) info.link = { url: href, text: String(link.textContent || "").trim().slice(0, 300) };
-    }
-    if (media) {
-      var src = absolute(media.currentSrc || media.getAttribute("src") || "");
-      if (/^https?:/i.test(src)) info.media = { kind: media.tagName.toLowerCase(), url: src, alt: String(media.getAttribute("alt") || "").slice(0, 300) };
-    }
-    if (editable) {
-      var password = editable.tagName === "INPUT" && /^password$/i.test(editable.getAttribute("type") || "");
-      info.editable = { password: password, empty: editable.isContentEditable ? !String(editable.textContent || "").trim() : !editable.value };
-      if (password) info.selection = "";
-    }
-    send(info);
-  });
-  function runCommand(data) {
-    var editable = (menuTarget && menuTarget.editable) || editableFrom(document.activeElement);
-    if (editable && editable.focus) editable.focus();
-    switch (data.command) {
-      case "paste":
-        if (!editable) return;
-        if (!document.execCommand("insertText", false, String(data.text || "")) && (editable.tagName === "INPUT" || editable.tagName === "TEXTAREA")) {
-          var start = editable.selectionStart || 0;
-          var end = editable.selectionEnd || 0;
-          editable.setRangeText(String(data.text || ""), start, end, "end");
-          editable.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-        return;
-      case "cut":
-        if (editable) document.execCommand("delete");
-        return;
-      case "undo":
-      case "redo":
-        document.execCommand(data.command);
-        return;
-      case "selectAll":
-        if (editable && editable.select) editable.select();
-        else if (editable) {
-          var range = document.createRange();
-          range.selectNodeContents(editable);
-          var selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-        } else document.execCommand("selectAll");
-        return;
-    }
-  }
+  /* @page-menu */
+  var receive = pageMenu(send, absolute);
 
-  window.addEventListener("message", function (event) {
-    if (event.source !== parent) return;
-    var data = event.data || {};
-    if (data.type === "noteral-command") {
-      runCommand(data);
-      return;
-    }
-    if (data.type === "noteral-selection") {
-      var selection = window.getSelection();
-      var html = "";
-      if (selection && selection.rangeCount) {
-        var holder = document.createElement("div");
-        for (var i = 0; i < selection.rangeCount; i++) holder.appendChild(selection.getRangeAt(i).cloneContents());
-        html = holder.innerHTML;
-      }
-      send({ type: "selection", id: data.id, text: selection ? String(selection) : "", html: html });
-    }
-  });
+  if (host) {
+    // The app calls this from outside the page.
+    try {
+      Object.defineProperty(window, "__noteralHost", { value: receive });
+    } catch (error) {}
+  } else {
+    window.addEventListener("message", function (event) {
+      if (event.source === parent) receive(event.data);
+    });
+  }
 
   function icon() {
     var link = document.querySelector("link[rel~='icon'][href], link[rel='apple-touch-icon'][href]");

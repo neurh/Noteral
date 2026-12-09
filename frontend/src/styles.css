@@ -1,6 +1,8 @@
 /* Noteral — warm, quiet, local-first. */
 
 :root {
+  /* Wails' right-click handling steps aside: src/lib/contextMenuGuard.ts decides. */
+  --default-contextmenu: show;
   --font-ui: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-reading: "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
   --font-mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;

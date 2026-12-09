@@ -100,6 +100,10 @@
 .browser-body { position: relative; flex: 1; min-height: 0; display: flex; }
 .browser-scroll { flex: 1; min-width: 0; overflow: auto; }
 .browser-frame { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
+/* A native page view lies over this (browser/pageView.ts); the picture shows
+   the page while a menu or dialog of the app is over it. */
+.browser-page-view { position: relative; overflow: hidden; }
+.browser-page-snapshot { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; max-width: none; user-select: none; }
 
 /* Start page */
 .browser-start { flex: 1; min-width: 0; overflow: auto; }

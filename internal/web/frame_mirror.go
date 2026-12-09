@@ -29,6 +29,19 @@ func IsMirroredFrame(r *http.Request) bool {
 	return ok
 }
 
+// IsFrameURL reports whether u, an address on the app's own origin, is a
+// browser page: the frame handler, a proxied resource or a mirrored page.
+func IsFrameURL(u *url.URL) bool {
+	if u.Path == FramePath || strings.HasPrefix(u.Path, ResourcePath) {
+		return true
+	}
+	if !strings.Contains(u.RawQuery, MirrorParam+"=") {
+		return false
+	}
+	_, _, ok := mirrorTarget(u)
+	return ok
+}
+
 // mirrorTarget splits a mirrored address into the site address and the
 // frame's options.
 func mirrorTarget(u *url.URL) (string, url.Values, bool) {

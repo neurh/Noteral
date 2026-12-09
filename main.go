@@ -78,6 +78,16 @@ func main() {
 						browserFrame.ServeHTTP(w, r)
 						return
 					}
+					if r.URL.Path == desktop.PageViewsPath {
+						w.Header().Set("Content-Type", "application/json")
+						w.Header().Set("Cache-Control", "no-store")
+						if desktop.NativePageViews() {
+							_, _ = w.Write([]byte(`{"native":true}`))
+						} else {
+							_, _ = w.Write([]byte(`{"native":false}`))
+						}
+						return
+					}
 					if r.URL.Path == "/__embed-host" {
 						w.Header().Set("Content-Type", "application/json")
 						w.Header().Set("Cache-Control", "no-store")
@@ -156,12 +166,19 @@ func main() {
 	// applies to the browser frames that load after that.
 	var directFrameOnce sync.Once
 	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-		directFrameOnce.Do(func() { application.InvokeSync(func() { desktop.InjectDirectFrameScript(window) }) })
+		directFrameOnce.Do(func() {
+			application.InvokeSync(func() {
+				desktop.InjectDirectFrameScript(window)
+				desktop.GuardAppMenu(window)
+			})
+		})
 	})
 
 	prepareQuit, abortQuit := setupCloseFlush(app, window, svc, st)
 	setupUpdates(app, svc, st, info, prepareQuit, abortQuit)
 	desktop.BindEditKeys(app, window)
+	// Browser pages get web processes of their own (see internal/desktop/pageview.go).
+	desktop.StartPageViews(app, window)
 	app.Event.On(desktop.ZoomEvent, func(event *application.CustomEvent) {
 		if zoom, ok := event.Data.(float64); ok {
 			desktop.SetZoom(window, zoom)
